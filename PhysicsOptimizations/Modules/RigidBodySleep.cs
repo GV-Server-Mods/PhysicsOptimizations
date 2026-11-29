@@ -667,7 +667,7 @@ namespace PhysicsOptimizer.Modules
             {
                 var sleep = PhysicsOptimizerPlugin.Instance?.RigidBodySleep;
                 if (sleep == null || !sleep.IsEnabled) return true;
-                if (rb?.RigidBody == null || rb.IsWelded || rb.WeldedRigidBody != null) return true; // welded bodies: let vanilla handle
+                if (rb?.RigidBody == null) return true; // (SE 1.211 removed body welding, and IsWelded/WeldedRigidBody with it)
                 if (rb.Entity is not MyCubeGrid grid || !sleep.IsGridSleeping(grid.EntityId)) return true;
 
                 var rigidBody = rb.RigidBody;
