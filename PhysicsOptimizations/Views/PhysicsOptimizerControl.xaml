@@ -1439,6 +1439,41 @@
                                                                            TextWrapping="Wrap"/>
                                                         </StackPanel>
                                                 </GroupBox>
+
+                                                <GroupBox Header="🛠 Keen Fixes &amp; Timer Limit (from DePatch)">
+                                                        <StackPanel>
+                                                                <CheckBox Content="Refuse Palette Changes Without 14 Colours"
+                                                                          IsChecked="{Binding Config.EnableColorPaletteGuard}"
+                                                                          Margin="0,2,0,2"
+                                                                          ToolTip="Keen's palette code assumes 14 colour slots, but the server still stores any count it is sent. Refuses the request and logs the player. Default: Checked."/>
+                                                                <CheckBox Content="Download Mods Whose Workshop Copy Is Newer (world load)"
+                                                                          IsChecked="{Binding Config.EnableModUpdateCheckFix}"
+                                                                          Margin="0,2,0,2"
+                                                                          ToolTip="Keen trusts Steam's update flag alone for most mods, which can miss an update at server start. Also compares the Workshop and installed timestamps. Default: Checked."/>
+                                                                <CheckBox Content="Don't Broadcast Partial Refinery Queue Removals"
+                                                                          IsChecked="{Binding Config.EnableRefineryQueueTrim}"
+                                                                          Margin="0,2,0,2"
+                                                                          ToolTip="Clients only use a refinery queue's emptiness, and every queue rebuild re-sends the whole queue. A removal that empties an entry is still sent. Default: Checked."/>
+                                                                <CheckBox Content="Limit Timer Trigger Now (one per timer per window)"
+                                                                          IsChecked="{Binding Config.EnableTimerTriggerLimit}"
+                                                                          Margin="0,2,0,2"
+                                                                          ToolTip="A timer accepts one Trigger Now per window from any source (buttons, sensors, event controllers, timers, programmable blocks, terminal). Extra triggers are dropped and never sent to clients. Countdowns are not affected. Default: Checked, 10 ticks."/>
+                                                                <WrapPanel IsEnabled="{Binding Config.EnableTimerTriggerLimit}"
+                                                                           Margin="16,2,0,2">
+                                                                        <TextBlock Text="Window (ticks): "
+                                                                                   Foreground="#FFFFFF"
+                                                                                   VerticalAlignment="Center"/>
+                                                                        <TextBox Text="{Binding Config.TimerTriggerMinIntervalTicks, UpdateSourceTrigger=PropertyChanged}"
+                                                                                 Width="50"
+                                                                                 Margin="4,0,0,0"/>
+                                                                </WrapPanel>
+                                                                <TextBlock Text="These ignore the plugin master switch; each has its own."
+                                                                           Foreground="#9CA3AF"
+                                                                           FontSize="10"
+                                                                           Margin="0,6,0,2"
+                                                                           TextWrapping="Wrap"/>
+                                                        </StackPanel>
+                                                </GroupBox>
                                         </StackPanel>
                                 </ScrollViewer>
                         </TabItem>

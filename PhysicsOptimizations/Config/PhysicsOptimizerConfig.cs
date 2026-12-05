@@ -145,6 +145,13 @@ namespace PhysicsOptimizer.Config
         // --- Server Grid Conversion ---
         private bool _enableServerConversionRights = true;
 
+        // --- Keen Fixes & Timer Trigger Limit (moved from DePatch, GVK-Settings#774) ---
+        private bool _enableColorPaletteGuard = true;
+        private bool _enableModUpdateCheckFix = true;
+        private bool _enableRefineryQueueTrim = true;
+        private bool _enableTimerTriggerLimit = true;
+        private int _timerTriggerMinIntervalTicks = 10;
+
         // --- Vanilla Trim ---
         private bool _enableVanillaTrim = true;
         private bool _trimPlanetaryEncounters = true;
@@ -426,6 +433,17 @@ namespace PhysicsOptimizer.Config
 
         // --- Server Grid Conversion ---
         public bool EnableServerConversionRights { get => _enableServerConversionRights; set => SetValue(ref _enableServerConversionRights, value); }
+
+        // --- Keen Fixes & Timer Trigger Limit ---
+        public bool EnableColorPaletteGuard { get => _enableColorPaletteGuard; set => SetValue(ref _enableColorPaletteGuard, value); }
+        public bool EnableModUpdateCheckFix { get => _enableModUpdateCheckFix; set => SetValue(ref _enableModUpdateCheckFix, value); }
+        public bool EnableRefineryQueueTrim { get => _enableRefineryQueueTrim; set => SetValue(ref _enableRefineryQueueTrim, value); }
+        public bool EnableTimerTriggerLimit { get => _enableTimerTriggerLimit; set => SetValue(ref _enableTimerTriggerLimit, value); }
+        public int TimerTriggerMinIntervalTicks
+        {
+            get => _timerTriggerMinIntervalTicks;
+            set => SetValue(ref _timerTriggerMinIntervalTicks, Math.Max(1, Math.Min(600, value)));
+        }
 
         // --- Vanilla Trim ---
         public bool EnableVanillaTrim { get => _enableVanillaTrim; set => SetValue(ref _enableVanillaTrim, value); }

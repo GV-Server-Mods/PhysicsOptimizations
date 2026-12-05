@@ -83,6 +83,10 @@ namespace PhysicsOptimizer.Commands
             sb.AppendLine("* Voxel & Terrain Protection:");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Suppress Voxel Cutouts: {0}", cfg.SuppressAllVoxelExplosionDamage));
             sb.AppendLine();
+            sb.AppendLine("* Keen Fixes & Timer Limit (since plugin load):");
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Palette Guard: {0} ({1} refused) | Mod Update Check: {2} ({3} found) | Refinery Queue Trim: {4} ({5} skipped)", cfg.EnableColorPaletteGuard, Modules.KeenFixes.PaletteRequestsRefused, cfg.EnableModUpdateCheckFix, Modules.KeenFixes.StaleModsFound, cfg.EnableRefineryQueueTrim, Modules.KeenFixes.RefineryBroadcastsSkipped));
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Trigger Now Limit: {0} (1 per {1} ticks, {2} dropped)", cfg.EnableTimerTriggerLimit, cfg.TimerTriggerMinIntervalTicks, Modules.TimerTriggerLimit.TriggersDropped));
+            sb.AppendLine();
 
             Context.Respond(sb.ToString());
         }
@@ -328,9 +332,25 @@ namespace PhysicsOptimizer.Commands
                     cfg.EnableServerConversionRights = !cfg.EnableServerConversionRights;
                     stateMsg = string.Format(CultureInfo.InvariantCulture, "Server-raised grid conversion rights are now {0}.", cfg.EnableServerConversionRights ? "ENABLED" : "DISABLED");
                     break;
+                case "palette":
+                    cfg.EnableColorPaletteGuard = !cfg.EnableColorPaletteGuard;
+                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Palette change guard is now {0}.", cfg.EnableColorPaletteGuard ? "ENABLED" : "DISABLED");
+                    break;
+                case "modupdate":
+                    cfg.EnableModUpdateCheckFix = !cfg.EnableModUpdateCheckFix;
+                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Mod update check fix is now {0} (applies at the next world load).", cfg.EnableModUpdateCheckFix ? "ENABLED" : "DISABLED");
+                    break;
+                case "refineryqueue":
+                    cfg.EnableRefineryQueueTrim = !cfg.EnableRefineryQueueTrim;
+                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Refinery queue trim is now {0}.", cfg.EnableRefineryQueueTrim ? "ENABLED" : "DISABLED");
+                    break;
+                case "timerlimit":
+                case "triggerlimit":
+                    cfg.EnableTimerTriggerLimit = !cfg.EnableTimerTriggerLimit;
+                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Timer Trigger Now limit is now {0}.", cfg.EnableTimerTriggerLimit ? "ENABLED" : "DISABLED");
+                    break;
                 default:
-                    Context.Respond(string.Format(CultureInfo.InvariantCulture, "Unknown setting '{0}'. Valid options: all, wheels, mask, parkedsleep, sleep, ore, subgridstabilizer, subgrids, utilitymask, toi, defender, speedthresholds, discretelarge, discretesmall, pmw, armor, pushapart, pushstation, normal, voxelarbdebug, thruster, thrustermode, cutout, debug, telemetry, wheelpushapart, wheelstabilizer.", featureName));
-                    Context.Respond(string.Format(CultureInfo.InvariantCulture, "Unknown setting '{0}'. Valid options: all, wheels, mask, parkedsleep, sleep, ore, subgridstabilizer, subgrids, utilitymask, toi, defender, speedthresholds, discretelarge, discretesmall, pmw, armor, pushapart, pushstation, rescue, normal, voxelarbdebug, thruster, thrustermode, cutout, debug, telemetry, wheelpushapart, wheelstabilizer, serverconvert.", featureName));
+                    Context.Respond(string.Format(CultureInfo.InvariantCulture, "Unknown setting '{0}'. Valid options: all, wheels, mask, parkedsleep, sleep, ore, subgridstabilizer, subgrids, utilitymask, toi, defender, speedthresholds, discretelarge, discretesmall, pmw, armor, pushapart, pushstation, rescue, normal, voxelarbdebug, thruster, thrustermode, cutout, debug, telemetry, wheelpushapart, wheelstabilizer, serverconvert, palette, modupdate, refineryqueue, timerlimit.", featureName));
                     return;
             }
 

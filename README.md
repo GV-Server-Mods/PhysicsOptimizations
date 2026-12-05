@@ -66,6 +66,9 @@ All patches are registered through **Torch PatchManager** (`PatchContext.GetPatt
 | **Module 5: Adaptive Collision** | [`Modules/AdaptiveCollision.cs`](PhysicsOptimizations/Modules/AdaptiveCollision.cs) | Switches slow cruising grids to discrete collision quality while preserving Continuous TOI via a 4-level safety priority chain. |
 | **Module 6: Grid Defender** | [`Modules/GridDefender.cs`](PhysicsOptimizations/Modules/GridDefender.cs) | Zero-cost collision defense: 8-stage deformation pipeline, PMW engagement tracking, anti-clang vibration arrest, push-apart queue, and layered armor occlusion. Owns 6 detours. |
 | **Module 7: Thruster Clearance** | [`Modules/ThrusterClearance.cs`](PhysicsOptimizations/Modules/ThrusterClearance.cs) | Replaces Keen's volumetric thruster flame shape-casts with tiered 1/5/9-ray nozzle raycasts; own-construct obstructions vaporize in Optimized mode, external grids immune. Owns 1 `MyThrust` detour. |
+| **Keen Fixes** | [`Modules/KeenFixes.cs`](PhysicsOptimizations/Modules/KeenFixes.cs) | DePatch's Keen fixes that 1.211 and the other plugins still don't cover: palette guard, mod update check, refinery queue trim. Owns 3 detours. |
+| **Trigger Now Limit** | [`Modules/TimerTriggerLimit.cs`](PhysicsOptimizations/Modules/TimerTriggerLimit.cs) | One Trigger Now per timer every 10 ticks. Owns 2 `MyTimerBlock` detours. |
+| **Fix Rules** | [`Modules/GameFixRules.cs`](PhysicsOptimizations/Modules/GameFixRules.cs) | Game-free decisions for both, unit tested in [`PhysicsOptimizations.Tests`](PhysicsOptimizations.Tests) (`dotnet test`). |
 | **Logging Facade** | [`Utils/Log.cs`](PhysicsOptimizations/Utils/Log.cs) | Centralized logging facade with standard `[{tag}] message` formatting. |
 | **Patch Conflict Audit** | [`Utils/PatchConflictAudit.cs`](PhysicsOptimizations/Utils/PatchConflictAudit.cs) | One-shot first-tick audit of all 13 targets: checks Torch PatchManager rewrite patterns for foreign detours and raw-Harmony patch ownership. |
 | **Grid Utilities** | [`Utils/GridUtils.cs`](PhysicsOptimizations/Utils/GridUtils.cs) | High-performance grid size queries, linear speed calculations, and mechanical/logical grouping checks. |
@@ -90,7 +93,7 @@ All modules are driven off the plugin's shared frame counter, run server-authori
 
 ---
 
-## 4. The 23 Torch PatchManager Patch Targets
+## 4. The 28 Torch PatchManager Patch Targets
 
 Every game method this plugin patches, in registration order. All targets are registered into `PatchConflictAudit` at registration time.
 
@@ -119,6 +122,11 @@ Every game method this plugin patches, in registration order. All targets are re
 | 21 | `MyCubeGrid.OnConvertedToShipRequest` (private) | Prefix | `PhysicsOptimizerPatches.cs` | Terminal "Convert to Ship" auto-rescue (`EnableTerminalConvertToShipAutoRescue`) |
 | 22 | `MyCubeGrid.HasConversionRights(ulong)` (private) | Prefix | `PhysicsOptimizerPatches.cs` | System 15 (Server Grid Conversion) |
 | 23 | `MyGridShape.SetMassPropertiesST(MyPhysicsBody)` (private) | Prefix | `RigidBodySleep.cs` | System 2 (no-op mass refresh guard for force-slept grids) |
+| 24 | `MyPlayerCollection.OnPlayerColorsChangedRequest` (private static event) | Prefix | `KeenFixes.cs` | System 16 (Palette Guard) |
+| 25 | `MyWorkshopItem.IsUpToDate` | Suffix | `KeenFixes.cs` | System 16 (Mod Update Check) |
+| 26 | `MyProductionBlock.RemoveFirstQueueItemAnnounce` (protected) | Prefix | `KeenFixes.cs` | System 16 (Refinery Queue Trim) |
+| 27 | `MyTimerBlock.OnTrigger` (private) | Prefix | `TimerTriggerLimit.cs` | System 17 (Trigger Now Limit) |
+| 28 | `MyTimerBlock.Trigger` (private event) | Prefix | `TimerTriggerLimit.cs` | System 17 (Trigger Now Limit, client requests) |
 
 **Hard rules**: never add another target without running the compatibility audit (see Design Notes); never patch `MyEntityComponentUpdater.*` / the per-entity update dispatch family (Concealment's home turf); never strip `GC.Collect` call sites transpiled by `se-performance-improvements`.
 
@@ -270,6 +278,7 @@ The `PerformDeformation` prefix routes every grid collision deformation through 
 
 * **Prefixes on `MyExplosion.ApplyExplosionOnVoxel` and `MyExplosion.CutOutVoxelMap`**: When `SuppressAllVoxelExplosionDamage` is enabled, both methods are skipped entirely - warhead and missile detonations deal their normal block damage but carve **zero** craters into terrain meshes, saving the massive CPU cost of voxel deformation while keeping mining drills (which don't route through explosions) fully functional. Each suppressed cutout increments `VoxelCutoutsPrevented`.
 * **Global Flag Sync**: The defense engine additionally holds `MyFakes.DEFORMATION_EXPLOSIONS = false` for the lifetime of the config, disabling Keen's deformation-explosion carve path at the source, and restores the vanilla flag on plugin dispose.
+* **Replaces DePatch's `StopExplosion`** (GVK-Settings#774 part 1). DePatch forced `MyExplosionInfo.AffectVoxels` to false; on 1.211 `ApplyExplosionOnVoxel` is the only reader of that flag, so skipping the method has the same effect, and no second patch is needed. Leave the world's `EnableVoxelDestruction` on: it also lets blocks break off when a grid hits terrain.
 
 ### ✂️ System 14: Vanilla Trim
 *File: `Modules/VanillaTrim.cs`*
@@ -293,6 +302,27 @@ The `PerformDeformation` prefix routes every grid collision deformation through 
 * **Prefix on `MyCubeGrid.HasConversionRights(ulong)`**: when the sender is `Sync.ServerId`, `Sync.MyId` or 0, returns `true` and skips the vanilla check. Every other sender (a player's Terminal button) runs vanilla unchanged, so players still need ownership. Remote senders cannot be 0 or the server's id. Gated by `EnableServerConversionRights` (live) only: it is a compatibility fix, so the master switch does not turn it off. The other conversion gates (safe zones, voxel contact, `ShouldBeStatic`) are untouched.
 * **Not covered**: chat arrives as a replication event, so a plugin that calls a conversion handler directly while handling a player's chat command can carry that player's id and get the vanilla check. Requests sent through `RequestConversionTo*` are re-invoked locally with the server's id and pass.
 * `!phys status` shows the switch and how many requests it let through since plugin load; with `EnableDebugLogging` on, each one is logged with the grid name and id.
+
+### 🛠 System 16: Keen Fixes (from DePatch)
+*File: `Modules/KeenFixes.cs` (targets 24-26)*
+
+DePatch's always-on fixes (GVK-Settings#774 part 6), each checked against the 1.211 server code, Performance Improvements, Multigrid Projector and Torch. Only the ones nothing else covers are ported. Each has its own switch and ignores the master switch.
+
+* **Palette guard** (`EnableColorPaletteGuard`): refuses a palette change request that doesn't carry exactly 14 colours, logs the player, and records a validation failure. Keen clamps the count for a live player, but still stores any count for a player id without one. On 1.211 Keen's `ValidationFailed` only records the failure; it no longer drops the client.
+* **Mod update check** (`EnableModUpdateCheckFix`): a mod whose Workshop copy is newer than the installed one counts as out of date, so it downloads at world load. Keen trusts Steam's update flag alone except for legacy items.
+* **Refinery queue trim** (`EnableRefineryQueueTrim`): a refinery's partial queue removal runs on the server without the broadcast. Clients only use the refinery queue's emptiness, and every queue rebuild re-sends the whole queue. A removal that empties an entry still goes out, unlike DePatch, which skipped both and left emptied entries on clients.
+* **Dropped, with what covers them**:
+  * Assembler inventory check (`MyAssembler.CheckInventory`) and power availability (`MyResourceSinkComponent.ResourceAvailableByType`): Keen reworked assembler power in 1.211. The power state now compares the input against the block's own required input, and an assembler only asks for operational power when a queued item can be made (`CheckQueueInventory`). DePatch's power check would run a second inventory check on every call, and its sink patch reported the grid's maximum output instead of what is left for every powered block.
+  * Thruster rendering (`MyThrust.RenderUpdate`): Keen fixed it. `InvokeRenderUpdate` skips the dedicated server, and `RenderUpdate` reads `Render as MyRenderComponentThrust` and does nothing when that is null, which is what DePatch's prefix checked.
+
+### ⏱ System 17: Trigger Now Limit
+*File: `Modules/TimerTriggerLimit.cs` (targets 27-28)*
+
+* A timer accepts one Trigger Now per `TimerTriggerMinIntervalTicks` (default 10, the timer's own countdown step) from any source: buttons, sensors, event controllers, other timers, programmable blocks, mods and the terminal. Extra triggers in the window are **dropped**, not delayed. Countdowns are unaffected: a finished countdown fires from `UpdateAfterSimulation10`, not `Trigger`.
+* **Why `OnTrigger`**: every server-side source calls `MyTimerBlock.OnTrigger`, which raises the `Trigger` event. On the server, `MyReplicationLayer.DispatchEvent` sends an event to clients before it runs it locally, so a prefix on `Trigger` alone (DePatch's spot) can't stop the broadcast. The prefix on `OnTrigger` drops the request before the event exists.
+* **Client requests**: a Trigger Now clicked in a client's terminal arrives as the `Trigger` event. The `Trigger` prefix limits it and calls `MyEventContext.ValidationFailed()`, which stops the server re-broadcasting it without kicking anyone. The same prefix also limits any local run that skipped `OnTrigger`.
+* Because extra triggers are dropped, a loop of timers that Trigger Now each other stops after one round, and a timer that triggers itself fires once.
+* Per-timer state lives in a `ConditionalWeakTable`, so closed timers need no cleanup. `!phys status` shows how many triggers were dropped. Switch: `EnableTimerTriggerLimit` (live), ignores the master switch.
 
 ---
 
@@ -343,6 +373,10 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `wheelpushapart` | Exclude suspension wheel subgrids from Active Push-Apart. |
 | `wheelstabilizer` | Exclude suspension wheel subgrids from Subgrid Stabilizer. |
 | `serverconvert` (`serverconversion`) | Server-raised ship/station conversions pass the ownership check (`EnableServerConversionRights`). |
+| `palette` | Palette change guard (`EnableColorPaletteGuard`). |
+| `modupdate` | Mod update check fix (`EnableModUpdateCheckFix`), applies at the next world load. |
+| `refineryqueue` | Refinery queue trim (`EnableRefineryQueueTrim`). |
+| `timerlimit` (`triggerlimit`) | Timer Trigger Now limit (`EnableTimerTriggerLimit`). |
 
 ---
 
@@ -475,6 +509,15 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | :--- | :---: | :---: | :--- |
 | `EnableServerConversionRights` | `bool` | `true` | Ship/station conversion requests raised by the server itself (sender = server id or 0) pass the SE 1.211 ownership check; player requests still need ownership. Live. |
 
+### Keen Fixes & Trigger Now Limit
+| Setting | Type | Default | Description |
+| :--- | :---: | :---: | :--- |
+| `EnableColorPaletteGuard` | `bool` | `true` | Refuse palette change requests without exactly 14 colours. Live. |
+| `EnableModUpdateCheckFix` | `bool` | `true` | Treat a mod as out of date when its Workshop copy is newer than the installed one. Applies at world load. |
+| `EnableRefineryQueueTrim` | `bool` | `true` | Don't broadcast partial refinery queue removals. Live. |
+| `EnableTimerTriggerLimit` | `bool` | `true` | One Trigger Now per timer per window; extras are dropped. Live. |
+| `TimerTriggerMinIntervalTicks` | `int` | `10` | The window, in ticks (1-600). |
+
 ---
 
 ## 8. Torch WPF Server Interface (4-Tab Dashboard)
@@ -488,7 +531,7 @@ Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrica
 Comprehensive defense controls: collision speed floor/ceiling, structural protection checkboxes (ramming, voxels, stations, subgrids, debris), voxel normal force arbitrator, PMW missile sizing and velocity gating, layered armor occlusion, anti-clang vibration arrest, push-apart separation, vehicle self-rescue, server grid conversion, and voxel cutout suppression.
 
 ### Tab 3: Vanilla Trim
-Master toggle, a live status line (components skipped at the last world load, encounter density forcing, entities not tracked, turret searches and ammo pulls skipped), per-component session trims, the procedural generator trims, and the live WC turret logic trim.
+Master toggle, a live status line (components skipped at the last world load, encounter density forcing, entities not tracked, turret searches and ammo pulls skipped), per-component session trims, the procedural generator trims, the live WC turret logic trim, and the Keen fixes and Trigger Now limit from DePatch.
 
 ### Tab 4: Live Telemetry
 A diagnostics strip (debug logging, console telemetry heartbeat, push-apart diagnostics, push-apart/voxel-arbitrator debug GPS markers, and player chat alert toggles) sits above real-time gauges updating at a configurable UI rate (default 500ms) across 4 operational cards:

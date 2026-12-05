@@ -173,6 +173,8 @@ namespace PhysicsOptimizer
                     TreePhysicsOptimizer.RegisterPatches(ctx);
                     VanillaTrim.RegisterPatches(ctx);
                     PhysicsOptimizerPatches.RegisterPatches(ctx);
+                    KeenFixes.RegisterPatches(ctx);
+                    TimerTriggerLimit.RegisterPatches(ctx);
                     SleepWakeTracer.Init(patchManager);
 
                     patchManager.Commit();
