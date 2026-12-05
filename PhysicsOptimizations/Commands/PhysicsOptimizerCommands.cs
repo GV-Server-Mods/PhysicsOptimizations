@@ -176,7 +176,7 @@ namespace PhysicsOptimizer.Commands
             Context.Respond(string.Format(CultureInfo.InvariantCulture, "[PhysicsOptimizer] Proximity merge complete: eliminated {0} redundant floating entities.", eliminated));
         }
 
-        [Command("toggle", "Toggles an individual optimization or feature. Usage: !phys toggle <all|wheels|mask|parkedsleep|sleep|ore|subgrids|utilitymask|toi|discretelarge|discretesmall|pmw|armor|pushapart|pushstation|normal|voxelarbdebug|thruster|thrustermode|cutout|debug|telemetry|wheelpushapart|wheelstabilizer|serverconvert>")]
+        [Command("toggle", "Toggles an individual optimization or feature. Usage: !phys toggle <all|wheels|mask|parkedsleep|sleep|ore|subgrids|utilitymask|toi|discretelarge|discretesmall|pmw|armor|pushapart|pushstation|normal|voxelarbdebug|thruster|thrustermode|cutout|debug|telemetry|wheelpushapart|wheelstabilizer|serverconvert|palette|modupdate|refineryqueue|timerlimit>")]
         [Permission(MyPromoteLevel.Admin)]
         public void Toggle(string featureName)
         {
