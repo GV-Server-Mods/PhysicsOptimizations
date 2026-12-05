@@ -6,7 +6,12 @@ Physics Optimizations, a Torch plugin for the GV: Deserts of Kharak (GVK) server
 
 ### Required skills
 
-Load each skill below with the Skill tool before you read or edit the files it covers. This holds for every task, follow-ups included.
+Load skills with the Skill tool before you read or edit what they cover, in every task, follow-ups included.
 
+Baseline, loaded first for any task here (skip it for typos, README, CI or git housekeeping):
 - `se-dev-torch`: the plugin's C# code and its Torch API use.
-- `se-dev-kharak`: every file here: GVK server context, zones, factions, naming and the owner's workflow.
+
+Triggers, loaded only when your task hits them:
+- When you patch game methods, rebuild after a Keen update, or need a server signature or behavior, load `se-dev-server-code`.
+- When a change touches GVK game content or design (balance, factions, zones, grid classes), load `se-dev-kharak`.
+- When you edit AGENTS.md or CLAUDE.md, load `writing-for-agents`.
