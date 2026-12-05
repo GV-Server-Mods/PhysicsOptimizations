@@ -518,6 +518,8 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `EnableTimerTriggerLimit` | `bool` | `true` | One Trigger Now per timer per window; extras are dropped. Live. |
 | `TimerTriggerMinIntervalTicks` | `int` | `10` | The window, in ticks (1-600). |
 
+Players are told about the Trigger Now limit in a written note only, with no in-game message: the "Timer blocks" item on gvk-wiki `wiki/topics/whats-new-in-season-11.md` (player site, What's New in Season 11) and the Steam guide list on GVK-Settings#645.
+
 ---
 
 ## 8. Torch WPF Server Interface (4-Tab Dashboard)
