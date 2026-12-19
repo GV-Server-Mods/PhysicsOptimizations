@@ -17,6 +17,7 @@
   <!-- Only game-free rule files, so the tests build and run without Torch or the dedicated server. -->
   <ItemGroup>
     <Compile Include="..\PhysicsOptimizations\Modules\GameFixRules.cs" Link="Linked\GameFixRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\ThrusterClearanceRules.cs" Link="Linked\ThrusterClearanceRules.cs" />
   </ItemGroup>
 
 </Project>
