@@ -207,7 +207,7 @@ namespace PhysicsOptimizer.Modules
                 if (hitEntity is MyCubeGrid hitGrid)
                 {
                     var link = GetConstructLink(hitGrid, thruster);
-                    bool isOwnConstruct = link == ConstructLink.Own;
+                    var action = ThrusterClearanceRules.GetFlameDamageAction(link, config.ThrusterDamageMode == ThrusterDamageMode.Optimized);
 
                     Vector3I blockPos = hitGrid.WorldToGridInteger(hit.Position + dir * 0.1f);
                     var block = hitGrid.GetCubeBlock(blockPos);
@@ -219,42 +219,25 @@ namespace PhysicsOptimizer.Modules
 
                     if (!_thrusterDamageTargets.Add(block)) continue;
 
-                    if (isOwnConstruct)
+                    if (action == ThrusterFlameAction.Vaporize)
                     {
-                        if (config.ThrusterDamageMode == ThrusterDamageMode.Optimized)
-                        {
-                            // Anti-exploit: Instantly vaporize buried internal blocks on own construct
-                            block.DoDamage(MaxVaporizeDamage, MyDamageType.Deformation, true, null, thruster.EntityId);
-                            PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementThrusterObstructionsVaporized();
+                        block.DoDamage(MaxVaporizeDamage, MyDamageType.Deformation, true, null, thruster.EntityId);
+                        PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementThrusterObstructionsVaporized();
 
-                            if (config.EnableDebugLogging && config.LogThrusterClearance)
-                            {
-                                Log.Info(LogSource, $"[ThrusterClearance] Vaporized own-construct obstruction on '{hitGrid.DisplayName}'.");
-                            }
-                        }
-                        else
+                        if (config.EnableDebugLogging && config.LogThrusterClearance)
                         {
-                            // Vanilla-like mode: Gradual thermal damage on own construct
-                            float dmg = thruster.BlockDefinition.FlameDamage * thruster.CurrentStrength;
-                            block.DoDamage(dmg, MyDamageType.Thruster, true, null, thruster.EntityId);
+                            Log.Info(LogSource, $"[ThrusterClearance] Vaporized own-construct obstruction on '{hitGrid.DisplayName}'.");
                         }
                     }
-                    else
+                    else if (action == ThrusterFlameAction.VanillaRate)
                     {
-                        // External Grid (Carrier Deck, Landing Pad, Enemy Hull). A foreign grid held only by
-                        // landing gear or a magnetic plate takes vanilla-rate damage in both modes.
-                        if (config.ThrusterDamageMode == ThrusterDamageMode.VanillaLike || link == ConstructLink.GearLockedForeign)
-                        {
-                            // Vanilla-like mode: Gradual thermal damage to carrier deck / external grid
-                            float dmg = thruster.BlockDefinition.FlameDamage * thruster.CurrentStrength;
-                            block.DoDamage(dmg, MyDamageType.Thruster, true, null, thruster.EntityId);
+                        float dmg = thruster.BlockDefinition.FlameDamage * thruster.CurrentStrength;
+                        block.DoDamage(dmg, MyDamageType.Thruster, true, null, thruster.EntityId);
 
-                            if (config.EnableDebugLogging && config.LogThrusterClearance)
-                            {
-                                Log.Info(LogSource, $"[ThrusterClearance] Applied vanilla-rate thermal damage ({dmg:F1}) to external grid '{hitGrid.DisplayName}'.");
-                            }
+                        if (link != ConstructLink.Own && config.EnableDebugLogging && config.LogThrusterClearance)
+                        {
+                            Log.Info(LogSource, $"[ThrusterClearance] Applied vanilla-rate thermal damage ({dmg:F1}) to external grid '{hitGrid.DisplayName}'.");
                         }
-                        // If Optimized mode: External grids are 100% immune (0 damage, 0 allocations)
                     }
                 }
             }
@@ -262,21 +245,19 @@ namespace PhysicsOptimizer.Modules
             _thrusterHitList.Clear();
         }
 
-        private enum ConstructLink { External, GearLockedForeign, Own }
-
-        // Own = same grid, or joined by rotor/piston/hinge (Mechanical) or connector (Logical), or held by
-        // landing gear (Physical only) and owned by the thruster's owner or faction.
         private static ConstructLink GetConstructLink(MyCubeGrid hitGrid, MyThrust thruster)
         {
             var thrusterGrid = thruster.CubeGrid;
             if (hitGrid == thrusterGrid) return ConstructLink.Own;
 
             var groups = MyCubeGridGroups.Static;
-            if (groups.Physical.GetGroup(hitGrid) != groups.Physical.GetGroup(thrusterGrid)) return ConstructLink.External;
-            if (groups.Mechanical.GetGroup(hitGrid) == groups.Mechanical.GetGroup(thrusterGrid)) return ConstructLink.Own;
-            if (groups.Logical.GetGroup(hitGrid) == groups.Logical.GetGroup(thrusterGrid)) return ConstructLink.Own;
+            bool samePhysical = groups.Physical.GetGroup(hitGrid) == groups.Physical.GetGroup(thrusterGrid);
+            if (!samePhysical) return ConstructLink.External;
 
-            return SharesOwner(hitGrid, thruster.OwnerId) ? ConstructLink.Own : ConstructLink.GearLockedForeign;
+            bool sameMechanical = groups.Mechanical.GetGroup(hitGrid) == groups.Mechanical.GetGroup(thrusterGrid);
+            bool sameLogical = !sameMechanical && groups.Logical.GetGroup(hitGrid) == groups.Logical.GetGroup(thrusterGrid);
+            bool sharesOwner = !sameMechanical && !sameLogical && SharesOwner(hitGrid, thruster.OwnerId);
+            return ThrusterClearanceRules.ClassifyConstructLink(false, true, sameMechanical, sameLogical, sharesOwner);
         }
 
         private static bool SharesOwner(MyCubeGrid grid, long ownerId)
@@ -286,12 +267,15 @@ namespace PhysicsOptimizer.Modules
             if (owners == null || owners.Count == 0) return false;
 
             var factions = MySession.Static?.Factions;
-            var faction = factions?.TryGetPlayerFaction(ownerId);
+            long factionId = factions?.TryGetPlayerFaction(ownerId)?.FactionId ?? 0;
             for (int i = 0; i < owners.Count; i++)
             {
                 long other = owners[i];
-                if (other == ownerId) return true;
-                if (faction != null && other != 0 && factions.TryGetPlayerFaction(other) == faction) return true;
+                long otherFactionId = factionId != 0 && other != 0
+                    ? (factions.TryGetPlayerFaction(other)?.FactionId ?? 0)
+                    : 0;
+                if (ThrusterClearanceRules.IsSameOwnerOrFaction(ownerId, factionId, other, otherFactionId))
+                    return true;
             }
             return false;
         }

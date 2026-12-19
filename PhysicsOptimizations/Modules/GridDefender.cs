@@ -487,6 +487,24 @@ namespace PhysicsOptimizer.Modules
             MyFakes.DEFORMATION_EXPLOSIONS = true;
         }
 
+        private static MissileRuleConfig BuildMissileRuleConfig(PhysicsOptimizerConfig config) =>
+            new MissileRuleConfig(
+                config.AllowMissileDamage,
+                config.ExemptPilotedFromMissileStatus,
+                config.MissileMinVelocity,
+                config.SmallGridMissileMinBlocks,
+                config.SmallGridMissileMaxBlocks,
+                config.LargeGridMissileMinBlocks,
+                config.LargeGridMissileMaxBlocks);
+
+        private static MissileGridSnapshot BuildMissileSnapshot(MyCubeGrid grid, float speedSq) =>
+            new MissileGridSnapshot(
+                grid.IsStatic,
+                grid.IsLargeGrid(),
+                grid.GridSystems?.ControlSystem?.IsControlled ?? false,
+                grid.BlocksCount,
+                speedSq);
+
         /// <summary>
         /// Evaluates whether a given grid qualifies as a player-made missile based on size and speed.
         /// </summary>
@@ -496,30 +514,23 @@ namespace PhysicsOptimizer.Modules
             PhysicsOptimizerConfig config = _plugin.Config;
 
             if (testGrid == null || testGrid.MarkedForClose || testGrid.Closed || testGrid.IsStatic) return false;
-            if (speed < config.MissileMinVelocity) return false;
-            if (config.ExemptPilotedFromMissileStatus && (testGrid.GridSystems?.ControlSystem?.IsControlled ?? false))
-            {
-                int b = testGrid.BlocksCount;
-                bool wouldBeMissile = testGrid.IsLargeGrid()
-                    ? (b >= config.LargeGridMissileMinBlocks && b <= config.LargeGridMissileMaxBlocks)
-                    : (b >= config.SmallGridMissileMinBlocks && b <= config.SmallGridMissileMaxBlocks);
-                if (wouldBeMissile)
-                {
-                    _plugin?.DefenseStats?.IncrementPilotedBuggySaves();
-                }
-                return false;
-            }
+            bool isLarge = testGrid.IsLargeGrid();
+            if (!isLarge && !testGrid.IsSmallGrid()) return false;
 
-            int blocks = testGrid.BlocksCount;
-            if (testGrid.IsLargeGrid())
+            var ruleConfig = BuildMissileRuleConfig(config);
+            var snapshot = new MissileGridSnapshot(
+                isStatic: false,
+                isLargeGrid: isLarge,
+                isControlled: testGrid.GridSystems?.ControlSystem?.IsControlled ?? false,
+                blocksCount: testGrid.BlocksCount,
+                speedSquared: speed * speed);
+
+            bool isMissile = GridDefenderRules.IsMissile(in snapshot, speed, in ruleConfig, out bool pilotedSave);
+            if (pilotedSave)
             {
-                return blocks >= config.LargeGridMissileMinBlocks && blocks <= config.LargeGridMissileMaxBlocks;
+                _plugin?.DefenseStats?.IncrementPilotedBuggySaves();
             }
-            if (testGrid.IsSmallGrid())
-            {
-                return blocks >= config.SmallGridMissileMinBlocks && blocks <= config.SmallGridMissileMaxBlocks;
-            }
-            return false;
+            return isMissile;
         }
 
         public static string GetUniversalLocation(Vector3D pos)
@@ -1105,9 +1116,7 @@ namespace PhysicsOptimizer.Modules
             // 3. Speed calculations (hoisted after subgrid/debris early exits; pre-squared to minimize sqrt calls)
             float gridSpeedSq = grid.GetSpeedSquared();
             float otherSpeedSq = (otherEntity as MyCubeGrid)?.GetSpeedSquared() ?? 0f;
-            float absSepVelocity = Math.Abs(separatingVelocity);
-            float impactSpeedSq = Math.Max(absSepVelocity * absSepVelocity, Math.Max(gridSpeedSq, otherSpeedSq));
-            float impactSpeed = (float)Math.Sqrt(impactSpeedSq);
+            float impactSpeed = GridDefenderRules.ComputeImpactSpeed(gridSpeedSq, otherSpeedSq, separatingVelocity);
 
             // 4. Missile (PMW) Evaluation & Engagement Tracking (Targets grids only, never voxels)
             if (otherEntity is MyCubeGrid targetGrid)
@@ -1123,8 +1132,17 @@ namespace PhysicsOptimizer.Modules
 
                 // Each grid is classified by its own speed, not the impact speed, so a parked
                 // unpiloted grid that is rammed never counts as the missile (GVK-Settings#799).
-                bool gridQualifies = gridInMissile || (config.AllowMissileDamage && IsMissile(grid, (float)Math.Sqrt(gridSpeedSq)));
-                bool otherQualifies = otherInMissile || (config.AllowMissileDamage && IsMissile(targetGrid, (float)Math.Sqrt(otherSpeedSq)));
+                var ruleConfig = BuildMissileRuleConfig(config);
+                var gridSnap = BuildMissileSnapshot(grid, gridSpeedSq);
+                var targetSnap = BuildMissileSnapshot(targetGrid, otherSpeedSq);
+                GridDefenderRules.EvaluateCollisionMissiles(
+                    in gridSnap, gridInMissile,
+                    in targetSnap, otherInMissile,
+                    separatingVelocity, in ruleConfig,
+                    out bool gridQualifies, out bool otherQualifies,
+                    out bool gridPilotedSave, out bool otherPilotedSave);
+                if (gridPilotedSave) stats?.IncrementPilotedBuggySaves();
+                if (otherPilotedSave) stats?.IncrementPilotedBuggySaves();
 
                 if (gridQualifies || otherQualifies)
                 {
