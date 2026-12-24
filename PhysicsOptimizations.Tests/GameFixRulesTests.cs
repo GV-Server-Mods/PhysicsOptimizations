@@ -26,15 +26,30 @@ namespace PhysicsOptimizer.Tests
         [InlineData(0, 1000)]
         [InlineData(400, 1000)]
         [InlineData(999, 1000)]
-        public void Removal_that_leaves_the_entry_is_partial(long remove, long queued) =>
-            Assert.True(GameFixRules.IsPartialRemoval(remove, queued));
+        public void Removal_that_leaves_the_entry_stays_on_the_server(long remove, long queued) =>
+            Assert.Equal(QueueRemoval.ServerOnly, GameFixRules.GetRefineryRemoval(remove, queued));
 
         [Theory]
         [InlineData(1000, 1000)]
         [InlineData(5000, 1000)]
-        [InlineData(-1, 1000)]
-        public void Removal_that_empties_the_entry_still_broadcasts(long remove, long queued) =>
-            Assert.False(GameFixRules.IsPartialRemoval(remove, queued));
+        public void Removal_that_empties_the_entry_drops_it_whole_on_clients(long remove, long queued) =>
+            Assert.Equal(QueueRemoval.WholeEntry, GameFixRules.GetRefineryRemoval(remove, queued));
+
+        [Fact]
+        public void Removal_of_the_whole_entry_is_left_alone() =>
+            Assert.Equal(QueueRemoval.Vanilla, GameFixRules.GetRefineryRemoval(-1, 1000));
+    }
+
+    public class InlinedPatchTargetTests
+    {
+        [Theory]
+        [InlineData(10, false, false, true)]    // MyProductionBlock.RemoveFirstQueueItemAnnounce on 1.211
+        [InlineData(60, false, false, false)]   // MyProductionBlock.OnRemoveQueueItemRequest
+        [InlineData(13, true, false, false)]    // MyDamageSystem.LoadData, called virtually
+        [InlineData(10, false, true, false)]
+        [InlineData(0, false, false, false)]    // no body
+        public void Tiny_direct_calls_are_flagged(int ilBytes, bool isVirtual, bool noInlining, bool expected) =>
+            Assert.Equal(expected, GameFixRules.IsAlwaysInlined(ilBytes, isVirtual, noInlining));
     }
 
     public class ModUpdateCheckTests

@@ -57,10 +57,10 @@ namespace PhysicsOptimizer.Modules
                 return;
             }
             Register(ctx, LogSource,
-                typeof(MyProductionBlock).GetMethod("RemoveFirstQueueItemAnnounce", BindingFlags.Instance | BindingFlags.NonPublic, null,
-                    new[] { typeof(MyFixedPoint), typeof(float) }, null),
-                typeof(KeenFixes), nameof(Prefix_RemoveFirstQueueItemAnnounce), false,
-                "MyProductionBlock.RemoveFirstQueueItemAnnounce");
+                typeof(MyProductionBlock).GetMethod("OnRemoveQueueItemRequest", BindingFlags.Instance | BindingFlags.NonPublic, null,
+                    new[] { typeof(int), typeof(MyFixedPoint), typeof(float) }, null),
+                typeof(KeenFixes), nameof(Prefix_OnRemoveQueueItemRequest), false,
+                "MyProductionBlock.OnRemoveQueueItemRequest");
         }
 
         /// <summary>Adds one prefix or suffix and registers the target with the conflict audit.</summary>
@@ -151,22 +151,30 @@ namespace PhysicsOptimizer.Modules
         }
 
         /// <summary>
-        /// Prefix on MyProductionBlock.RemoveFirstQueueItemAnnounce for refineries. A partial removal is applied
-        /// on the server only, without the broadcast to clients. A removal that empties the entry still goes
-        /// through vanilla, so the client's queue keeps the right number of entries (DePatch skipped both,
-        /// which left emptied entries on clients).
+        /// Prefix on the server event MyProductionBlock.OnRemoveQueueItemRequest, for refineries. A partial removal is
+        /// applied on the server only, without the broadcast to clients. The removal that empties an entry goes out as
+        /// "drop the whole entry", because the clients' entry still holds what they were never told about.
+        /// Not on RemoveFirstQueueItemAnnounce: the runtime inlines it into MyRefinery, so a patch there never runs.
         /// </summary>
-        public static bool Prefix_RemoveFirstQueueItemAnnounce(MyProductionBlock __instance, MyFixedPoint amount, float progress)
+        public static bool Prefix_OnRemoveQueueItemRequest(MyProductionBlock __instance, int idx, ref MyFixedPoint amount, float progress)
         {
-            if (!(__instance is MyRefinery) || !Sync.IsServer) return true;
+            if (!(__instance is MyRefinery) || !Sync.IsServer || idx != 0) return true;
             var cfg = PhysicsOptimizerPlugin.Instance?.Config;
             if (cfg == null || !cfg.EnableRefineryQueueTrim) return true;
             if (__instance.IsQueueEmpty) return true;
-            if (!GameFixRules.IsPartialRemoval(amount.RawValue, __instance.GetQueueItem(0).Amount.RawValue)) return true;
 
-            OnRemoveQueueItem(__instance, 0, amount, progress);
-            Interlocked.Increment(ref _refineryBroadcastsSkipped);
-            return false;
+            switch (GameFixRules.GetRefineryRemoval(amount.RawValue, __instance.GetQueueItem(0).Amount.RawValue))
+            {
+                case QueueRemoval.ServerOnly:
+                    OnRemoveQueueItem(__instance, 0, amount, progress);
+                    Interlocked.Increment(ref _refineryBroadcastsSkipped);
+                    return false;
+                case QueueRemoval.WholeEntry:
+                    amount = -1;
+                    return true;
+                default:
+                    return true;
+            }
         }
     }
 }

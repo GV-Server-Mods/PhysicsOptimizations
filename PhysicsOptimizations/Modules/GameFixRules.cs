@@ -2,6 +2,8 @@ using System;
 
 namespace PhysicsOptimizer.Modules
 {
+    public enum QueueRemoval { Vanilla, ServerOnly, WholeEntry }
+
     /// <summary>
     /// Decisions behind the Keen fixes and the Trigger Now limit, kept free of game types so the
     /// test project compiles this file on its own.
@@ -15,10 +17,22 @@ namespace PhysicsOptimizer.Modules
         public static bool IsValidPalette(int? colorCount) => colorCount == PaletteSlotCount;
 
         /// <summary>
-        /// True when removing <paramref name="removeRaw"/> from a queue entry of <paramref name="queuedRaw"/>
-        /// leaves the entry in the queue (raw MyFixedPoint values). Only then can clients skip the update.
+        /// What to send clients when <paramref name="removeRaw"/> leaves a refinery queue entry of
+        /// <paramref name="queuedRaw"/> (raw MyFixedPoint values; negative already means the whole entry).
+        /// Clients never hear of partial removals, so their entry stays too large: the last one must drop it whole.
         /// </summary>
-        public static bool IsPartialRemoval(long removeRaw, long queuedRaw) => removeRaw >= 0 && removeRaw < queuedRaw;
+        public static QueueRemoval GetRefineryRemoval(long removeRaw, long queuedRaw)
+        {
+            if (removeRaw < 0) return QueueRemoval.Vanilla;
+            return removeRaw < queuedRaw ? QueueRemoval.ServerOnly : QueueRemoval.WholeEntry;
+        }
+
+        /// <summary>
+        /// True when the runtime copies a method into its callers whatever its content (16 bytes of IL or less), so
+        /// a patch on it never runs. Virtual calls and NoInlining methods are safe.
+        /// </summary>
+        public static bool IsAlwaysInlined(int ilBytes, bool isVirtual, bool noInlining) =>
+            ilBytes > 0 && ilBytes <= 16 && !isVirtual && !noInlining;
 
         /// <summary>A Workshop item is out of date when Steam's copy is newer than the installed one.</summary>
         public static bool IsWorkshopItemStale(DateTime timeUpdated, DateTime localTimeUpdated) => timeUpdated > localTimeUpdated;
