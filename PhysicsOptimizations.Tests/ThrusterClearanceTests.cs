@@ -105,6 +105,30 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal(expected, ThrusterClearanceRules.GetFlameReach(thrustLength, radius, scale), 3);
         }
 
+        // The four vanilla hydrogen thrusters at full thrust: radius, damage scale, length scale, how far past the block the
+        // flame starts, cell size, then how many blocks in a line behind the nozzle vaporize.
+        [Theory]
+        [InlineData(0.805f, 0.6f, 1.15f, 0.10f, 2.5f, 3)]
+        [InlineData(2.567f, 0.6f, 1.15f, 0f, 2.5f, 7)]
+        [InlineData(0.174f, 0.34f, 1.5f, 0f, 0.5f, 2)]
+        [InlineData(0.563f, 0.6f, 1.15f, 0.05f, 0.5f, 8)]
+        public void Full_thrust_vaporizes_a_fixed_number_of_blocks(float radius, float scale, float lengthScale, float flamePastBlock, float cell, int blocks)
+        {
+            float longest = ThrusterClearanceRules.GetLongestThrustLength(1f, lengthScale);
+            float end = flamePastBlock + ThrusterClearanceRules.GetFlameReach(longest, radius, scale);
+            Assert.Equal(blocks, (int)System.Math.Ceiling(end / cell));
+
+            // Every length the flame can flicker to stays inside the vaporize reach
+            for (float flicker = 0.6f; flicker <= 1f; flicker += 0.05f)
+                Assert.True(flamePastBlock + ThrusterClearanceRules.GetFlameReach(longest * flicker, radius, scale) <= end);
+        }
+
+        [Fact]
+        public void An_idle_thruster_has_no_thrust_length()
+        {
+            Assert.Equal(0f, ThrusterClearanceRules.GetLongestThrustLength(0f, 1.15f));
+        }
+
         // Radius, damage scale, how far past the block the flame starts, cell size: the four vanilla hydrogen thrusters.
         [Theory]
         [InlineData(0.805f, 0.6f, 0.10f, 2.5f)]

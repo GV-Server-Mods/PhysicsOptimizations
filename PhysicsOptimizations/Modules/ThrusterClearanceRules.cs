@@ -55,6 +55,13 @@ namespace PhysicsOptimizer.Modules
         }
 
         /// <summary>
+        /// The longest MyThrust.ThrustLengthRand can be at this thrust: MyThrust.UpdateThrusterLenght without its
+        /// random 0.6 to 1 flicker.
+        /// </summary>
+        public static float GetLongestThrustLength(float currentStrength, float flameLengthScale) =>
+            currentStrength * 10f * flameLengthScale;
+
+        /// <summary>
         /// Rays start half a cell inside the thruster. Many flame dummies sit up to 0.1 m past the block, inside
         /// whatever touches the nozzle, and a Havok ray never hits a shape it starts in.
         /// </summary>
