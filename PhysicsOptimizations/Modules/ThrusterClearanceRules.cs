@@ -33,10 +33,10 @@ namespace PhysicsOptimizer.Modules
             return thrusterFactionId != 0 && otherOwnerId != 0 && otherFactionId == thrusterFactionId;
         }
 
-        public static ThrusterFlameAction GetFlameDamageAction(ConstructLink link, bool optimizedMode, bool inVaporizeZone)
+        public static ThrusterFlameAction GetFlameDamageAction(ConstructLink link, bool optimizedMode)
         {
             if (link == ConstructLink.Own)
-                return optimizedMode && inVaporizeZone ? ThrusterFlameAction.Vaporize : ThrusterFlameAction.VanillaRate;
+                return optimizedMode ? ThrusterFlameAction.Vaporize : ThrusterFlameAction.VanillaRate;
             return (!optimizedMode || link == ConstructLink.GearLockedForeign)
                 ? ThrusterFlameAction.VanillaRate
                 : ThrusterFlameAction.None;
@@ -52,13 +52,6 @@ namespace PhysicsOptimizer.Modules
             float half = thrustLength * radius * 0.5f * damageLengthScale;
             float line = half > radius ? 2f * half - radius : half;
             return line + radius * damageLengthScale;
-        }
-
-        /// <summary>The part of the flame nearest the nozzle, where Optimized mode vaporizes the ship's own blocks.</summary>
-        public static float GetVaporizeReach(float radius, float damageLengthScale, float flameReach)
-        {
-            float reach = radius * damageLengthScale * 2.5f;
-            return reach < flameReach ? reach : flameReach;
         }
 
         /// <summary>

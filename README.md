@@ -256,7 +256,7 @@ The `PerformDeformation` prefix routes every grid collision deformation through 
   * Blocks with no recognized flame dummies, and any internal error, fall back to vanilla behavior (never silently breaks thrust damage).
 * **Damage Routing**:
   * **Characters**: 50 Environment burn damage - player safety fully preserved.
-  * **Own construct** (the same grid, its rotor, piston and hinge parts, connector-docked grids, and grids held by landing gear or a magnetic plate that the thruster's owner or faction owns): In `Optimized` mode a block near the nozzle (within `Radius * FlameDamageLengthScale * 2.5`: about 1.2m for a large-grid small hydrogen thruster, 3.9m for a large one) is instantly vaporized on first contact (`DoDamage(1e9f)` - large but finite; `float.MaxValue` overflows Keen's damage pipeline into `Infinity`/`NaN`), terminating the compound shape invalidation loop at the root. Blocks further down the flame burn at the vanilla rate. In `VanillaLike` mode everything in the flame burns at the vanilla rate. The thruster's own slim block is never damaged (hard `ReferenceEquals` guard).
+  * **Own construct** (the same grid, its rotor, piston and hinge parts, connector-docked grids, and grids held by landing gear or a magnetic plate that the thruster's owner or faction owns): In `Optimized` mode every block the flame reaches, over its whole length and through other blocks, is instantly vaporized on first contact (`DoDamage(1e9f)` - large but finite; `float.MaxValue` overflows Keen's damage pipeline into `Infinity`/`NaN`), terminating the compound shape invalidation loop at the root. In `VanillaLike` mode everything in the flame burns at the vanilla rate. The thruster's own slim block is never damaged (hard `ReferenceEquals` guard).
   * **External grids** (landing pads, carrier decks, enemy hulls): In `Optimized` mode, 100% immune. In `VanillaLike` mode, gradual thermal damage at vanilla rates.
   * **Foreign grids held by landing gear** (another player's or faction's grid locked by gear or a magnetic plate): gradual thermal damage at vanilla rates in both modes, never vaporized.
 * **Vanilla rate**: `FlameDamage` times the frames since the thruster's last check (normally 100), as Keen does. Small-grid thrusters cannot burn blocks with a `DeformationRatio` of 0.25 or less.
@@ -497,7 +497,7 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `ArmorOnlyOcclusion` | `bool` | `true` | Strict mode: ONLY pure armor blocks occlude, and only while less than 50% deformed. Off = any intact neighbor block with physics counts as armor. Physics-less blocks never occlude. |
 | `EnableVoxelNormalArbitrator` | `bool` | `true` | Corrects phantom downward contact normals to eliminate Voxel-Vice terrain trapping. |
 | `EnableThrusterClearance` | `bool` | `true` | Replaces volumetric Havok shape casts with tiered 1/5/9-ray nozzle raycasts. |
-| `ThrusterDamageMode` | `enum` | `Optimized` | `Optimized` (anti-exploit: own blocks near the nozzle vaporize, those further down the flame burn; landing pads immune) or `VanillaLike` (gradual thermal damage on own construct and external grids). |
+| `ThrusterDamageMode` | `enum` | `Optimized` | `Optimized` (anti-exploit: own-construct blocks anywhere in the flame vaporize, landing pads immune) or `VanillaLike` (gradual thermal damage on own construct and external grids). |
 
 ### Vanilla Trim
 | Setting | Type | Default | Description |

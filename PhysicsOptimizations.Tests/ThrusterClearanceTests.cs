@@ -16,8 +16,8 @@ namespace PhysicsOptimizer.Tests
                 sharesOwner: false);
 
             Assert.Equal(ConstructLink.GearLockedForeign, link);
-            Assert.Equal(ThrusterFlameAction.VanillaRate, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: true, inVaporizeZone: true));
-            Assert.Equal(ThrusterFlameAction.VanillaRate, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: false, inVaporizeZone: true));
+            Assert.Equal(ThrusterFlameAction.VanillaRate, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: true));
+            Assert.Equal(ThrusterFlameAction.VanillaRate, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: false));
         }
 
         [Theory]
@@ -25,7 +25,7 @@ namespace PhysicsOptimizer.Tests
         [InlineData(false, true, true, false, false)]
         [InlineData(false, true, false, true, false)]
         [InlineData(false, true, false, false, true)]
-        public void Own_parts_subgrids_connectors_and_owned_landing_pads_vaporize_next_to_the_nozzle_in_optimized_mode(
+        public void Own_parts_subgrids_connectors_and_owned_landing_pads_vaporize_in_optimized_mode(
             bool sameGrid,
             bool samePhysical,
             bool sameMechanical,
@@ -36,8 +36,8 @@ namespace PhysicsOptimizer.Tests
                 sameGrid, samePhysical, sameMechanical, sameLogical, sharesOwner);
 
             Assert.Equal(ConstructLink.Own, link);
-            Assert.Equal(ThrusterFlameAction.Vaporize, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: true, inVaporizeZone: true));
-            Assert.Equal(ThrusterFlameAction.VanillaRate, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: false, inVaporizeZone: true));
+            Assert.Equal(ThrusterFlameAction.Vaporize, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: true));
+            Assert.Equal(ThrusterFlameAction.VanillaRate, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: false));
         }
 
         [Fact]
@@ -51,8 +51,8 @@ namespace PhysicsOptimizer.Tests
                 sharesOwner: true);
 
             Assert.Equal(ConstructLink.External, link);
-            Assert.Equal(ThrusterFlameAction.None, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: true, inVaporizeZone: true));
-            Assert.Equal(ThrusterFlameAction.VanillaRate, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: false, inVaporizeZone: true));
+            Assert.Equal(ThrusterFlameAction.None, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: true));
+            Assert.Equal(ThrusterFlameAction.VanillaRate, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: false));
         }
 
         [Theory]
@@ -72,17 +72,6 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal(
                 expected,
                 ThrusterClearanceRules.IsSameOwnerOrFaction(thrusterOwner, thrusterFaction, otherOwner, otherFaction));
-        }
-
-        [Theory]
-        [InlineData(ConstructLink.Own, true, ThrusterFlameAction.VanillaRate)]
-        [InlineData(ConstructLink.Own, false, ThrusterFlameAction.VanillaRate)]
-        [InlineData(ConstructLink.GearLockedForeign, true, ThrusterFlameAction.VanillaRate)]
-        [InlineData(ConstructLink.External, true, ThrusterFlameAction.None)]
-        [InlineData(ConstructLink.External, false, ThrusterFlameAction.VanillaRate)]
-        public void Past_the_vaporize_zone_nothing_vaporizes(ConstructLink link, bool optimizedMode, ThrusterFlameAction expected)
-        {
-            Assert.Equal(expected, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode, inVaporizeZone: false));
         }
 
         // Radius, distance from the block's centre to its back face, and flame dummy position, read from the 1.211 hydrogen
@@ -116,11 +105,16 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal(expected, ThrusterClearanceRules.GetFlameReach(thrustLength, radius, scale), 3);
         }
 
-        [Fact]
-        public void Vaporize_zone_covers_a_touching_block_but_never_outruns_the_flame()
+        // Radius, damage scale, how far past the block the flame starts, cell size: the four vanilla hydrogen thrusters.
+        [Theory]
+        [InlineData(0.805f, 0.6f, 0.10f, 2.5f)]
+        [InlineData(2.567f, 0.6f, 0.01f, 2.5f)]
+        [InlineData(0.174f, 0.34f, 0.01f, 0.5f)]
+        [InlineData(0.563f, 0.6f, 0.05f, 0.5f)]
+        public void Idle_flame_reaches_a_touching_block_but_not_one_an_empty_cell_back(float radius, float scale, float flamePastBlock, float cell)
         {
-            Assert.Equal(1.2f, ThrusterClearanceRules.GetVaporizeReach(0.8f, 0.6f, 4.48f), 3);
-            Assert.Equal(0.48f, ThrusterClearanceRules.GetVaporizeReach(0.8f, 0.6f, 0.48f), 3);
+            float end = flamePastBlock + ThrusterClearanceRules.GetFlameReach(0f, radius, scale);
+            Assert.InRange(end, 0.001f, cell);
         }
 
         [Theory]
