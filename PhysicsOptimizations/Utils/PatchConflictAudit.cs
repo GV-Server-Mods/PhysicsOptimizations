@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using NLog;
 using Torch.Managers.PatchManager;
+using PhysicsOptimizer.Modules;
 
 namespace PhysicsOptimizer.Utils
 {
@@ -23,8 +24,13 @@ namespace PhysicsOptimizer.Utils
         /// <summary>Registers a game method this plugin patches, for the startup conflict audit.</summary>
         public static void RegisterTarget(MethodBase method)
         {
-            if (method != null && !Targets.Contains(method))
-                Targets.Add(method);
+            if (method == null || Targets.Contains(method)) return;
+            Targets.Add(method);
+
+            bool noInlining = (method.GetMethodImplementationFlags() & MethodImplAttributes.NoInlining) != 0;
+            int ilBytes = method.GetMethodBody()?.GetILAsByteArray()?.Length ?? 0;
+            if (GameFixRules.IsAlwaysInlined(ilBytes, method.IsVirtual, noInlining))
+                Log.Warn(LogSource, $"{method.DeclaringType?.Name}.{method.Name} is so small that the runtime copies it into its callers; the patch on it may never run.");
         }
 
         /// <summary>Captures the Torch PatchManager so rewrite patterns can be inspected on the first tick.</summary>
