@@ -246,17 +246,22 @@ The `PerformDeformation` prefix routes every grid collision deformation through 
 *File: `Modules/ThrusterClearance.cs` (target 11)*
 
 * **The Problem**: Vanilla thruster flame damage uses expensive volumetric Havok shape casts. When players bury thrusters inside hulls, the continuous flame recalculates compound physics shapes every frame, severely lagging the server.
-* **The Fix**: The `MyThrust.ThrustDamageAsync` prefix (fallback `DamageGrid`) replaces vanilla's volumetric cast with per-flame-dummy 1D raycasts of length `Radius * FlameDamageLengthScale * 2.5` (min 2.5m), tiered by nozzle radius to kill every bunker exploit:
+* **The Fix**: The `MyThrust.ThrustDamageAsync` prefix (fallback `DamageGrid`) replaces vanilla's volumetric cast with per-flame-dummy 1D raycasts, tiered by nozzle radius to kill every bunker exploit:
   * **Nozzle radius <= 0.75m** (small thrusters): 1 center ray.
   * **Nozzle radius <= 2.0m**: 5-ray crosshair (center + 4 cardinal rays at 0.7R).
   * **Nozzle radius > 2.0m** (large/Titan bells, 5x5 and 7x7): 9-ray radial fan (center + 4 cardinals at 0.75R + 4 diagonals) eliminating all corner blind spots on square nozzles.
+  * **Reach**: rays end where the vanilla flame ends (the capsule in `MyThrust.GetDamageCapsuleLine`), so the reach follows thrust. At full thrust a large-grid small hydrogen thruster burns about 3 to 5 m and a large one about 10 to 17 m; an idle one burns only what touches the nozzle.
+  * **Ray start**: half a cell inside the thruster. Several flame dummies sit up to 0.1m past the block, inside whatever touches the nozzle, and a Havok ray never hits a shape it starts in. Until 2026-12-24 rays started at the dummy and ran `Radius * FlameDamageLengthScale * 2.5`, so large-grid small hydrogen thrusters damaged nothing.
+  * World setting `ThrusterDamage` off, or `FlameDamageLengthScale` 0 on a thruster: no damage, as in vanilla.
   * Blocks with no recognized flame dummies, and any internal error, fall back to vanilla behavior (never silently breaks thrust damage).
 * **Damage Routing**:
   * **Characters**: 50 Environment burn damage - player safety fully preserved.
-  * **Own construct** (the same grid, its rotor, piston and hinge parts, connector-docked grids, and grids held by landing gear or a magnetic plate that the thruster's owner or faction owns): In `Optimized` mode the obstructing block is instantly vaporized on first contact (`DoDamage(1e9f)` - large but finite; `float.MaxValue` overflows Keen's damage pipeline into `Infinity`/`NaN`), terminating the compound shape invalidation loop at the root. In `VanillaLike` mode, gradual `FlameDamage * CurrentStrength` thermal damage applies. The thruster's own slim block is never damaged (hard `ReferenceEquals` guard).
+  * **Own construct** (the same grid, its rotor, piston and hinge parts, connector-docked grids, and grids held by landing gear or a magnetic plate that the thruster's owner or faction owns): In `Optimized` mode a block near the nozzle (within `Radius * FlameDamageLengthScale * 2.5`: about 1.2m for a large-grid small hydrogen thruster, 3.9m for a large one) is instantly vaporized on first contact (`DoDamage(1e9f)` - large but finite; `float.MaxValue` overflows Keen's damage pipeline into `Infinity`/`NaN`), terminating the compound shape invalidation loop at the root. Blocks further down the flame burn at the vanilla rate. In `VanillaLike` mode everything in the flame burns at the vanilla rate. The thruster's own slim block is never damaged (hard `ReferenceEquals` guard).
   * **External grids** (landing pads, carrier decks, enemy hulls): In `Optimized` mode, 100% immune. In `VanillaLike` mode, gradual thermal damage at vanilla rates.
   * **Foreign grids held by landing gear** (another player's or faction's grid locked by gear or a magnetic plate): gradual thermal damage at vanilla rates in both modes, never vaporized.
-* **Inactive Thrusters**: Deal no damage unless `MyFakes.INACTIVE_THRUSTER_DMG` is enabled.
+* **Vanilla rate**: `FlameDamage` times the frames since the thruster's last check (normally 100), as Keen does. Small-grid thrusters cannot burn blocks with a `DeformationRatio` of 0.25 or less.
+* **Damage type**: always `Thruster`. `Deformation` would let Layered Armor Occlusion (System 10) cancel it after a crash.
+* **Idle Thrusters**: a thruster that is on but not thrusting still damages what touches its nozzle, as in vanilla (`MyFakes.INACTIVE_THRUSTER_DMG`, on by default). Switched off or out of fuel, it deals none.
 * **Mode Switching**: `ThrusterDamageMode` is `Optimized` (default) or `VanillaLike`.
 
 ### ⛰️ System 12: Voxel Normal Arbitrator
@@ -298,10 +303,11 @@ The `PerformDeformation` prefix routes every grid collision deformation through 
 ### 🔁 System 15: Server Grid Conversion
 *File: `Modules/PhysicsOptimizerPatches.cs`*
 
-* **The SE 1.211 change**: `MyCubeGrid.HasConversionRights` (private) now gates both "Convert to Ship" and "Convert to Station" requests, and passes only one of the grid's main owners or a Space Master with creative tools on. A request the server raises itself (`RequestConversionToStation`/`ToShip` invoked locally) carries the server's own id, which ranks as Owner but never has creative tools; a handler called directly carries 0. Both now fail with no error, which breaks AutoStation's parked-ship conversion, CrunchUtils `!convert`, Offline Safe Zones `/convert`, and server-side mods that set `IMyCubeGrid.IsStatic` at runtime (the setter calls `RequestConversionTo*`).
+* **The SE 1.211 change**: `MyCubeGrid.HasConversionRights` (private) now gates both "Convert to Ship" and "Convert to Station" requests, and passes only one of the grid's main owners or a Space Master with creative tools on. In 1.211.017 this also refused requests the server raised itself. By 1.211.019 Keen lets those through (`MyEventContext.Current.IsLocallyInvoked`), so AutoStation, Offline Safe Zones `/convert` and mods that set `IMyCubeGrid.IsStatic` work without this patch. A plugin that calls the handler directly, outside any network event, still carries sender 0 and is refused with no error: CrunchUtils `!convert` to station does this, because Torch runs chat commands on a later game tick.
 * **Prefix on `MyCubeGrid.HasConversionRights(ulong)`**: when the sender is `Sync.ServerId`, `Sync.MyId` or 0, returns `true` and skips the vanilla check. Every other sender (a player's Terminal button) runs vanilla unchanged, so players still need ownership. Remote senders cannot be 0 or the server's id. Gated by `EnableServerConversionRights` (live) only: it is a compatibility fix, so the master switch does not turn it off. The other conversion gates (safe zones, voxel contact, `ShouldBeStatic`) are untouched.
-* **Not covered**: chat arrives as a replication event, so a plugin that calls a conversion handler directly while handling a player's chat command can carry that player's id and get the vanilla check. Requests sent through `RequestConversionTo*` are re-invoked locally with the server's id and pass.
-* `!phys status` shows the switch and how many requests it let through since plugin load; with `EnableDebugLogging` on, each one is logged with the grid name and id.
+* **Not covered**: a plugin that calls a conversion handler directly inside a player's network event carries that player's id and gets the vanilla check.
+* **This plugin adds no convert command.** AutoStation, `!convert` (CrunchUtils) and `/convert` (the Offline Safe Zones mod, 1502020913) each need their own plugin or mod loaded; without it nothing happens.
+* `!phys status` shows the switch and how many requests it let through since plugin load (on 1.211.019 only direct calls such as `!convert` to station count); with `EnableDebugLogging` on, each one is logged with the grid name and id.
 
 ### 🛠 System 16: Keen Fixes (from DePatch)
 *File: `Modules/KeenFixes.cs` (targets 24-26)*
@@ -491,7 +497,7 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `ArmorOnlyOcclusion` | `bool` | `true` | Strict mode: ONLY pure armor blocks occlude, and only while less than 50% deformed. Off = any intact neighbor block with physics counts as armor. Physics-less blocks never occlude. |
 | `EnableVoxelNormalArbitrator` | `bool` | `true` | Corrects phantom downward contact normals to eliminate Voxel-Vice terrain trapping. |
 | `EnableThrusterClearance` | `bool` | `true` | Replaces volumetric Havok shape casts with tiered 1/5/9-ray nozzle raycasts. |
-| `ThrusterDamageMode` | `enum` | `Optimized` | `Optimized` (anti-exploit: own-construct instant vaporization, landing pads immune) or `VanillaLike` (gradual thermal damage on own construct and external grids). |
+| `ThrusterDamageMode` | `enum` | `Optimized` | `Optimized` (anti-exploit: own blocks near the nozzle vaporize, those further down the flame burn; landing pads immune) or `VanillaLike` (gradual thermal damage on own construct and external grids). |
 
 ### Vanilla Trim
 | Setting | Type | Default | Description |
