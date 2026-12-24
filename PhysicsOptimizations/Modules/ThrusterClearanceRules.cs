@@ -1,8 +1,40 @@
 namespace PhysicsOptimizer.Modules
 {
-    public enum ConstructLink { External, GearLockedForeign, Own }
+    /// <summary>
+    /// Own is the thruster's grid and its rotor, piston and hinge parts. OwnAttached is a connector-docked grid, or a
+    /// grid of the same owner or faction held by landing gear.
+    /// </summary>
+    public enum ConstructLink { External, GearLockedForeign, OwnAttached, Own }
 
     public enum ThrusterFlameAction { None, VanillaRate, Vaporize }
+
+    /// <summary>How far past its dummy one flame acts, per kind of target.</summary>
+    public readonly struct FlameReaches(float thrustLengthRand, float currentStrength, float flameLengthScale, float radius, float damageLengthScale)
+    {
+        /// <summary>The vanilla flame, random flicker included: burning and characters.</summary>
+        public readonly float Burn = ThrusterClearanceRules.GetFlameReach(thrustLengthRand, radius, damageLengthScale);
+
+        /// <summary>The longest flame at the current thrust: vaporizing attached grids.</summary>
+        public readonly float Attached = ThrusterClearanceRules.GetFlameReach(
+            ThrusterClearanceRules.GetLongestThrustLength(currentStrength, flameLengthScale), radius, damageLengthScale);
+
+        /// <summary>The longest flame at full thrust, whatever the thrust is now: vaporizing the ship itself.</summary>
+        public readonly float OwnShip = ThrusterClearanceRules.GetFlameReach(
+            ThrusterClearanceRules.GetLongestThrustLength(currentStrength > 1f ? currentStrength : 1f, flameLengthScale), radius, damageLengthScale);
+
+        public float For(ConstructLink link, bool optimizedMode)
+        {
+            if (!optimizedMode) return Burn;
+            return link switch
+            {
+                ConstructLink.Own => OwnShip,
+                ConstructLink.OwnAttached => Attached,
+                _ => Burn
+            };
+        }
+
+        public float RayLength(bool optimizedMode) => optimizedMode && OwnShip > Burn ? OwnShip : Burn;
+    }
 
     /// <summary>
     /// Construct-link and flame-damage decisions for Thruster Clearance, kept free of game types for unit testing.
@@ -18,8 +50,8 @@ namespace PhysicsOptimizer.Modules
         {
             if (sameGrid) return ConstructLink.Own;
             if (!samePhysicalGroup) return ConstructLink.External;
-            if (sameMechanicalGroup || sameLogicalGroup) return ConstructLink.Own;
-            return sharesOwner ? ConstructLink.Own : ConstructLink.GearLockedForeign;
+            if (sameMechanicalGroup) return ConstructLink.Own;
+            return sameLogicalGroup || sharesOwner ? ConstructLink.OwnAttached : ConstructLink.GearLockedForeign;
         }
 
         public static bool IsSameOwnerOrFaction(
@@ -35,7 +67,7 @@ namespace PhysicsOptimizer.Modules
 
         public static ThrusterFlameAction GetFlameDamageAction(ConstructLink link, bool optimizedMode)
         {
-            if (link == ConstructLink.Own)
+            if (link == ConstructLink.Own || link == ConstructLink.OwnAttached)
                 return optimizedMode ? ThrusterFlameAction.Vaporize : ThrusterFlameAction.VanillaRate;
             return (!optimizedMode || link == ConstructLink.GearLockedForeign)
                 ? ThrusterFlameAction.VanillaRate

@@ -21,21 +21,22 @@ namespace PhysicsOptimizer.Tests
         }
 
         [Theory]
-        [InlineData(true, true, false, false, false)]
-        [InlineData(false, true, true, false, false)]
-        [InlineData(false, true, false, true, false)]
-        [InlineData(false, true, false, false, true)]
+        [InlineData(true, true, false, false, false, ConstructLink.Own)]            // same grid
+        [InlineData(false, true, true, true, false, ConstructLink.Own)]             // rotor, piston or hinge part
+        [InlineData(false, true, false, true, false, ConstructLink.OwnAttached)]    // docked by connector
+        [InlineData(false, true, false, false, true, ConstructLink.OwnAttached)]    // own grid held by landing gear
         public void Own_parts_subgrids_connectors_and_owned_landing_pads_vaporize_in_optimized_mode(
             bool sameGrid,
             bool samePhysical,
             bool sameMechanical,
             bool sameLogical,
-            bool sharesOwner)
+            bool sharesOwner,
+            ConstructLink expected)
         {
             var link = ThrusterClearanceRules.ClassifyConstructLink(
                 sameGrid, samePhysical, sameMechanical, sameLogical, sharesOwner);
 
-            Assert.Equal(ConstructLink.Own, link);
+            Assert.Equal(expected, link);
             Assert.Equal(ThrusterFlameAction.Vaporize, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: true));
             Assert.Equal(ThrusterFlameAction.VanillaRate, ThrusterClearanceRules.GetFlameDamageAction(link, optimizedMode: false));
         }
@@ -123,10 +124,37 @@ namespace PhysicsOptimizer.Tests
                 Assert.True(flamePastBlock + ThrusterClearanceRules.GetFlameReach(longest * flicker, radius, scale) <= end);
         }
 
-        [Fact]
-        public void An_idle_thruster_has_no_thrust_length()
+        // Large-grid small hydrogen thruster (radius 0.805): 0.483 m idle, 5.232 m at the longest full-thrust flame.
+        // Half thrust with a flicker roll of 0.8: 1.899 m, longest 2.455 m.
+        [Theory]
+        [InlineData(0f, 0f, ConstructLink.Own, true, 5.232f)]
+        [InlineData(0f, 0f, ConstructLink.OwnAttached, true, 0.483f)]
+        [InlineData(0f, 0f, ConstructLink.GearLockedForeign, true, 0.483f)]
+        [InlineData(0f, 0f, ConstructLink.External, true, 0.483f)]
+        [InlineData(0f, 0f, ConstructLink.Own, false, 0.483f)]
+        [InlineData(4.6f, 0.5f, ConstructLink.Own, true, 5.232f)]
+        [InlineData(4.6f, 0.5f, ConstructLink.OwnAttached, true, 2.455f)]
+        [InlineData(4.6f, 0.5f, ConstructLink.GearLockedForeign, true, 1.899f)]
+        [InlineData(4.6f, 0.5f, ConstructLink.Own, false, 1.899f)]
+        public void Only_the_ship_itself_is_reached_by_the_full_thrust_flame(float thrustLengthRand, float strength, ConstructLink link, bool optimized, float expected)
         {
-            Assert.Equal(0f, ThrusterClearanceRules.GetLongestThrustLength(0f, 1.15f));
+            var reaches = new FlameReaches(thrustLengthRand, strength, 1.15f, 0.805f, 0.6f);
+            Assert.InRange(reaches.For(link, optimized), expected - 0.005f, expected + 0.005f);
+            Assert.True(reaches.RayLength(optimized) >= reaches.For(link, optimized));
+        }
+
+        [Fact]
+        public void Characters_and_vanilla_like_mode_keep_the_vanilla_flame()
+        {
+            var idle = new FlameReaches(0f, 0f, 1.15f, 0.805f, 0.6f);
+            Assert.Equal(0.483f, idle.Burn, 3);
+            Assert.Equal(idle.Burn, idle.RayLength(optimizedMode: false));
+        }
+
+        [Fact]
+        public void A_damage_scale_of_zero_turns_every_reach_off()
+        {
+            Assert.Equal(0f, new FlameReaches(10f, 1f, 1.15f, 0.805f, 0f).RayLength(optimizedMode: true));
         }
 
         // Radius, damage scale, how far past the block the flame starts, cell size: the four vanilla hydrogen thrusters.

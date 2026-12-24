@@ -21,9 +21,10 @@ namespace PhysicsOptimizer.Modules
 {
     /// <summary>
     /// Thruster Clearance: replaces Keen's volumetric thruster flame damage shape-casts with tiered
-    /// 1/5/9-ray nozzle raycasts as long as the vanilla flame. Optimized mode vaporizes the ship's own
-    /// blocks out to the longest the flame can flicker, so the same blocks go every time; external grids are immune, except foreign grids held only by landing
-    /// gear, which burn at the vanilla rate. VanillaLike burns everything at the vanilla rate.
+    /// 1/5/9-ray nozzle raycasts. Optimized mode: a working thruster, idle or not, vaporizes the ship's own
+    /// blocks out to its full-thrust flame, and docked or own gear-locked grids out to the flame at the current
+    /// thrust; external grids are immune, except foreign grids held only by landing gear, which burn at the
+    /// vanilla rate. VanillaLike burns everything in the vanilla flame at the vanilla rate.
     /// </summary>
     public static class ThrusterClearance
     {
@@ -100,7 +101,7 @@ namespace PhysicsOptimizer.Modules
             // Vanilla returns early here and deals no damage
             if (!MySession.Static.ThrusterDamage || !__instance.IsWorking) return true;
 
-            // Idle thrusters burn what touches the nozzle, as in vanilla, unless this fake is off
+            // Vanilla's check for idle thrusters, unless this fake is off
             if (__instance.CurrentStrength <= 0f && !MyFakes.INACTIVE_THRUSTER_DMG) return false;
 
             _activeThrusterIds[__instance.EntityId] = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
@@ -117,7 +118,6 @@ namespace PhysicsOptimizer.Modules
                 MatrixD worldMatrix = __instance.WorldMatrix;
                 float flameDamageScale = __instance.BlockDefinition.FlameDamageLengthScale;
                 float damage = __instance.BlockDefinition.FlameDamage * dmgTimeMultiplier;
-                float longestThrust = ThrusterClearanceRules.GetLongestThrustLength(__instance.CurrentStrength, __instance.BlockDefinition.FlameLengthScale);
 
                 for (int f = 0; f < flames.Count; f++)
                 {
@@ -134,16 +134,13 @@ namespace PhysicsOptimizer.Modules
                         flameDir.Normalize();
 
                     float radius = flame.Radius;
-                    float burnReach = ThrusterClearanceRules.GetFlameReach(__instance.ThrustLengthRand, radius, flameDamageScale);
-                    float vaporizeReach = config.ThrusterDamageMode == ThrusterDamageMode.Optimized
-                        ? ThrusterClearanceRules.GetFlameReach(longestThrust, radius, flameDamageScale)
-                        : 0f;
-                    if (burnReach <= 0f && vaporizeReach <= 0f) continue;
+                    var reaches = new FlameReaches(__instance.ThrustLengthRand, __instance.CurrentStrength, __instance.BlockDefinition.FlameLengthScale, radius, flameDamageScale);
+                    if (reaches.RayLength(config.ThrusterDamageMode == ThrusterDamageMode.Optimized) <= 0f) continue;
 
                     if (radius <= 0.75f)
                     {
                         // Small nozzle (<= 1.5m diameter): Single center ray
-                        CastThrusterRay(flameStart, flameDir, burnReach, vaporizeReach, damage, __instance, config);
+                        CastThrusterRay(flameStart, flameDir, reaches, damage, __instance, config);
                     }
                     else if (radius <= 2.0f)
                     {
@@ -152,11 +149,11 @@ namespace PhysicsOptimizer.Modules
                         Vector3D up = Vector3D.Cross(flameDir, right);
                         float offset = 0.7f * radius;
 
-                        CastThrusterRay(flameStart, flameDir, burnReach, vaporizeReach, damage, __instance, config);
-                        CastThrusterRay(flameStart + right * offset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
-                        CastThrusterRay(flameStart - right * offset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
-                        CastThrusterRay(flameStart + up * offset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
-                        CastThrusterRay(flameStart - up * offset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
+                        CastThrusterRay(flameStart, flameDir, reaches, damage, __instance, config);
+                        CastThrusterRay(flameStart + right * offset, flameDir, reaches, damage, __instance, config);
+                        CastThrusterRay(flameStart - right * offset, flameDir, reaches, damage, __instance, config);
+                        CastThrusterRay(flameStart + up * offset, flameDir, reaches, damage, __instance, config);
+                        CastThrusterRay(flameStart - up * offset, flameDir, reaches, damage, __instance, config);
                     }
                     else
                     {
@@ -167,19 +164,19 @@ namespace PhysicsOptimizer.Modules
                         float offset = 0.75f * radius;
                         float diagOffset = offset * 0.7071f;
 
-                        CastThrusterRay(flameStart, flameDir, burnReach, vaporizeReach, damage, __instance, config);
+                        CastThrusterRay(flameStart, flameDir, reaches, damage, __instance, config);
 
                         // Cardinal rays
-                        CastThrusterRay(flameStart + right * offset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
-                        CastThrusterRay(flameStart - right * offset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
-                        CastThrusterRay(flameStart + up * offset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
-                        CastThrusterRay(flameStart - up * offset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
+                        CastThrusterRay(flameStart + right * offset, flameDir, reaches, damage, __instance, config);
+                        CastThrusterRay(flameStart - right * offset, flameDir, reaches, damage, __instance, config);
+                        CastThrusterRay(flameStart + up * offset, flameDir, reaches, damage, __instance, config);
+                        CastThrusterRay(flameStart - up * offset, flameDir, reaches, damage, __instance, config);
 
                         // Diagonal rays
-                        CastThrusterRay(flameStart + (right + up) * diagOffset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
-                        CastThrusterRay(flameStart + (right - up) * diagOffset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
-                        CastThrusterRay(flameStart + (-right + up) * diagOffset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
-                        CastThrusterRay(flameStart + (-right - up) * diagOffset, flameDir, burnReach, vaporizeReach, damage, __instance, config);
+                        CastThrusterRay(flameStart + (right + up) * diagOffset, flameDir, reaches, damage, __instance, config);
+                        CastThrusterRay(flameStart + (right - up) * diagOffset, flameDir, reaches, damage, __instance, config);
+                        CastThrusterRay(flameStart + (-right + up) * diagOffset, flameDir, reaches, damage, __instance, config);
+                        CastThrusterRay(flameStart + (-right - up) * diagOffset, flameDir, reaches, damage, __instance, config);
                     }
                 }
 
@@ -192,14 +189,14 @@ namespace PhysicsOptimizer.Modules
             }
         }
 
-        private static void CastThrusterRay(Vector3D start, Vector3D dir, float burnReach, float vaporizeReach, float damage, MyThrust thruster, PhysicsOptimizerConfig config)
+        private static void CastThrusterRay(Vector3D start, Vector3D dir, FlameReaches reaches, float damage, MyThrust thruster, PhysicsOptimizerConfig config)
         {
             _thrusterHitList ??= [];
             _thrusterHitList.Clear();
 
             Vector3D rayStart = start - dir * ThrusterClearanceRules.GetRayBackoff(thruster.CubeGrid.GridSize);
-            Vector3D vaporizeEnd = start + dir * vaporizeReach;
-            MyPhysics.CastRay(rayStart, start + dir * Math.Max(burnReach, vaporizeReach), _thrusterHitList, MyPhysics.CollisionLayers.DefaultCollisionLayer);
+            bool optimized = config.ThrusterDamageMode == ThrusterDamageMode.Optimized;
+            MyPhysics.CastRay(rayStart, start + dir * reaches.RayLength(optimized), _thrusterHitList, MyPhysics.CollisionLayers.DefaultCollisionLayer);
 
             for (int i = 0; i < _thrusterHitList.Count; i++)
             {
@@ -207,11 +204,12 @@ namespace PhysicsOptimizer.Modules
                 var hitEntity = hit.HkHitInfo.GetHitEntity();
                 if (hitEntity == null) continue;
 
+                // The ray runs on to the full-thrust flame for the ship itself; everything else is held to its own reach
                 double distance = Vector3D.Dot(hit.Position - start, dir);
 
                 if (hitEntity is IMyCharacter character)
                 {
-                    if (distance > burnReach || !_thrusterDamageTargets.Add(character)) continue;
+                    if (distance > reaches.Burn || !_thrusterDamageTargets.Add(character)) continue;
                     character.DoDamage(50f, MyDamageType.Environment, true, null, thruster.EntityId);
                     continue;
                 }
@@ -219,18 +217,18 @@ namespace PhysicsOptimizer.Modules
                 if (hitEntity is MyCubeGrid hitGrid)
                 {
                     var link = GetConstructLink(hitGrid, thruster);
-                    var action = ThrusterClearanceRules.GetFlameDamageAction(link, config.ThrusterDamageMode == ThrusterDamageMode.Optimized);
+                    float reach = reaches.For(link, optimized);
+                    if (distance > reach) continue;
+
+                    var action = ThrusterClearanceRules.GetFlameDamageAction(link, optimized);
 
                     Vector3I blockPos = hitGrid.WorldToGridInteger(hit.Position + dir * 0.1f);
 
                     if (action == ThrusterFlameAction.Vaporize)
                     {
-                        if (distance <= vaporizeReach)
-                            VaporizeAlongRay(hitGrid, hit, blockPos, vaporizeEnd, thruster, config);
+                        VaporizeAlongRay(hitGrid, hit, blockPos, start + dir * reach, thruster, config);
                         continue;
                     }
-
-                    if (distance > burnReach) continue;
 
                     var block = hitGrid.GetCubeBlock(blockPos);
 
@@ -247,7 +245,7 @@ namespace PhysicsOptimizer.Modules
 
                         block.DoDamage(damage, MyDamageType.Thruster, true, null, thruster.EntityId);
 
-                        if (link != ConstructLink.Own && config.EnableDebugLogging && config.LogThrusterClearance)
+                        if (link != ConstructLink.Own && link != ConstructLink.OwnAttached && config.EnableDebugLogging && config.LogThrusterClearance)
                         {
                             Log.Info(LogSource, $"[ThrusterClearance] Applied vanilla-rate thermal damage ({damage:F1}) to external grid '{hitGrid.DisplayName}'.");
                         }

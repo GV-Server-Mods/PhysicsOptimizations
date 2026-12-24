@@ -250,18 +250,21 @@ The `PerformDeformation` prefix routes every grid collision deformation through 
   * **Nozzle radius <= 0.75m** (small thrusters): 1 center ray.
   * **Nozzle radius <= 2.0m**: 5-ray crosshair (center + 4 cardinal rays at 0.7R).
   * **Nozzle radius > 2.0m** (large/Titan bells, 5x5 and 7x7): 9-ray radial fan (center + 4 cardinals at 0.75R + 4 diagonals) eliminating all corner blind spots on square nozzles.
-  * **Reach**: rays end where the vanilla flame ends (the capsule in `MyThrust.GetDamageCapsuleLine`), so the reach follows thrust. The game flickers the flame between 60% and 100% of its length: at full thrust a large-grid small hydrogen thruster burns about 3 to 5 m and a large one about 10 to 17 m. Burning follows that flicker; vaporizing always uses the longest length the current thrust can reach, so the same blocks go on the first check every time. In a solid line behind a vanilla hydrogen thruster at full thrust that is 3 blocks (large grid, small), 7 (large grid, large), 2 (small grid, small) and 8 (small grid, large). An idle thruster burns only what touches the nozzle.
+  * **Reach**: rays end where the vanilla flame ends (the capsule in `MyThrust.GetDamageCapsuleLine`), so the reach follows thrust. The game flickers the flame between 60% and 100% of its length: at full thrust a large-grid small hydrogen thruster burns about 3 to 5 m and a large one about 10 to 17 m. Three reaches come from it (`FlameReaches`):
+    * **The ship itself** (`Optimized`): the longest flame at full thrust, whatever the thrust is now, so an idle thruster clears the same blocks as one at full thrust. In a solid line behind a vanilla hydrogen thruster that is 3 blocks (large grid, small), 7 (large grid, large), 2 (small grid, small) and 8 (small grid, large). The longest vanilla flame is the large-grid Prototech thruster's, about 24 m.
+    * **Attached grids of the same owner or docked** (`Optimized`): the longest flame at the current thrust. Idle, only what touches the nozzle.
+    * **Everything that burns, and characters**: the vanilla flame, flicker included. Idle, only what touches the nozzle.
   * **Ray start**: half a cell inside the thruster. Several flame dummies sit up to 0.1m past the block, inside whatever touches the nozzle, and a Havok ray never hits a shape it starts in. Until 2026-12-24 rays started at the dummy and ran `Radius * FlameDamageLengthScale * 2.5`, so large-grid small hydrogen thrusters damaged nothing.
   * World setting `ThrusterDamage` off, or `FlameDamageLengthScale` 0 on a thruster: no damage, as in vanilla.
   * Blocks with no recognized flame dummies, and any internal error, fall back to vanilla behavior (never silently breaks thrust damage).
 * **Damage Routing**:
   * **Characters**: 50 Environment burn damage - player safety fully preserved.
-  * **Own construct** (the same grid, its rotor, piston and hinge parts, connector-docked grids, and grids held by landing gear or a magnetic plate that the thruster's owner or faction owns): In `Optimized` mode every block the flame can reach at the current thrust, through other blocks, is instantly vaporized on first contact (`DoDamage(1e9f)` - large but finite; `float.MaxValue` overflows Keen's damage pipeline into `Infinity`/`NaN`), terminating the compound shape invalidation loop at the root. In `VanillaLike` mode everything in the flame burns at the vanilla rate. The thruster's own slim block is never damaged (hard `ReferenceEquals` guard).
+  * **Own construct** (the ship itself: the same grid and its rotor, piston and hinge parts; and attached grids: connector-docked ones, and ones held by landing gear or a magnetic plate that the thruster's owner or faction owns): In `Optimized` mode every block within its reach (above), through other blocks, is instantly vaporized on first contact (`DoDamage(1e9f)` - large but finite; `float.MaxValue` overflows Keen's damage pipeline into `Infinity`/`NaN`), terminating the compound shape invalidation loop at the root. In `VanillaLike` mode everything in the flame burns at the vanilla rate. The thruster's own slim block is never damaged (hard `ReferenceEquals` guard).
   * **External grids** (landing pads, carrier decks, enemy hulls): In `Optimized` mode, 100% immune. In `VanillaLike` mode, gradual thermal damage at vanilla rates.
   * **Foreign grids held by landing gear** (another player's or faction's grid locked by gear or a magnetic plate): gradual thermal damage at vanilla rates in both modes, never vaporized.
 * **Vanilla rate**: `FlameDamage` times the frames since the thruster's last check (normally 100), as Keen does. Small-grid thrusters cannot burn blocks with a `DeformationRatio` of 0.25 or less.
 * **Damage type**: always `Thruster`. `Deformation` would let Layered Armor Occlusion (System 10) cancel it after a crash.
-* **Idle Thrusters**: a thruster that is on but not thrusting still damages what touches its nozzle, as in vanilla (`MyFakes.INACTIVE_THRUSTER_DMG`, on by default). Switched off or out of fuel, it deals none.
+* **Idle Thrusters**: a thruster that is on but not thrusting still runs the flame check, as in vanilla (`MyFakes.INACTIVE_THRUSTER_DMG`, on by default), so a block built behind it later goes too. The check repeats every 100 ticks (about 1.7 s) while the thruster works; the game slows it to once a minute, or pauses it, on grids with no player near. Switched off or out of fuel, a thruster deals no damage.
 * **Mode Switching**: `ThrusterDamageMode` is `Optimized` (default) or `VanillaLike`.
 
 ### ⛰️ System 12: Voxel Normal Arbitrator
@@ -497,7 +500,7 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `ArmorOnlyOcclusion` | `bool` | `true` | Strict mode: ONLY pure armor blocks occlude, and only while less than 50% deformed. Off = any intact neighbor block with physics counts as armor. Physics-less blocks never occlude. |
 | `EnableVoxelNormalArbitrator` | `bool` | `true` | Corrects phantom downward contact normals to eliminate Voxel-Vice terrain trapping. |
 | `EnableThrusterClearance` | `bool` | `true` | Replaces volumetric Havok shape casts with tiered 1/5/9-ray nozzle raycasts. |
-| `ThrusterDamageMode` | `enum` | `Optimized` | `Optimized` (anti-exploit: own-construct blocks anywhere in the flame vaporize, landing pads immune) or `VanillaLike` (gradual thermal damage on own construct and external grids). |
+| `ThrusterDamageMode` | `enum` | `Optimized` | `Optimized` (anti-exploit: a working thruster, idle included, vaporizes its own ship's blocks anywhere in its full-thrust flame; landing pads immune) or `VanillaLike` (gradual thermal damage on own construct and external grids). |
 
 ### Vanilla Trim
 | Setting | Type | Default | Description |
