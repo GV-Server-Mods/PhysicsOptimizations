@@ -35,6 +35,9 @@ namespace PhysicsOptimizer
         public static PhysicsOptimizerPlugin Instance { get; private set; }
 
         private volatile Persistent<PhysicsOptimizerConfig> _config;
+        // Settings used while the config file is broken at startup. Kept out of Torch's Persistent on purpose: that
+        // wrapper saves on every change and again when finalized, which would write "every feature off" over the file.
+        private volatile PhysicsOptimizerConfig _unsavedConfig;
         private PhysicsOptimizerControl _control;
         private ulong _frameCounter;
         private ulong _logTickCounter;
@@ -48,7 +51,10 @@ namespace PhysicsOptimizer
         private int _prevGc1 = -1;
         private int _prevGc2 = -1;
 
-        public PhysicsOptimizerConfig Config => _config?.Data;
+        public PhysicsOptimizerConfig Config => _unsavedConfig ?? _config?.Data;
+
+        /// <summary>True while the config file was broken at startup: nothing is saved until a reload reads it cleanly.</summary>
+        public bool ConfigFileBroken => _unsavedConfig != null;
         public OptimizationTelemetry Telemetry { get; private set; }
         public DefenseStatistics DefenseStats { get; private set; }
 
@@ -403,8 +409,13 @@ namespace PhysicsOptimizer
 
                 case ConfigLoadOutcome.AllOff:
                     string copy = BackUpBrokenConfig(configPath);
-                    ReplaceConfig(new Persistent<PhysicsOptimizerConfig>(configPath, CreateAllOffConfig()), previous);
-                    Log.Error(parseError, LogSource, $"Config file {configPath} is broken; EVERY FEATURE IS OFF until it is fixed. Copy saved as {copy ?? "(copy failed)"}. Fix the file, then run !phys reload.");
+                    // Never wrapped in a Persistent: nothing may write these settings to disk (see _unsavedConfig)
+                    _unsavedConfig = CreateAllOffConfig();
+                    foreach (var optimizer in _optimizers)
+                    {
+                        optimizer.UpdateConfig(Config);
+                    }
+                    Log.Error(parseError, LogSource, $"Config file {configPath} is broken; EVERY FEATURE IS OFF until it is fixed and nothing is saved to it. Copy saved as {copy ?? "(copy failed)"}. Fix the file, then run !phys reload.");
                     return false;
             }
 
@@ -420,6 +431,7 @@ namespace PhysicsOptimizer
             lock (_configLock)
             {
                 _config = next;
+                _unsavedConfig = null;
             }
             // Torch's Persistent saves its data again when finalized: the replaced copy must not write old settings back later.
             if (previous != null && !ReferenceEquals(previous, next)) GC.SuppressFinalize(previous);
@@ -499,8 +511,19 @@ namespace PhysicsOptimizer
             }
         }
 
-        public void SaveConfig()
+        /// <summary>Saves the config file and applies it. Returns false if nothing was written (broken file or error).</summary>
+        public bool SaveConfig()
         {
+            if (ConfigFileBroken)
+            {
+                foreach (var optimizer in _optimizers)
+                {
+                    optimizer.UpdateConfig(Config);
+                }
+                Log.Warn(LogSource, "Config file is broken: changes apply until restart but are not saved. Fix the file, then run !phys reload.");
+                return false;
+            }
+
             try
             {
                 lock (_configLock)
@@ -514,10 +537,12 @@ namespace PhysicsOptimizer
                 }
 
                 Log.Info(LogSource, "Configuration saved successfully.");
+                return true;
             }
             catch (Exception ex)
             {
                 Log.Error(ex, LogSource, "Error saving configuration.");
+                return false;
             }
         }
 

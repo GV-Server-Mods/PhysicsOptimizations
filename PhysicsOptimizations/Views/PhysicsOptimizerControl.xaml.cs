@@ -78,8 +78,17 @@ namespace PhysicsOptimizer.Views
         {
             try
             {
-                Plugin?.SaveConfig();
-                MessageBox.Show("Physics Optimizer configuration saved successfully!", "Physics Optimizer", MessageBoxButton.OK, MessageBoxImage.Information);
+                if (Plugin != null && Plugin.SaveConfig())
+                {
+                    MessageBox.Show("Physics Optimizer configuration saved successfully!", "Physics Optimizer", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    string reason = Plugin != null && Plugin.ConfigFileBroken
+                        ? "The config file is broken, so nothing was saved and every feature stays off. Fix the file, then run !phys reload."
+                        : "The configuration was not saved; see the Torch log.";
+                    MessageBox.Show(reason, "Physics Optimizer", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             catch (Exception ex)
             {
