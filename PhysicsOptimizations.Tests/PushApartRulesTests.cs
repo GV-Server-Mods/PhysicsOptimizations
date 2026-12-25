@@ -16,7 +16,7 @@ namespace PhysicsOptimizer.Tests
             Assert.False(PushApartRules.IsEmbedded(burial));
             Assert.False(PushApartRules.AllowsSurfaceLift(burial));
             Assert.False(PushApartRules.UsesHeightmapNormal(burial));
-            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -30.0));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -30.0, asteroidDugSpace: false));
         }
 
         [Fact]
@@ -25,7 +25,7 @@ namespace PhysicsOptimizer.Tests
             var burial = PushApartRules.Classify(true, -4.0, centerInRock: false, airAboveCenter: false);
 
             Assert.Equal(TerrainBurial.InDugSpace, burial);
-            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -4.0));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -4.0, asteroidDugSpace: false));
         }
 
         [Fact]
@@ -48,7 +48,7 @@ namespace PhysicsOptimizer.Tests
             Assert.True(PushApartRules.IsEmbedded(burial));
             Assert.False(PushApartRules.AllowsSurfaceLift(burial));
             Assert.False(PushApartRules.UsesHeightmapNormal(burial));
-            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -40.0));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -40.0, asteroidDugSpace: false));
         }
 
         [Theory]
@@ -62,7 +62,7 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal(TerrainBurial.AboveSurface, burial);
             Assert.False(PushApartRules.IsEmbedded(burial));
             Assert.True(PushApartRules.UsesHeightmapNormal(burial));
-            Assert.Equal(altDiff >= 0.0, PushApartRules.AllowsStationOnGiveUp(burial, altDiff));
+            Assert.Equal(altDiff >= 0.0, PushApartRules.AllowsStationOnGiveUp(burial, altDiff, asteroidDugSpace: false));
         }
 
         [Fact]
@@ -86,8 +86,8 @@ namespace PhysicsOptimizer.Tests
         {
             var burial = PushApartRules.Classify(true, -0.6, centerInRock: false, airAboveCenter: false);
             Assert.Equal(TerrainBurial.AboveSurface, burial);
-            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -0.6));
-            Assert.True(PushApartRules.AllowsStationOnGiveUp(TerrainBurial.Buried, -3.0));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -0.6, asteroidDugSpace: false));
+            Assert.True(PushApartRules.AllowsStationOnGiveUp(TerrainBurial.Buried, -3.0, asteroidDugSpace: false));
         }
 
         [Fact]
@@ -116,7 +116,7 @@ namespace PhysicsOptimizer.Tests
         public void Drill_arm_on_a_rover_working_in_rock_never_moves_or_stations_the_rover()
         {
             // No station anywhere, but the grid in the rock is the moving side of a piston carrying a drill.
-            Assert.True(PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: false, toolOnItOrFurtherOut: true));
+            Assert.True(PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: false, toolInBranch: true));
             Assert.False(PushApartRules.MayPushForTerrainContact(anyMemberStatic: false, contactGridIsToolMovingPart: true));
         }
 
@@ -137,7 +137,7 @@ namespace PhysicsOptimizer.Tests
         public void Trailer_on_a_hinge_or_a_mech_leg_is_rescued_again()
         {
             // Moving side of a hinge with no tool on it or further out
-            bool exempt = PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: false, toolOnItOrFurtherOut: false);
+            bool exempt = PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: false, toolInBranch: false);
             Assert.False(exempt);
             Assert.True(PushApartRules.MayPushForTerrainContact(anyMemberStatic: false, contactGridIsToolMovingPart: exempt));
         }
@@ -146,14 +146,29 @@ namespace PhysicsOptimizer.Tests
         public void Piston_segment_whose_drill_is_further_out_is_exempt()
         {
             // Piston, then hinge, then drill head: the bare piston segment in the rock still belongs to the drill arm
-            Assert.True(PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: false, toolOnItOrFurtherOut: true));
+            Assert.True(PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: false, toolInBranch: true));
+        }
+
+        [Fact]
+        public void Drill_head_on_a_reversed_joint_is_exempt()
+        {
+            // The drill grid carries the hinge base, the hinge head sits on the arm: still one drill arm
+            Assert.True(PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: false, toolInBranch: true));
+        }
+
+        [Fact]
+        public void Bare_arm_segment_behind_a_reversed_middle_joint_still_belongs_to_the_drill_arm()
+        {
+            // main - piston - segment A - (hinge mounted head-first) - segment B with the drill: A in rock is exempt
+            Assert.True(PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: false, toolInBranch: true));
+            Assert.False(PushApartRules.MayPushForTerrainContact(anyMemberStatic: false, contactGridIsToolMovingPart: true));
         }
 
         [Fact]
         public void Chassis_on_an_upside_down_rotor_is_the_vehicle_not_a_moving_part()
         {
             // Rotor base on a small grid, rotor head on the chassis: the chassis holds a head block but is the main grid
-            bool exempt = PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: true, toolOnItOrFurtherOut: true);
+            bool exempt = PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: true, toolInBranch: true);
             Assert.False(exempt);
             Assert.True(PushApartRules.MayPushForTerrainContact(false, exempt));
         }
@@ -161,7 +176,7 @@ namespace PhysicsOptimizer.Tests
         [Fact]
         public void Grid_with_no_joint_head_is_not_a_moving_part()
         {
-            Assert.False(PushApartRules.IsToolMovingPart(isMovingPart: false, isMainGrid: false, toolOnItOrFurtherOut: true));
+            Assert.False(PushApartRules.IsToolMovingPart(isMovingPart: false, isMainGrid: false, toolInBranch: true));
         }
 
         [Theory]
@@ -218,6 +233,16 @@ namespace PhysicsOptimizer.Tests
             Assert.True(PushApartRules.ContactFixMayRedirect(checks, rockAboveContact: true));
         }
 
+        [Theory]
+        [InlineData(100UL, 100UL, true)]
+        [InlineData(100UL, 129UL, true)]
+        [InlineData(100UL, 130UL, false)]   // half a second later the cell is read again (a ceiling dug meanwhile counts)
+        [InlineData(200UL, 100UL, false)]   // frame counter reset with a new session
+        public void Ceiling_answer_is_reused_for_half_a_second_per_contact_cell(ulong entryFrame, ulong now, bool reused)
+        {
+            Assert.Equal(reused, PushApartRules.CeilingCacheValid(entryFrame, now));
+        }
+
         [Fact]
         public void Open_dug_terrain_contact_may_be_turned_outward()
         {
@@ -236,6 +261,22 @@ namespace PhysicsOptimizer.Tests
 
     public class FeatureGateTests
     {
+        [Fact]
+        public void Master_switch_off_stops_the_detach_refresh_on_a_server_that_never_masked_a_subgrid()
+        {
+            // Broken config at startup or !phys toggle all before any mask: detaches stay vanilla
+            Assert.False(FeatureGates.SubgridDetachRefresh(master: false, physics: true, stabilizer: true, stabilization: true, mask: true, anyMaskApplied: false));
+            Assert.False(FeatureGates.SubgridDetachRefresh(true, physics: false, true, true, true, false));
+            Assert.True(FeatureGates.SubgridDetachRefresh(true, true, true, true, true, false));
+        }
+
+        [Fact]
+        public void Masked_subgrids_still_get_their_groups_cleared_after_the_switch_goes_off()
+        {
+            // Masks stay on the grids, so a detached part would keep passing through its old grid
+            Assert.True(FeatureGates.SubgridDetachRefresh(master: false, physics: false, stabilizer: false, stabilization: false, mask: false, anyMaskApplied: true));
+        }
+
         [Fact]
         public void Master_switch_off_stops_push_apart_contact_fix_and_armor()
         {
@@ -306,6 +347,42 @@ namespace PhysicsOptimizer.Tests
         }
     }
 
+    public class BurialColumnTests
+    {
+        [Theory]
+        [InlineData(1.5, 2)]    // shallow trench: reads 0.5 and 1.0 m above the centre (was none)
+        [InlineData(2.0, 3)]    // 0.5, 1.0, 1.5
+        [InlineData(1.0, 1)]
+        [InlineData(0.9, 0)]    // within a metre of the surface: no reads
+        [InlineData(4.5, 8)]    // 0.5 .. 4.0
+        [InlineData(10.5, 11)]  // then 6, 8, 10
+        public void Shallow_columns_are_read_every_half_metre(double length, int expected)
+        {
+            int count = PushApartRules.ColumnSampleCount(length);
+            Assert.Equal(expected, count);
+            for (int i = 0; i < count; i++)
+                Assert.True(PushApartRules.ColumnSampleDistance(i) <= length - 0.5 + 1e-9);
+        }
+
+        [Fact]
+        public void Grid_clipped_into_a_1_5m_trench_floor_is_not_buried()
+        {
+            // A read above the centre finds the trench's open air: rock with air above it, never lifted
+            Assert.True(PushApartRules.ColumnSampleCount(1.5) > 0);
+            var burial = PushApartRules.Classify(true, -1.5, centerInRock: true, airAboveCenter: true);
+            Assert.False(PushApartRules.AllowsSurfaceLift(burial));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -1.5, asteroidDugSpace: false));
+        }
+
+        [Fact]
+        public void Columns_deeper_than_128m_are_not_read()
+        {
+            Assert.True(PushApartRules.ColumnTooDeepToCheck(130.0));
+            Assert.False(PushApartRules.ColumnTooDeepToCheck(128.0));
+            Assert.Equal(69, PushApartRules.ColumnSampleCount(128.0));
+        }
+    }
+
     public class ContactPenetrationTests
     {
         // One frame: three contact points arrive one callback at a time, the deepest in the middle
@@ -317,6 +394,16 @@ namespace PhysicsOptimizer.Tests
             stored = PushApartRules.DeepestThisFrame(true, stored, -0.01f);
             Assert.Equal(-0.35f, stored);
             Assert.True(PushApartRules.IsEmbeddedInRock(TerrainBurial.Buried, -stored));
+        }
+
+        [Fact]
+        public void Escape_normal_comes_from_the_deepest_contact_not_the_last()
+        {
+            // Wedged 0.30 m into a wall (normal sideways), then resting on the floor (0.00 m, normal up) later in the frame
+            float stored = PushApartRules.DeepestThisFrame(false, 0f, -0.30f);
+            Assert.True(PushApartRules.IsDeepestContact(stored, -0.30f));       // wall normal kept
+            stored = PushApartRules.DeepestThisFrame(true, stored, 0f);
+            Assert.False(PushApartRules.IsDeepestContact(stored, 0f));          // floor normal ignored
         }
 
         [Fact]
@@ -343,10 +430,10 @@ namespace PhysicsOptimizer.Tests
         private const float EmbeddedDepth = 0.20f;
 
         private static Outcome Round(int attempts, TerrainBurial burial, double altDiff, float penetration,
-            bool startInRock, bool endInRock, bool endBuried, bool stationOnGiveUp = true)
+            bool startInRock, bool endInRock, bool endBuried, bool stationOnGiveUp = true, bool asteroidDugSpace = false)
         {
             if (attempts >= MaxAttempts)
-                return stationOnGiveUp && PushApartRules.AllowsStationOnGiveUp(burial, altDiff) ? Outcome.Stationed : Outcome.StoodDown;
+                return stationOnGiveUp && PushApartRules.AllowsStationOnGiveUp(burial, altDiff, asteroidDugSpace) ? Outcome.Stationed : Outcome.StoodDown;
 
             bool embedded = PushApartRules.IsEmbeddedInRock(burial, penetration);
             bool lift = PushApartRules.AllowsSurfaceLift(burial);
@@ -402,6 +489,42 @@ namespace PhysicsOptimizer.Tests
         {
             var log = Run(depth: 6.0, hasPlanet: false, altDiff: 0.0, airAbove: false, penetration: 0.4f, buriedAt: _ => false);
             Assert.Equal(new[] { Outcome.Nudged, Outcome.Nudged, Outcome.Nudged, Outcome.Stationed }, log);
+        }
+
+        [Fact]
+        public void Ship_wedged_in_a_dug_asteroid_tunnel_is_stood_down_not_stationed()
+        {
+            // No planet: counts as surface. Centre in open air, rock on four sides (walls, floor, ceiling), open both ends
+            var burial = PushApartRules.Classify(hasPlanet: false, 0.0, centerInRock: false, airAboveCenter: false);
+            bool dugSpace = PushApartRules.IsAsteroidDugSpace(centerInRock: false, directionsWithRock: 4);
+            Assert.True(dugSpace);
+            for (int attempts = 0; attempts < MaxAttempts; attempts++)
+                Assert.Equal(Outcome.SkippedEndInRock, Round(attempts, burial, 0.0, 0.3f, startInRock: false, endInRock: true, endBuried: false, asteroidDugSpace: dugSpace));
+            Assert.Equal(Outcome.StoodDown, Round(MaxAttempts, burial, 0.0, 0.3f, false, true, false, asteroidDugSpace: dugSpace));
+        }
+
+        [Fact]
+        public void Ship_stuck_on_the_outside_of_an_asteroid_is_still_stationed_as_before()
+        {
+            // Rock only below it: not a cave
+            bool dugSpace = PushApartRules.IsAsteroidDugSpace(centerInRock: false, directionsWithRock: 1);
+            Assert.False(dugSpace);
+            Assert.Equal(Outcome.Stationed, Round(MaxAttempts, TerrainBurial.AboveSurface, 0.0, 0.3f, false, true, false, asteroidDugSpace: dugSpace));
+        }
+
+        [Fact]
+        public void Grid_clipped_into_an_asteroid_is_not_a_cave_even_with_rock_all_round()
+        {
+            Assert.False(PushApartRules.IsAsteroidDugSpace(centerInRock: true, directionsWithRock: 6));
+        }
+
+        [Theory]
+        [InlineData(5.0, 17.5)]
+        [InlineData(0.0, 10.0)]
+        [InlineData(200.0, 100.0)]
+        public void Cave_check_looks_past_the_hull_and_stops_at_100m(double radius, double reach)
+        {
+            Assert.Equal(reach, PushApartRules.EnclosureReachMeters(radius), 3);
         }
 
         [Fact]

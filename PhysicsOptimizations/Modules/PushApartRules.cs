@@ -33,6 +33,25 @@ namespace PhysicsOptimizer.Modules
             return centerAltDiff < -SurfaceMarginMeters ? TerrainBurial.InDugSpace : TerrainBurial.AboveSurface;
         }
 
+        /// <summary>
+        /// Where the "air above a buried centre" check reads the voxels: every 0.5 m for the first 4 m above the centre
+        /// (a shallow pit or trench floor), then every 2 m, stopping half a metre short of the heightmap point, which is
+        /// itself the solid/air boundary. A centre less than a metre under the surface gets no reads.
+        /// </summary>
+        public static double ColumnSampleDistance(int index) => index < 8 ? 0.5 * (index + 1) : 4.0 + 2.0 * (index - 7);
+
+        /// <summary>How many column reads fit below the stop point for a centre this far under the heightmap.</summary>
+        public static int ColumnSampleCount(double columnLength)
+        {
+            double stop = columnLength - 0.5;
+            if (stop < 0.5) return 0;
+            if (stop < 4.0) return (int)System.Math.Floor(stop / 0.5 + 1e-9);
+            return 8 + (int)System.Math.Floor((stop - 4.0) / 2.0 + 1e-9);
+        }
+
+        /// <summary>Deeper than 128 m under the surface the column is not read and counts as open: never lifted that far.</summary>
+        public static bool ColumnTooDeepToCheck(double columnLength) => columnLength > 128.0;
+
         /// <summary>Centre inside rock: rescue without waiting for penetration or clang, and ignore the drift gate.</summary>
         public static bool IsEmbedded(TerrainBurial burial) =>
             burial == TerrainBurial.Buried || burial == TerrainBurial.BuriedUnderDigging;
@@ -46,6 +65,9 @@ namespace PhysicsOptimizer.Modules
         /// </summary>
         public static float DeepestThisFrame(bool sameFrame, float storedDistance, float contactDistance) =>
             sameFrame ? System.Math.Min(storedDistance, contactDistance) : contactDistance;
+
+        /// <summary>True if the contact just stored set the frame's deepest penetration (its normal becomes the escape normal).</summary>
+        public static bool IsDeepestContact(float storedDistance, float contactDistance) => storedDistance == contactDistance;
 
         /// <summary>
         /// Centre in rock and the hull really pressed into the terrain. A centre point alone can fall inside a rock hump
@@ -65,8 +87,19 @@ namespace PhysicsOptimizer.Modules
         /// Give-up station conversion only above the original surface or buried in undug rock: never in dug ground, a
         /// shallow pit (centre less than a metre under the surface, which still counts as surface for pushing) included.
         /// </summary>
-        public static bool AllowsStationOnGiveUp(TerrainBurial burial, double centerAltDiff) =>
-            burial == TerrainBurial.Buried || (burial == TerrainBurial.AboveSurface && centerAltDiff >= 0.0);
+        public static bool AllowsStationOnGiveUp(TerrainBurial burial, double centerAltDiff, bool asteroidDugSpace) =>
+            !asteroidDugSpace && (burial == TerrainBurial.Buried || (burial == TerrainBurial.AboveSurface && centerAltDiff >= 0.0));
+
+        /// <summary>
+        /// An asteroid has no heightmap, so it always counts as surface. A centre in open air with rock along at least
+        /// four of the six axis directions is a cave or tunnel (or a deep crater), never stationed; a centre in rock is
+        /// a grid clipped in, not a dug space.
+        /// </summary>
+        public static bool IsAsteroidDugSpace(bool centerInRock, int directionsWithRock) => !centerInRock && directionsWithRock >= 4;
+
+        /// <summary>How far the asteroid cave check looks for rock: past the hull and a margin, capped at 100 m.</summary>
+        public static double EnclosureReachMeters(double gridRadius) =>
+            System.Math.Min(100.0, System.Math.Max(0.0, gridRadius) * 1.5 + 10.0);
 
         /// <summary>
         /// Where a capped nudge may end. From open air it never ends with the centre in rock (pushed into a tunnel wall).
@@ -113,11 +146,11 @@ namespace PhysicsOptimizer.Modules
 
         /// <summary>
         /// Whether the moving part touching rock is exempt. The main grid is the vehicle itself even when it hangs on
-        /// an upside-down rotor; any other moving part is exempt only if it, or a part further out along its joints,
-        /// carries a tool.
+        /// an upside-down rotor; any other part joined by a piston, rotor or hinge (either end) is exempt only if its
+        /// branch (the grids reached through joints without passing the main grid) carries a tool.
         /// </summary>
-        public static bool IsToolMovingPart(bool isMovingPart, bool isMainGrid, bool toolOnItOrFurtherOut) =>
-            isMovingPart && !isMainGrid && toolOnItOrFurtherOut;
+        public static bool IsToolMovingPart(bool isMovingPart, bool isMainGrid, bool toolInBranch) =>
+            isMovingPart && !isMainGrid && toolInBranch;
 
         /// <summary>
         /// The terrain contact fix looks for a rock ceiling only in dug ground: a region dug this session, or a contact
@@ -133,6 +166,12 @@ namespace PhysicsOptimizer.Modules
         /// </summary>
         public static bool ContactFixMayRedirect(bool checksCeiling, bool rockAboveContact) => !checksCeiling || !rockAboveContact;
 
+        /// <summary>How long a contact cell's ceiling answer is reused: half a second, so a cell is read about twice a second.</summary>
+        public const ulong CeilingCacheFrames = 30;
+
+        public static bool CeilingCacheValid(ulong entryFrame, ulong currentFrame) =>
+            currentFrame >= entryFrame && currentFrame - entryFrame < CeilingCacheFrames;
+
         /// <summary>The terrain contact fix treats a grid as sunk into terrain only when its centre is in undug rock.</summary>
         public static bool IsSubmergedForContactFix(TerrainBurial burial) => burial == TerrainBurial.Buried;
     }
@@ -146,6 +185,13 @@ namespace PhysicsOptimizer.Modules
         public static bool PushApart(bool master, bool defender, bool pushApart) => master && defender && pushApart;
         public static bool TerrainContactFix(bool master, bool defender, bool arbitrator) => master && defender && arbitrator;
         public static bool ArmorShielding(bool master, bool defender, bool armor) => master && defender && armor;
+
+        /// <summary>
+        /// Detach and split refresh of subgrid collision groups: runs while the utility subgrid mask is on, and after
+        /// any mask was applied this session even with the switches off, since masks stay on the grids.
+        /// </summary>
+        public static bool SubgridDetachRefresh(bool master, bool physics, bool stabilizer, bool stabilization, bool mask, bool anyMaskApplied) =>
+            (master && physics && stabilizer && stabilization && mask) || anyMaskApplied;
 
         /// <summary>Crash crater suppression has its own switch under the master switch; off brings craters back at once.</summary>
         public static bool CutoutSuppression(bool master, bool suppress) => master && suppress;

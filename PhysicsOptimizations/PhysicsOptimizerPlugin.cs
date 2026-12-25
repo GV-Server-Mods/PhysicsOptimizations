@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Windows.Controls;
@@ -28,7 +29,7 @@ namespace PhysicsOptimizer
         Stopping
     }
 
-    public class PhysicsOptimizerPlugin : TorchPluginBase, IWpfPlugin
+    public class PhysicsOptimizerPlugin : TorchPluginBase, IWpfPlugin, INotifyPropertyChanged
     {
         private const string LogSource = "Plugin";
 
@@ -38,6 +39,8 @@ namespace PhysicsOptimizer
         // Settings used while the config file is broken at startup. Kept out of Torch's Persistent on purpose: that
         // wrapper saves on every change and again when finalized, which would write "every feature off" over the file.
         private volatile PhysicsOptimizerConfig _unsavedConfig;
+        // The file did not read cleanly (at startup or on a reload): nothing writes it until a reload reads it cleanly
+        private volatile bool _configFileBroken;
         private PhysicsOptimizerControl _control;
         private ulong _frameCounter;
         private ulong _logTickCounter;
@@ -53,8 +56,26 @@ namespace PhysicsOptimizer
 
         public PhysicsOptimizerConfig Config => _unsavedConfig ?? _config?.Data;
 
-        /// <summary>True while the config file was broken at startup: nothing is saved until a reload reads it cleanly.</summary>
-        public bool ConfigFileBroken => _unsavedConfig != null;
+        /// <summary>True while the config file is broken (at startup or on a reload): nothing is saved until a reload reads it cleanly.</summary>
+        public bool ConfigFileBroken => _configFileBroken;
+
+        /// <summary>The settings screen is locked while the file is broken, so it can neither save nor change the running settings.</summary>
+        public bool ConfigEditable => !_configFileBroken;
+
+        /// <summary>
+        /// Raised when the settings object or the broken-file state changes, so the Torch settings screen rebinds to the
+        /// running settings instead of editing (and auto-saving) a replaced copy (GVK-Settings#916).
+        /// </summary>
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        private void RaiseConfigChanged()
+        {
+            var handler = PropertyChanged;
+            if (handler == null) return;
+            handler(this, new PropertyChangedEventArgs(nameof(Config)));
+            handler(this, new PropertyChangedEventArgs(nameof(ConfigFileBroken)));
+            handler(this, new PropertyChangedEventArgs(nameof(ConfigEditable)));
+        }
         public OptimizationTelemetry Telemetry { get; private set; }
         public DefenseStatistics DefenseStats { get; private set; }
 
@@ -134,7 +155,7 @@ namespace PhysicsOptimizer
                 sessionMgr.SessionStateChanged += OnSessionStateChanged;
             }
 
-            Log.Info(LogSource, "Plugin v2.0.0 initialized successfully. Unified Havok engine is ACTIVE.");
+            Log.Info(LogSource, "Plugin v2.1.0 initialized successfully. Unified Havok engine is ACTIVE.");
         }
 
         private void InitializeOptimizers()
@@ -228,6 +249,13 @@ namespace PhysicsOptimizer
             _logTickCounter++;
             if (_logTickCounter % 600UL == 0UL) Log.FlushRepeats();
 
+            // The physics modules run every tick whatever the switches say: each checks its own switch (master and
+            // physics optimizations included) and, when it goes off, wakes the rovers and grids it put to sleep and
+            // restores collision quality. Skipped here, they stayed frozen until a restart (GVK-Settings#916).
+            WheelOptimizer?.Update(_frameCounter);
+            RigidBodySleep?.Update(_frameCounter);
+            AdaptiveCollision?.Update(_frameCounter);
+
             if (Config == null || !Config.Enabled) return;
 
             _frameCounter++;
@@ -239,11 +267,8 @@ namespace PhysicsOptimizer
 
             if (Config.EnablePhysicsOptimizations)
             {
-                WheelOptimizer?.Update(_frameCounter);
-                RigidBodySleep?.Update(_frameCounter);
                 OreMerge?.Update(_frameCounter);
                 SubgridStabilizer?.Update(_frameCounter);
-                AdaptiveCollision?.Update(_frameCounter);
             }
 
             GridDefender?.Update(_frameCounter);
@@ -388,7 +413,8 @@ namespace PhysicsOptimizer
             }
 
             Persistent<PhysicsOptimizerConfig> previous = _config;
-            switch (ConfigLoadRules.Decide(fileExists, parsed != null, previous?.Data != null))
+            ConfigLoadOutcome outcome = ConfigLoadRules.Decide(fileExists, parsed != null, previous?.Data != null);
+            switch (outcome)
             {
                 case ConfigLoadOutcome.UseFile:
                     ReplaceConfig(new Persistent<PhysicsOptimizerConfig>(configPath, parsed), previous);
@@ -404,13 +430,20 @@ namespace PhysicsOptimizer
 
                 case ConfigLoadOutcome.KeepCurrent:
                     string keptCopy = BackUpBrokenConfig(configPath);
-                    Log.Error(parseError, LogSource, $"Config file {configPath} is broken; kept the running settings. Copy saved as {keptCopy ?? "(copy failed)"}. Fix the file, then run !phys reload.");
+                    // The running settings stay, but nothing may write them over the broken file: not a toggle, the
+                    // settings screen, a change's auto-save, or Torch's save when the wrapper is finalized at shutdown
+                    _configFileBroken = ConfigLoadRules.LocksFile(outcome);
+                    RetireConfigWrapper(previous);
+                    RaiseConfigChanged();
+                    Log.Error(parseError, LogSource, $"Config file {configPath} is broken; kept the running settings and nothing is saved to it. Copy saved as {keptCopy ?? "(copy failed)"}. Fix the file, then run !phys reload.");
                     return false;
 
                 case ConfigLoadOutcome.AllOff:
                     string copy = BackUpBrokenConfig(configPath);
                     // Never wrapped in a Persistent: nothing may write these settings to disk (see _unsavedConfig)
                     _unsavedConfig = CreateAllOffConfig();
+                    _configFileBroken = ConfigLoadRules.LocksFile(outcome);
+                    RaiseConfigChanged();
                     foreach (var optimizer in _optimizers)
                     {
                         optimizer.UpdateConfig(Config);
@@ -432,9 +465,34 @@ namespace PhysicsOptimizer
             {
                 _config = next;
                 _unsavedConfig = null;
+                _configFileBroken = false;
             }
-            // Torch's Persistent saves its data again when finalized: the replaced copy must not write old settings back later.
-            if (previous != null && !ReferenceEquals(previous, next)) GC.SuppressFinalize(previous);
+            // The replaced copy must not write old settings back later
+            if (!ReferenceEquals(previous, next)) RetireConfigWrapper(previous);
+            RaiseConfigChanged();
+        }
+
+        /// <summary>
+        /// Stops a Persistent from ever writing PhysicsOptimizer.cfg again. Torch's Persistent saves 1 s after any
+        /// settings change and again when disposed or finalized, and its handler and timer are private: so point it
+        /// at a scratch file first, then Dispose unhooks the handler, stops the timer and makes its last save there.
+        /// The settings object it held stays usable.
+        /// </summary>
+        private static void RetireConfigWrapper(Persistent<PhysicsOptimizerConfig> wrapper)
+        {
+            if (wrapper == null) return;
+            string scratch = Path.Combine(Path.GetTempPath(), "PhysicsOptimizer-retired.cfg");
+            wrapper.Path = scratch;
+            wrapper.Dispose();
+            GC.SuppressFinalize(wrapper);
+            try
+            {
+                File.Delete(scratch);
+            }
+            catch (Exception)
+            {
+                // A scratch file left in the temp folder is harmless
+            }
         }
 
         /// <summary>Every switch off, including the fixes that ignore the master switch.</summary>
@@ -520,7 +578,7 @@ namespace PhysicsOptimizer
                 {
                     optimizer.UpdateConfig(Config);
                 }
-                Log.Warn(LogSource, "Config file is broken: changes apply until restart but are not saved. Fix the file, then run !phys reload.");
+                Log.Warn(LogSource, "Config file is broken: nothing is saved. Fix the file, then run !phys reload.");
                 return false;
             }
 

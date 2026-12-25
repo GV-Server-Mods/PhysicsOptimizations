@@ -125,74 +125,74 @@ namespace PhysicsOptimizer.Utils
         }
 
         /// <summary>
-        /// True if the grid is the moving side of a piston, rotor or hinge (it carries the head block of a joint whose
-        /// base sits on another grid): a drill arm or other moving part. Suspension wheels are not counted.
-        /// </summary>
-        public static bool IsMovingPart(MyCubeGrid grid)
-        {
-            if (grid == null || grid.MarkedForClose || grid.Closed) return false;
-
-            foreach (MyCubeBlock block in grid.GetFatBlocks())
-            {
-                if (block is MyAttachableTopBlockBase top && !(block is MyWheel))
-                {
-                    var stator = top.Stator;
-                    if (stator != null && stator.CubeGrid != null && stator.CubeGrid != grid) return true;
-                }
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// True if the grid is a moving part that works with a tool: the moving side of a piston, rotor or hinge that
-        /// carries a drill, grinder or welder, on itself or on any part further out along its joints (a drill head on a
-        /// hinge on a piston). The build's main grid never counts, so a chassis hung on an upside-down rotor is still
-        /// the vehicle. Trailers on hinges, mech legs and rotor wheels carry no tool and do not count (GVK-Settings#916).
+        /// True if the grid is a moving part that works with a tool: a grid joined by a piston, rotor or hinge (either
+        /// end of the joint: reversed joints count) whose branch carries a drill, grinder or welder. The branch is every
+        /// grid reached through joints without passing through the build's main grid, so a drill head two joints out,
+        /// or mounted on a joint's base, belongs to the whole arm. The main grid never counts, so a chassis hung on an
+        /// upside-down rotor is still the vehicle. Suspension wheels are not joints here. Trailers on hinges, mech legs
+        /// and rotor wheels carry no tool and do not count (GVK-Settings#916).
         /// </summary>
         public static bool IsToolMovingPart(MyCubeGrid grid)
         {
-            if (!IsMovingPart(grid)) return false;
+            if (grid == null || grid.MarkedForClose || grid.Closed) return false;
             MyCubeGrid main = GetMainGrid(grid);
             bool isMain = main == null || main == grid;
-            return PushApartRules.IsToolMovingPart(isMovingPart: true, isMain, !isMain && CarriesToolOutward(grid, main));
-        }
+            if (isMain) return false;
 
-        /// <summary>Breadth-first walk from a part out along the joints whose base sits on it, looking for a tool.</summary>
-        private static bool CarriesToolOutward(MyCubeGrid grid, MyCubeGrid main)
-        {
             _outwardQueue ??= new Queue<MyCubeGrid>();
             _outwardSeen ??= new HashSet<long>();
             _outwardQueue.Clear();
             _outwardSeen.Clear();
             try
             {
+                bool hasJoint = false;
+                bool toolInBranch = false;
                 _outwardQueue.Enqueue(grid);
                 _outwardSeen.Add(grid.EntityId);
                 _outwardSeen.Add(main.EntityId);
-                while (_outwardQueue.Count > 0)
+                while (_outwardQueue.Count > 0 && !toolInBranch)
                 {
                     MyCubeGrid part = _outwardQueue.Dequeue();
                     foreach (MyCubeBlock block in part.GetFatBlocks())
                     {
-                        if (IsShipTool(block)) return true;
-                        // Joint bases on this part lead further out; the main grid and parts already seen are skipped
-                        if (block is MyMechanicalConnectionBlockBase joint && _outwardSeen.Count < MaxOutwardParts)
+                        if (IsShipTool(block))
                         {
-                            MyCubeGrid next = joint.TopBlock?.CubeGrid;
-                            if (next != null && !next.MarkedForClose && !next.Closed && _outwardSeen.Add(next.EntityId))
-                            {
-                                _outwardQueue.Enqueue(next);
-                            }
+                            toolInBranch = true;
+                            break;
+                        }
+
+                        MyCubeGrid other = JointNeighbour(block);
+                        if (other == null || other == part) continue;
+                        if (part == grid) hasJoint = true;
+                        if (_outwardSeen.Count < MaxOutwardParts && !other.MarkedForClose && !other.Closed && _outwardSeen.Add(other.EntityId))
+                        {
+                            _outwardQueue.Enqueue(other);
                         }
                     }
                 }
-                return false;
+                // A tool found before the joint scan finished still means a joint: the grid is in a mechanical group
+                // with a different main grid, which only a joint (or a wheel, never a tool carrier here) can make
+                return PushApartRules.IsToolMovingPart(isMovingPart: hasJoint || toolInBranch, isMainGrid: false, toolInBranch);
             }
             finally
             {
                 _outwardQueue.Clear();
                 _outwardSeen.Clear();
             }
+        }
+
+        /// <summary>The grid on the other end of a piston, rotor or hinge block (base or head), or null; wheels are skipped.</summary>
+        private static MyCubeGrid JointNeighbour(MyCubeBlock block)
+        {
+            if (block is MyMechanicalConnectionBlockBase joint)
+            {
+                return joint is Sandbox.Game.Entities.Cube.MyMotorSuspension ? null : joint.TopBlock?.CubeGrid;
+            }
+            if (block is MyAttachableTopBlockBase top)
+            {
+                return top is MyWheel ? null : top.Stator?.CubeGrid;
+            }
+            return null;
         }
 
         private const int MaxOutwardParts = 32;

@@ -131,7 +131,7 @@
                                 <WrapPanel Orientation="Horizontal"
                                            VerticalAlignment="Center"
                                            Margin="0,4,20,4">
-                                        <TextBlock Text="⚡ Physics Optimizer v2.0.0"
+                                        <TextBlock Text="⚡ Physics Optimizer v2.1.0"
                                                    FontSize="18"
                                                    FontWeight="Bold"
                                                    Foreground="#4CAF50"
@@ -139,6 +139,7 @@
                                                    Margin="0,0,8,0"/>
                                         <CheckBox Content="Enable Plugin"
                                                   IsChecked="{Binding Config.Enabled}"
+                                                  IsEnabled="{Binding ConfigEditable}"
                                                   FontWeight="Bold"
                                                   VerticalAlignment="Center"
                                                   Margin="8,0,0,0"
@@ -150,11 +151,19 @@
                                             Margin="0,4,0,4">
                                         <Button Content="Save Config to Disk"
                                                 Click="SaveButton_OnClick"
+                                                IsEnabled="{Binding ConfigEditable}"
                                                 Background="#2E7D32"
                                                 Foreground="White"
                                                 BorderThickness="0"
                                                 ToolTip="Forces an immediate save of current configuration values to PhysicsOptimizer.cfg on disk."/>
                                 </StackPanel>
+                                <TextBlock Text="Config file is broken: settings are locked and nothing is saved. Fix PhysicsOptimizer.cfg, then run !phys reload."
+                                           Visibility="{Binding ConfigFileBroken, Converter={StaticResource BoolToVis}}"
+                                           Foreground="#FF5252"
+                                           FontWeight="Bold"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"
+                                           Margin="0,4,0,4"/>
                         </WrapPanel>
                 </Border>
 
@@ -167,6 +176,7 @@
                         <TabItem Header="Physics Optimizations">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                                               Padding="10">
+                                        <StackPanel IsEnabled="{Binding ConfigEditable}">
                                         <StackPanel IsEnabled="{Binding Config.EnablePhysicsOptimizations}">
                                                 <!-- Suite Summary -->
                                                 <Border Background="#1F2937"
@@ -699,6 +709,7 @@
                                                         </StackPanel>
                                                 </GroupBox>
                                         </StackPanel>
+                                        </StackPanel>
                                 </ScrollViewer>
                         </TabItem>
 
@@ -706,7 +717,7 @@
                         <TabItem Header="Grid Defender">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                                               Padding="10">
-                                        <StackPanel>
+                                        <StackPanel IsEnabled="{Binding ConfigEditable}">
                                                 <!-- Overview Banner -->
                                                 <Border Background="#1F2937"
                                                         BorderBrush="#3B82F6"
@@ -1352,7 +1363,7 @@
                         <TabItem Header="Vanilla Trim">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                                               Padding="10">
-                                        <StackPanel>
+                                        <StackPanel IsEnabled="{Binding ConfigEditable}">
                                                 <Border Background="#1F2937"
                                                         BorderBrush="#3B82F6"
                                                         BorderThickness="1"
@@ -2171,7 +2182,7 @@
                                                                 Padding="8,5"
                                                                 Margin="0,0,0,12"
                                                                 IsEnabled="{Binding Config.Enabled}">
-                                                                <StackPanel>
+                                                                <StackPanel IsEnabled="{Binding ConfigEditable}">
                                                                         <WrapPanel Orientation="Horizontal"
                                                                                    VerticalAlignment="Center">
                                                                                 <TextBlock Text="Global Diagnostics:"

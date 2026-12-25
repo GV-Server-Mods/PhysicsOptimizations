@@ -283,6 +283,7 @@ namespace PhysicsOptimizer.Modules
                 {
                     subBody.SetCollisionFilterInfo(maskFilter);
                     MyPhysics.RefreshCollisionFilter(subGrid.Physics);
+                    _anyMaskApplied = true;
                     if (debugLogging)
                     {
                         Log.Info(LogSource, $"Applied collision mask to small utility subgrid '{subGrid.DisplayName}' ({subGrid.BlocksCount} blocks <= {_plugin.Config.MaskSmallUtilitySubgridMaxBlocks}) on '{baseGrid.DisplayName}'.");
@@ -358,11 +359,19 @@ namespace PhysicsOptimizer.Modules
             }
         }
 
+        // Set once a utility subgrid mask is applied this session: masks stay on grids after the switches go off, so
+        // detaches and splits must still clear their filter groups.
+        private static volatile bool _anyMaskApplied;
+
+        private static bool RefreshesAfterDetach(PhysicsOptimizerConfig config) =>
+            config != null && FeatureGates.SubgridDetachRefresh(config.Enabled, config.EnablePhysicsOptimizations,
+                config.EnableSubgridStabilizer, config.EnableSubgridStabilization, config.MaskSmallUtilitySubgrids, _anyMaskApplied);
+
         /// <summary>Postfix after mechanical detach: refresh broadphase IDs so detached subgrids leave stale filter groups.</summary>
         public static void DetachPostfix(MyMechanicalConnectionBlockBase __instance, MyCubeGrid topGrid, bool updateGroups)
         {
             var config = PhysicsOptimizerPlugin.Instance?.Config;
-            if (config == null || !config.EnableSubgridStabilizer || !config.EnableSubgridStabilization || !config.MaskSmallUtilitySubgrids) return;
+            if (!RefreshesAfterDetach(config)) return;
 
             if (__instance?.CubeGrid != null)
             {
@@ -378,7 +387,7 @@ namespace PhysicsOptimizer.Modules
         public static void CreateSplitPostfix(MyCubeGrid originalGrid, MyCubeGrid __result)
         {
             var config = PhysicsOptimizerPlugin.Instance?.Config;
-            if (config == null || !config.EnableSubgridStabilizer || !config.EnableSubgridStabilization || !config.MaskSmallUtilitySubgrids) return;
+            if (!RefreshesAfterDetach(config)) return;
 
             if (originalGrid != null)
             {
