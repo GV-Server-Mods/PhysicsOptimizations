@@ -117,24 +117,16 @@ namespace PhysicsOptimizer.Tests
     public class TerrainContactFixTests
     {
         [Fact]
-        public void Tunnel_dug_before_a_restart_still_gets_the_ceiling_check()
+        public void Ceiling_contact_in_a_tunnel_is_left_alone_whenever_it_was_dug()
         {
-            // Region tracking is empty after a restart; the voxels still show the grid sits in dug ground.
-            Assert.True(PushApartRules.NeedsCeilingCheck(regionDugThisSession: false, TerrainBurial.InDugSpace));
-            Assert.True(PushApartRules.NeedsCeilingCheck(false, TerrainBurial.BuriedUnderDigging));
+            // Rock 1 m above the contact point: a ceiling, even for a big ship outside with only its nose in an old tunnel.
+            Assert.False(PushApartRules.ContactFixMayRedirect(rockAboveContact: true));
         }
 
         [Fact]
-        public void Digging_this_session_gets_the_ceiling_check_anywhere()
+        public void Open_terrain_contact_may_be_turned_outward()
         {
-            Assert.True(PushApartRules.NeedsCeilingCheck(true, TerrainBurial.AboveSurface));
-        }
-
-        [Fact]
-        public void Undug_terrain_keeps_the_fast_path()
-        {
-            Assert.False(PushApartRules.NeedsCeilingCheck(false, TerrainBurial.AboveSurface));
-            Assert.False(PushApartRules.NeedsCeilingCheck(false, TerrainBurial.Buried));
+            Assert.True(PushApartRules.ContactFixMayRedirect(rockAboveContact: false));
         }
 
         [Fact]

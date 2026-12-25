@@ -267,8 +267,8 @@ namespace PhysicsOptimizer.Modules
 
         private static bool _damageHandlerRegistered;
 
-        [ThreadStatic]
-        private static List<MyPhysics.HitInfo> _voxelHitsCache;
+        // Distance above a terrain contact point at which the terrain contact fix looks for a ceiling.
+        private const double CeilingProbeMeters = 1.0;
 
         [ThreadStatic]
         private static List<MyCubeGrid> _wheelResolveBuffer;
@@ -3319,34 +3319,15 @@ namespace PhysicsOptimizer.Modules
                             {
                                 // Contact positions arrive in Havok cluster space (origin-offset world); vanilla converts
                                 // every consumer via ClusterToWorld - raw values are shifted by the cluster world anchor.
-                                // Same two-tier rule as push-apart: in pristine voxel regions a gravity-downward normal can
-                                // only be a Keen compression artifact pointing into the planet core, so invert it directly.
-                                // Pristine voxel regions cannot have overhangs/cave ceilings on heightmap planets.
-                                // Only carved/drilled regions require the confirmation raycast: dug this session (region tracking),
-                                // or a grid in dug ground, which the voxels show even for digging done before a restart (GVK-Settings#916).
+                                // Where there is no ceiling, a gravity-downward normal can only be a Keen compression artifact
+                                // pointing into the planet core, so invert it directly.
                                 MyVoxelBase voxelEnt = otherEnt as MyVoxelBase ?? rb.Entity as MyVoxelBase;
-                                bool hitAir = voxelEnt == null || !PushApartRules.NeedsCeilingCheck(IsVoxelRegionModified(voxelEnt, contactPos), burial);
-                                if (!hitAir)
-                                {
-                                    hitAir = true; // Assume air above unless raycast hits solid voxel
-                                    Vector3D rayStart = contactPos;
-                                    Vector3D rayEnd = rayStart + (Vector3D)upVector * 1.5f;
-
-                                    _voxelHitsCache ??= [];
-                                    _voxelHitsCache.Clear();
-                                    MyPhysics.CastRay(rayStart, rayEnd, _voxelHitsCache, MyPhysics.CollisionLayers.VoxelCollisionLayer);
-                                    PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelArbitratorRaycasts();
-                                    for (int i = 0; i < _voxelHitsCache.Count; i++)
-                                    {
-                                        IMyEntity hitEnt = _voxelHitsCache[i].HkHitInfo.GetHitEntity();
-                                        if (hitEnt is MyVoxelBase)
-                                        {
-                                            hitAir = false;
-                                            break;
-                                        }
-                                    }
-                                    _voxelHitsCache.Clear();
-                                }
+                                // Ceiling check: read the voxel 1 m above the contact point. Heightmap terrain always has air straight
+                                // above its surface, so rock there means a cave or tunnel ceiling, dug in any session, whatever the
+                                // grid's centre is doing. Replaces a raycast that could miss a ceiling it started in (GVK-Settings#916).
+                                bool rockAbove = voxelEnt != null && IsPointInRock(voxelEnt, contactPos + (Vector3D)upVector * CeilingProbeMeters);
+                                PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelArbitratorRaycasts();
+                                bool hitAir = PushApartRules.ContactFixMayRedirect(rockAbove);
 
                                 if (hitAir)
                                 {
