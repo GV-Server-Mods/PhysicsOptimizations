@@ -237,6 +237,22 @@ namespace PhysicsOptimizer.Tests
     public class FeatureGateTests
     {
         [Fact]
+        public void Master_switch_off_stops_the_detach_refresh_on_a_server_that_never_masked_a_subgrid()
+        {
+            // Broken config at startup or !phys toggle all before any mask: detaches stay vanilla
+            Assert.False(FeatureGates.SubgridDetachRefresh(master: false, physics: true, stabilizer: true, stabilization: true, mask: true, anyMaskApplied: false));
+            Assert.False(FeatureGates.SubgridDetachRefresh(true, physics: false, true, true, true, false));
+            Assert.True(FeatureGates.SubgridDetachRefresh(true, true, true, true, true, false));
+        }
+
+        [Fact]
+        public void Masked_subgrids_still_get_their_groups_cleared_after_the_switch_goes_off()
+        {
+            // Masks stay on the grids, so a detached part would keep passing through its old grid
+            Assert.True(FeatureGates.SubgridDetachRefresh(master: false, physics: false, stabilizer: false, stabilization: false, mask: false, anyMaskApplied: true));
+        }
+
+        [Fact]
         public void Master_switch_off_stops_push_apart_contact_fix_and_armor()
         {
             Assert.False(FeatureGates.PushApart(master: false, defender: true, pushApart: true));

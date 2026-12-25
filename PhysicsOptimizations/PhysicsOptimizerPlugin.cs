@@ -228,6 +228,13 @@ namespace PhysicsOptimizer
             _logTickCounter++;
             if (_logTickCounter % 600UL == 0UL) Log.FlushRepeats();
 
+            // The physics modules run every tick whatever the switches say: each checks its own switch (master and
+            // physics optimizations included) and, when it goes off, wakes the rovers and grids it put to sleep and
+            // restores collision quality. Skipped here, they stayed frozen until a restart (GVK-Settings#916).
+            WheelOptimizer?.Update(_frameCounter);
+            RigidBodySleep?.Update(_frameCounter);
+            AdaptiveCollision?.Update(_frameCounter);
+
             if (Config == null || !Config.Enabled) return;
 
             _frameCounter++;
@@ -239,11 +246,8 @@ namespace PhysicsOptimizer
 
             if (Config.EnablePhysicsOptimizations)
             {
-                WheelOptimizer?.Update(_frameCounter);
-                RigidBodySleep?.Update(_frameCounter);
                 OreMerge?.Update(_frameCounter);
                 SubgridStabilizer?.Update(_frameCounter);
-                AdaptiveCollision?.Update(_frameCounter);
             }
 
             GridDefender?.Update(_frameCounter);

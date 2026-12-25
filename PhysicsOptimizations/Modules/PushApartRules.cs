@@ -147,6 +147,13 @@ namespace PhysicsOptimizer.Modules
         public static bool TerrainContactFix(bool master, bool defender, bool arbitrator) => master && defender && arbitrator;
         public static bool ArmorShielding(bool master, bool defender, bool armor) => master && defender && armor;
 
+        /// <summary>
+        /// Detach and split refresh of subgrid collision groups: runs while the utility subgrid mask is on, and after
+        /// any mask was applied this session even with the switches off, since masks stay on the grids.
+        /// </summary>
+        public static bool SubgridDetachRefresh(bool master, bool physics, bool stabilizer, bool stabilization, bool mask, bool anyMaskApplied) =>
+            (master && physics && stabilizer && stabilization && mask) || anyMaskApplied;
+
         /// <summary>Crash crater suppression has its own switch under the master switch; off brings craters back at once.</summary>
         public static bool CutoutSuppression(bool master, bool suppress) => master && suppress;
     }
