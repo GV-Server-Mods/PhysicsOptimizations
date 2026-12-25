@@ -327,7 +327,8 @@ namespace PhysicsOptimizer.Modules
         public void UpdateConfig(PhysicsOptimizerConfig config)
         {
             SyncVoxelFakes();
-            // The queue only drains while the master switch is on: drop pushes queued before it went off
+            // The queue only drains while the master switch is on: drop everything queued before it went off, player
+            // rescues included (the plugin is off, rescue commands too), so none runs late when it comes back on
             if (config != null && !config.Enabled)
             {
                 while (_pushQueue.TryDequeue(out _)) { }
@@ -2674,7 +2675,8 @@ namespace PhysicsOptimizer.Modules
 
                     if (grid.MarkedForClose || grid.Closed) continue;
 
-                    // Push-apart switched off (master, Grid Defender or its own switch) since queueing: drop it; rescues keep running
+                    // Push-apart switched off (Grid Defender or its own switch) since queueing: drop it; player rescues still run.
+                    // The master switch stops both: UpdateConfig empties the queue when it goes off.
                     if (!action.IsRescue && (config == null || !FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart))) continue;
 
                     // Re-check at execution: a construct may have joined a station since the push was queued

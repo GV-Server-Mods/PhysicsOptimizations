@@ -96,8 +96,9 @@
     <RemoveDir Directories="$(StagingDir)" />
     <MakeDir Directories="$(StagingDir)" />
     <Copy SourceFiles="$(TargetDir)$(TargetName).dll" DestinationFolder="$(StagingDir)" />
+    <!-- Only a build that makes a PDB ships one: a stale PDB left from an older Debug build never goes into a Release zip -->
     <Copy SourceFiles="$(TargetDir)$(TargetName).pdb" DestinationFolder="$(StagingDir)"
-      Condition="Exists('$(TargetDir)$(TargetName).pdb')" />
+      Condition="'$(DebugType)' != 'none' And Exists('$(TargetDir)$(TargetName).pdb')" />
     <Copy SourceFiles="$(ProjectDir)manifest.xml" DestinationFolder="$(StagingDir)" />
     <Delete Files="$(ZipPath)" Condition="Exists('$(ZipPath)')" />
     <ZipDirectory SourceDirectory="$(StagingDir)" DestinationFile="$(ZipPath)" Overwrite="true" />
