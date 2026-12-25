@@ -233,6 +233,16 @@ namespace PhysicsOptimizer.Tests
             Assert.True(PushApartRules.ContactFixMayRedirect(checks, rockAboveContact: true));
         }
 
+        [Theory]
+        [InlineData(100UL, 100UL, true)]
+        [InlineData(100UL, 129UL, true)]
+        [InlineData(100UL, 130UL, false)]   // half a second later the cell is read again (a ceiling dug meanwhile counts)
+        [InlineData(200UL, 100UL, false)]   // frame counter reset with a new session
+        public void Ceiling_answer_is_reused_for_half_a_second_per_contact_cell(ulong entryFrame, ulong now, bool reused)
+        {
+            Assert.Equal(reused, PushApartRules.CeilingCacheValid(entryFrame, now));
+        }
+
         [Fact]
         public void Open_dug_terrain_contact_may_be_turned_outward()
         {

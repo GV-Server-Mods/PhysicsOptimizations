@@ -163,6 +163,12 @@ namespace PhysicsOptimizer.Modules
         /// </summary>
         public static bool ContactFixMayRedirect(bool checksCeiling, bool rockAboveContact) => !checksCeiling || !rockAboveContact;
 
+        /// <summary>How long a contact cell's ceiling answer is reused: half a second, so a cell is read about twice a second.</summary>
+        public const ulong CeilingCacheFrames = 30;
+
+        public static bool CeilingCacheValid(ulong entryFrame, ulong currentFrame) =>
+            currentFrame >= entryFrame && currentFrame - entryFrame < CeilingCacheFrames;
+
         /// <summary>The terrain contact fix treats a grid as sunk into terrain only when its centre is in undug rock.</summary>
         public static bool IsSubmergedForContactFix(TerrainBurial burial) => burial == TerrainBurial.Buried;
     }

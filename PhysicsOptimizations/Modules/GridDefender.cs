@@ -290,6 +290,13 @@ namespace PhysicsOptimizer.Modules
         // Distance above a terrain contact point at which the terrain contact fix looks for a ceiling.
         private const double CeilingProbeMeters = 1.0;
 
+        private struct CeilingCacheEntry
+        {
+            public ulong Frame;
+            public bool HitAir;
+        }
+        private static readonly ConcurrentDictionary<(long, Vector3I), CeilingCacheEntry> _ceilingCache = new();
+
         [ThreadStatic]
         private static List<MyCubeGrid> _wheelResolveBuffer;
 
@@ -637,6 +644,7 @@ namespace PhysicsOptimizer.Modules
             _lastVoxelPenetrations.Clear();
             _voxelPenetrationSamples.Clear();
             _macroTerrainCache.Clear();
+            _ceilingCache.Clear();
             _burialCache.Clear();
             _pushApartAttempts.Clear();
             _pushApartStoodDown.Clear();
@@ -3029,6 +3037,11 @@ namespace PhysicsOptimizer.Modules
         {
             try
             {
+                foreach (var kvp in _ceilingCache)
+                {
+                    if (!PushApartRules.CeilingCacheValid(kvp.Value.Frame, currentFrame)) _ceilingCache.TryRemove(kvp.Key, out _);
+                }
+
                 foreach (KeyValuePair<long, MissileEngagement> kvp in _activeMissiles)
                 {
                     if (currentFrame > kvp.Value.ExpireFrame + 300)
@@ -3411,28 +3424,42 @@ namespace PhysicsOptimizer.Modules
                                 // Ceiling check, in dug ground only (a region dug this session, or a contact more than a metre under
                                 // the original surface, dug in any session): read the voxel 1 m above the contact point; rock there is a
                                 // cave or tunnel ceiling. Untouched hillsides skip it, as on master (GVK-Settings#916).
-                                bool checksCeiling = false;
-                                if (voxelEnt != null)
+                                // Cached per grid and 1 m cell for half a second: a ship scraping a tunnel ceiling arbitrates every
+                                // contact point every frame, and each voxel read waits on the storage lock that mining holds while
+                                // it writes (GVK-Settings#916)
+                                var ceilingKey = (grid.EntityId, Vector3I.Floor(contactPos));
+                                bool hitAir;
+                                if (currentFrame > 0 && _ceilingCache.TryGetValue(ceilingKey, out CeilingCacheEntry ceilingHit) &&
+                                    PushApartRules.CeilingCacheValid(ceilingHit.Frame, currentFrame))
                                 {
-                                    MyVoxelBase rootVoxel = voxelEnt.RootVoxel ?? voxelEnt;
-                                    bool dugThisSession = IsVoxelRegionModified(voxelEnt, contactPos) ||
-                                        (rootVoxel != voxelEnt && IsVoxelRegionModified(rootVoxel, contactPos));
-                                    double contactAltDiff = 0.0;
-                                    if (!dugThisSession && planet != null)
+                                    hitAir = ceilingHit.HitAir;
+                                }
+                                else
+                                {
+                                    bool checksCeiling = false;
+                                    if (voxelEnt != null)
                                     {
-                                        Vector3D core = planet.PositionComp.WorldVolume.Center;
-                                        Vector3D contactSurface = planet.GetClosestSurfacePointGlobal(ref contactPos);
-                                        contactAltDiff = (contactPos - core).Length() - (contactSurface - core).Length();
+                                        MyVoxelBase rootVoxel = voxelEnt.RootVoxel ?? voxelEnt;
+                                        bool dugThisSession = IsVoxelRegionModified(voxelEnt, contactPos) ||
+                                            (rootVoxel != voxelEnt && IsVoxelRegionModified(rootVoxel, contactPos));
+                                        double contactAltDiff = 0.0;
+                                        if (!dugThisSession && planet != null)
+                                        {
+                                            Vector3D core = planet.PositionComp.WorldVolume.Center;
+                                            Vector3D contactSurface = planet.GetClosestSurfacePointGlobal(ref contactPos);
+                                            contactAltDiff = (contactPos - core).Length() - (contactSurface - core).Length();
+                                        }
+                                        checksCeiling = PushApartRules.ContactFixChecksCeiling(dugThisSession, contactAltDiff);
                                     }
-                                    checksCeiling = PushApartRules.ContactFixChecksCeiling(dugThisSession, contactAltDiff);
+                                    bool rockAbove = false;
+                                    if (checksCeiling)
+                                    {
+                                        rockAbove = IsPointInRock(voxelEnt, contactPos + (Vector3D)upVector * CeilingProbeMeters);
+                                        PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelArbitratorRaycasts();
+                                    }
+                                    hitAir = PushApartRules.ContactFixMayRedirect(checksCeiling, rockAbove);
+                                    if (currentFrame > 0) _ceilingCache[ceilingKey] = new CeilingCacheEntry { Frame = currentFrame, HitAir = hitAir };
                                 }
-                                bool rockAbove = false;
-                                if (checksCeiling)
-                                {
-                                    rockAbove = IsPointInRock(voxelEnt, contactPos + (Vector3D)upVector * CeilingProbeMeters);
-                                    PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelArbitratorRaycasts();
-                                }
-                                bool hitAir = PushApartRules.ContactFixMayRedirect(checksCeiling, rockAbove);
 
                                 if (hitAir)
                                 {
