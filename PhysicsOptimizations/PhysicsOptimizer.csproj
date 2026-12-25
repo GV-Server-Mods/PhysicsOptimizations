@@ -13,6 +13,14 @@
     <TorchDir>C:\SE_GVK_S10</TorchDir>
   </PropertyGroup>
 
+  <!-- Release builds carry no local paths: no PDB (and so no PDB path inside the DLL), source paths mapped to relative ones. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+  </PropertyGroup>
+
   <!-- Torch & Server Assemblies -->
   <ItemGroup>
     <!-- Core Torch References -->
@@ -79,8 +87,8 @@
     </None>
   </ItemGroup>
 
-  <!-- Auto-deploy to Torch Plugins folder as a .zip on build -->
-  <Target Name="DeployToTorch" AfterTargets="Build" Condition="Exists('$(TorchDir)\Plugins')">
+  <!-- Auto-deploy to Torch Plugins folder as a .zip on build (skip with -p:SkipTorchDeploy=true) -->
+  <Target Name="DeployToTorch" AfterTargets="Build" Condition="Exists('$(TorchDir)\Plugins') And '$(SkipTorchDeploy)' != 'true'">
     <PropertyGroup>
       <StagingDir>$(IntermediateOutputPath)deploy_staging</StagingDir>
       <ZipPath>$(TorchDir)\Plugins\GVK_PhysicsOptimizations.zip</ZipPath>
