@@ -27,6 +27,7 @@ using PhysicsOptimizer.Utils;
 using Sandbox.Game.Entities.Blocks;
 using Sandbox.Game.World;
 using VRage.Collections;
+using VRage.Voxels;
 
 namespace PhysicsOptimizer.Modules
 {
@@ -226,6 +227,8 @@ namespace PhysicsOptimizer.Modules
         private readonly ConcurrentDictionary<long, Vector3D> _voxelContactStartPositions = new();
         private readonly ConcurrentDictionary<long, ulong> _lastPushApartGateLogFrames = new();
         private readonly ConcurrentDictionary<long, int> _pushApartAttempts = new();
+        // Grids that gave up without being stationed: no more pushes until they stop asking for some time (value = last request frame).
+        private readonly ConcurrentDictionary<long, ulong> _pushApartStoodDown = new();
         private readonly ConcurrentDictionary<long, EscapeRecord> _lastEscapes = new();
 
         // Wheel subgrid cache: key=wheel subgrid id, value=base grid id (negative sentinel = not a wheel).
@@ -239,8 +242,28 @@ namespace PhysicsOptimizer.Modules
         // Push-apart escape direction source: raw voxel contact normal cached per grid, independent of the arbitrator toggle
         private static readonly ConcurrentDictionary<long, Vector3D> _lastVoxelContactNormals = new();
 
-        // Push-apart context tracking: latest Havok contact penetration depth per grid (distance < 0 means penetrating)
+        // Push-apart context tracking: deepest Havok contact penetration of the latest contact frame per grid (distance < 0 means penetrating)
         private static readonly ConcurrentDictionary<long, float> _lastVoxelPenetrations = new();
+
+        // Frame of the stored penetration, so later contacts in the same frame keep the deepest one (GVK-Settings#916)
+        private struct PenetrationSample
+        {
+            public ulong Frame;
+            public float Distance;
+        }
+        private static readonly ConcurrentDictionary<long, PenetrationSample> _voxelPenetrationSamples = new();
+
+        /// <summary>
+        /// Stores a contact's penetration. Havok reports one contact point per callback, so the first contact of a frame
+        /// replaces the old value and later ones only keep it if they are deeper.
+        /// </summary>
+        private static void RecordContactPenetration(long gridId, float distance, ulong frame)
+        {
+            PenetrationSample sample = _voxelPenetrationSamples.AddOrUpdate(gridId,
+                new PenetrationSample { Frame = frame, Distance = distance },
+                (k, old) => new PenetrationSample { Frame = frame, Distance = PushApartRules.DeepestThisFrame(frame != 0 && old.Frame == frame, old.Distance, distance) });
+            _lastVoxelPenetrations[gridId] = sample.Distance;
+        }
 
         // Macroscopic terrain normal and altitude cache per colliding grid per frame: key = grid EntityId
         private struct MacroTerrainCacheEntry
@@ -250,6 +273,7 @@ namespace PhysicsOptimizer.Modules
             public Vector3D SurfaceCenter;
             public double CenterAltDiff;
             public bool IsSubmerged;
+            public TerrainBurial Burial;
         }
 
         private static readonly ConcurrentDictionary<long, MacroTerrainCacheEntry> _macroTerrainCache = new();
@@ -263,8 +287,8 @@ namespace PhysicsOptimizer.Modules
 
         private static bool _damageHandlerRegistered;
 
-        [ThreadStatic]
-        private static List<MyPhysics.HitInfo> _voxelHitsCache;
+        // Distance above a terrain contact point at which the terrain contact fix looks for a ceiling.
+        private const double CeilingProbeMeters = 1.0;
 
         [ThreadStatic]
         private static List<MyCubeGrid> _wheelResolveBuffer;
@@ -282,7 +306,9 @@ namespace PhysicsOptimizer.Modules
             _lastImpactPositions.TryRemove(gridId, out _);
             _lastVoxelContactNormals.TryRemove(gridId, out _);
             _lastVoxelPenetrations.TryRemove(gridId, out _);
+            _voxelPenetrationSamples.TryRemove(gridId, out _);
             _macroTerrainCache.TryRemove(gridId, out _);
+            _burialCache.TryRemove(gridId, out _);
         }
 
         public void Init(PhysicsOptimizerPlugin plugin)
@@ -301,6 +327,12 @@ namespace PhysicsOptimizer.Modules
         public void UpdateConfig(PhysicsOptimizerConfig config)
         {
             SyncVoxelFakes();
+            // The queue only drains while the master switch is on: drop everything queued before it went off, player
+            // rescues included (the plugin is off, rescue commands too), so none runs late when it comes back on
+            if (config != null && !config.Enabled)
+            {
+                while (_pushQueue.TryDequeue(out _)) { }
+            }
         }
 
         public void OnEntityAdded(MyEntity entity)
@@ -370,6 +402,129 @@ namespace PhysicsOptimizer.Modules
             int cx = (int)Math.Floor(local.X), cy = (int)Math.Floor(local.Y), cz = (int)Math.Floor(local.Z);
             long bucket = PackBucket(cx >> VoxelRegionBucketShift, cy >> VoxelRegionBucketShift, cz >> VoxelRegionBucketShift);
             return buckets.ContainsKey(bucket);
+        }
+
+        // Per-grid terrain burial, judged from voxel content so digging done before a restart counts (GVK-Settings#916).
+        private struct BurialCacheEntry
+        {
+            public ulong Frame;
+            public TerrainBurial Burial;
+            public Vector3D SurfacePoint;
+            public double AltDiff;
+        }
+
+        private static readonly ConcurrentDictionary<long, BurialCacheEntry> _burialCache = new();
+        private const ulong BurialCacheFrames = 10;
+        private const double BurialColumnStepMeters = 2.0;
+        private const int BurialColumnMaxSamples = 64; // deeper than 128m under the surface is never lifted to it
+
+        [ThreadStatic]
+        private static MyStorageData _voxelProbeData;
+
+        /// <summary>
+        /// Where the grid centre sits against planet terrain. The heightmap alone ignores digging, so a centre under it
+        /// is checked against the voxels: open air means a dug space, rock with air above it means a mine.
+        /// </summary>
+        private static TerrainBurial GetTerrainBurial(MyCubeGrid grid, MyPlanet planet, ulong currentFrame, out Vector3D surfacePoint, out double altDiff)
+        {
+            Vector3D center = grid.PositionComp.WorldVolume.Center;
+            surfacePoint = center;
+            altDiff = 0.0;
+            if (planet == null) return TerrainBurial.AboveSurface;
+
+            if (currentFrame > 0 && _burialCache.TryGetValue(grid.EntityId, out BurialCacheEntry cached) &&
+                currentFrame >= cached.Frame && currentFrame - cached.Frame < BurialCacheFrames)
+            {
+                surfacePoint = cached.SurfacePoint;
+                altDiff = cached.AltDiff;
+                return cached.Burial;
+            }
+
+            Vector3D core = planet.PositionComp.WorldVolume.Center;
+            surfacePoint = planet.GetClosestSurfacePointGlobal(ref center);
+            altDiff = (center - core).Length() - (surfacePoint - core).Length();
+
+            bool inRock = false;
+            bool airAbove = false;
+            if (altDiff < 0.0)
+            {
+                inRock = IsPointInRock(planet, center);
+                airAbove = inRock && HasAirBetween(planet, center, surfacePoint);
+            }
+
+            TerrainBurial burial = PushApartRules.Classify(true, altDiff, inRock, airAbove);
+            if (currentFrame > 0)
+            {
+                _burialCache[grid.EntityId] = new BurialCacheEntry { Frame = currentFrame, Burial = burial, SurfacePoint = surfacePoint, AltDiff = altDiff };
+            }
+            return burial;
+        }
+
+        /// <summary>
+        /// True if a point in a planet's rock would count as buried under undug rock (no open air up to the surface),
+        /// the class that earns the lift to the surface.
+        /// </summary>
+        private static bool WouldBeBuried(MyPlanet planet, Vector3D point)
+        {
+            if (planet == null) return false;
+            Vector3D core = planet.PositionComp.WorldVolume.Center;
+            Vector3D surface = planet.GetClosestSurfacePointGlobal(ref point);
+            double altDiff = (point - core).Length() - (surface - core).Length();
+            if (altDiff >= 0.0) return false;
+            return PushApartRules.Classify(true, altDiff, centerInRock: true, airAboveCenter: HasAirBetween(planet, point, surface)) == TerrainBurial.Buried;
+        }
+
+        /// <summary>True if any point on the line from a buried centre up to the heightmap surface is open air (or the line is too long to check).</summary>
+        private static bool HasAirBetween(MyVoxelBase voxel, Vector3D from, Vector3D to)
+        {
+            Vector3D delta = to - from;
+            double length = delta.Length();
+            if (length < 1e-3) return false;
+            int samples = (int)Math.Ceiling(length / BurialColumnStepMeters);
+            if (samples > BurialColumnMaxSamples) return true;
+            Vector3D dir = delta / length;
+            double step = length / samples;
+            // Stop a metre short of the heightmap point: the surface itself is the solid/air boundary.
+            for (double d = step; d < length - 1.0; d += step)
+            {
+                if (!IsPointInRock(voxel, from + dir * d)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// True if voxel content at the world point is solid: the same 8-voxel interpolation as
+        /// MyVoxelBase.CountPointsInside, with a per-thread buffer because contact callbacks run off the game thread.
+        /// A planet's collision piece is read through the whole planet, so points near the piece's edge are not taken for air.
+        /// </summary>
+        private static bool IsPointInRock(MyVoxelBase voxel, Vector3D worldPoint)
+        {
+            voxel = voxel?.RootVoxel ?? voxel;
+            var storage = voxel?.Storage;
+            if (storage == null || storage.Closed) return false;
+
+            MatrixD inv = voxel.PositionComp.WorldMatrixInvScaled;
+            Vector3D.Transform(ref worldPoint, ref inv, out Vector3D local);
+            Vector3D o = local + (Vector3D)(voxel.Size / 2);
+            Vector3I cell = new Vector3I((int)Math.Floor(o.X), (int)Math.Floor(o.Y), (int)Math.Floor(o.Z));
+            Vector3D f = o - new Vector3D(cell);
+            Vector3I size = voxel.Size;
+            if (cell.X < 0 || cell.Y < 0 || cell.Z < 0 || cell.X + 1 >= size.X || cell.Y + 1 >= size.Y || cell.Z + 1 >= size.Z) return false;
+
+            Vector3I min = cell + voxel.StorageMin;
+            Vector3I max = min + 1;
+            _voxelProbeData ??= new MyStorageData();
+            _voxelProbeData.Resize(min, max);
+            storage.ReadRange(_voxelProbeData, MyStorageDataTypeFlags.Content, 0, min, max);
+
+            double c000 = _voxelProbeData.Content(0, 0, 0), c100 = _voxelProbeData.Content(1, 0, 0);
+            double c010 = _voxelProbeData.Content(0, 1, 0), c110 = _voxelProbeData.Content(1, 1, 0);
+            double c001 = _voxelProbeData.Content(0, 0, 1), c101 = _voxelProbeData.Content(1, 0, 1);
+            double c011 = _voxelProbeData.Content(0, 1, 1), c111 = _voxelProbeData.Content(1, 1, 1);
+            double x00 = c000 + (c100 - c000) * f.X, x10 = c010 + (c110 - c010) * f.X;
+            double x01 = c001 + (c101 - c001) * f.X, x11 = c011 + (c111 - c011) * f.X;
+            double y0 = x00 + (x10 - x00) * f.Y, y1 = x01 + (x11 - x01) * f.Y;
+            return y0 + (y1 - y0) * f.Z >= 127.0;
         }
 
         public void OnEntityRemoved(MyEntity entity)
@@ -447,8 +602,11 @@ namespace PhysicsOptimizer.Modules
             _lastImpactPositions.Clear();
             _lastVoxelContactNormals.Clear();
             _lastVoxelPenetrations.Clear();
+            _voxelPenetrationSamples.Clear();
             _macroTerrainCache.Clear();
+            _burialCache.Clear();
             _pushApartAttempts.Clear();
+            _pushApartStoodDown.Clear();
             _lastPushApartGiveUpLogFrames.Clear();
             _wheelBaseGridIds.Clear();
             _lastEscapes.Clear();
@@ -474,17 +632,34 @@ namespace PhysicsOptimizer.Modules
             _modifiedVoxelRegions.Clear();
         }
 
+        // Game value of the voxel cutout fake before suppression took it over; null while suppression is off.
+        private static bool? _savedDeformationExplosions;
+
+        /// <summary>
+        /// Holds collision-deformation voxel cutouts off while suppression is on, and gives the game its own value
+        /// back as soon as suppression or the master switch goes off, so crash craters return without a restart (GVK-Settings#916).
+        /// </summary>
         public void SyncVoxelFakes()
         {
-            if (_plugin?.Config != null && _plugin.Config.Enabled && _plugin.Config.SuppressAllVoxelExplosionDamage)
+            PhysicsOptimizerConfig config = _plugin?.Config;
+            if (config != null && FeatureGates.CutoutSuppression(config.Enabled, config.SuppressAllVoxelExplosionDamage))
             {
+                _savedDeformationExplosions ??= MyFakes.DEFORMATION_EXPLOSIONS;
                 MyFakes.DEFORMATION_EXPLOSIONS = false; // Disables voxel cutouts from collision deformation
+            }
+            else
+            {
+                RestoreVoxelFakes();
             }
         }
 
         public static void RestoreVoxelFakes()
         {
-            MyFakes.DEFORMATION_EXPLOSIONS = true;
+            if (_savedDeformationExplosions.HasValue)
+            {
+                MyFakes.DEFORMATION_EXPLOSIONS = _savedDeformationExplosions.Value;
+                _savedDeformationExplosions = null;
+            }
         }
 
         private static MissileRuleConfig BuildMissileRuleConfig(PhysicsOptimizerConfig config) =>
@@ -1317,8 +1492,10 @@ namespace PhysicsOptimizer.Modules
             _lastOwnVoxelContactFrames.TryRemove(id, out _);
             _lastVoxelContactNormals.TryRemove(id, out _);
             _lastVoxelPenetrations.TryRemove(id, out _);
+            _voxelPenetrationSamples.TryRemove(id, out _);
             _macroTerrainCache.TryRemove(id, out _);
             _pushApartAttempts.TryRemove(id, out _);
+            _pushApartStoodDown.TryRemove(id, out _);
             _lastPushApartGiveUpLogFrames.TryRemove(id, out _);
             _wheelBaseGridIds.TryRemove(id, out _);
             _lastEscapes.TryRemove(id, out _);
@@ -1472,7 +1649,11 @@ namespace PhysicsOptimizer.Modules
             bool pushApartAllowed = !isWheelGrid || !config.ExcludeWheelSubgridsFromPushApart;
             if (pushApartAllowed && impactGateOpen && driftGateOpen && config.EnablePushApart && contactCount >= config.PushApartThreshold)
             {
-                TryPushApart(grid, otherGrid);
+                // The station check walks the whole group: once per contact cycle, never per contact point
+                if (PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), isPlayerRescue: false))
+                {
+                    TryPushApart(grid, otherGrid);
+                }
                 _consecutiveContactFrames[gridEntityId] = 0;
             }
         }
@@ -1492,10 +1673,6 @@ namespace PhysicsOptimizer.Modules
             {
                 if (currentFrame == lastFrame)
                 {
-                    if (!isWheelVoxel)
-                    {
-                        _lastVoxelPenetrations.AddOrUpdate(gridEntityId, distance, (k, old) => Math.Min(old, distance));
-                    }
                     contactCount = _consecutiveVoxelContactFrames.TryGetValue(gridEntityId, out int c) ? c : 0;
                     if (contactCount == 0) return;
                 }
@@ -1503,7 +1680,6 @@ namespace PhysicsOptimizer.Modules
                 {
                     contactCount = _consecutiveVoxelContactFrames.AddOrUpdate(gridEntityId, 1, (k, v) => v + 1);
                     _lastVoxelContactFrameTracker[gridEntityId] = currentFrame;
-                    if (!isWheelVoxel) _lastVoxelPenetrations[gridEntityId] = distance;
 
                     // Rolling drift window: reset start position every threshold cycle so drift doesn't monotonically accumulate forever
                     if (config.PushApartThreshold > 0 && contactCount % config.PushApartThreshold == 0)
@@ -1517,7 +1693,6 @@ namespace PhysicsOptimizer.Modules
                     _consecutiveVoxelContactFrames[gridEntityId] = 1;
                     _lastVoxelContactFrameTracker[gridEntityId] = currentFrame;
                     _voxelContactStartPositions[gridEntityId] = grid.PositionComp.WorldVolume.Center;
-                    if (!isWheelVoxel) _lastVoxelPenetrations[gridEntityId] = distance;
                 }
             }
             else
@@ -1526,7 +1701,6 @@ namespace PhysicsOptimizer.Modules
                 _consecutiveVoxelContactFrames[gridEntityId] = 1;
                 _lastVoxelContactFrameTracker[gridEntityId] = currentFrame;
                 _voxelContactStartPositions[gridEntityId] = grid.PositionComp.WorldVolume.Center;
-                if (!isWheelVoxel) _lastVoxelPenetrations[gridEntityId] = distance;
             }
 
             bool pushApartAllowed = !isWheelVoxel || !config.ExcludeWheelSubgridsFromPushApart;
@@ -1540,15 +1714,10 @@ namespace PhysicsOptimizer.Modules
 
                 Vector3D gridCenter = grid.PositionComp.WorldVolume.Center;
                 MyPlanet planet = otherEntity as MyPlanet ?? MyGamePruningStructure.GetClosestPlanet(gridCenter);
-                bool isUnderSurface = false;
-                bool isMacroSubmerged = false;
-                if (planet != null)
-                {
-                    Vector3D core = planet.PositionComp.WorldVolume.Center;
-                    Vector3D surfacePt = planet.GetClosestSurfacePointGlobal(ref gridCenter);
-                    isUnderSurface = (gridCenter - core).LengthSquared() < (surfacePt - core).LengthSquared();
-                    isMacroSubmerged = (gridCenter - core).LengthSquared() < (surfacePt - core).LengthSquared();
-                }
+
+                // Under the heightmap is not buried: a dug pit or tunnel is open air (GVK-Settings#916).
+                // Only a centre inside rock counts as submerged.
+                TerrainBurial burial = GetTerrainBurial(grid, planet, currentFrame, out _, out _);
 
                 float effectiveDistance = distance;
                 if (_lastVoxelPenetrations.TryGetValue(gridEntityId, out float recordedDist))
@@ -1556,11 +1725,10 @@ namespace PhysicsOptimizer.Modules
                     effectiveDistance = Math.Min(distance, recordedDist);
                 }
 
-                // A grid is physically embedded if Havok reports contact penetration exceeding the configured threshold
-                // (default 0.20m), or its center of mass is submerged below the planet heightmap surface.
-                bool isPhysicallyEmbedded = effectiveDistance < -config.PushApartEmbeddedDepth;
-                bool isEmbedded = isPhysicallyEmbedded || isUnderSurface;
+                // A grid is wedged if Havok reports contact penetration at or beyond the configured threshold (default 0.20m).
                 float recordedPenetration = effectiveDistance < -0.001f ? -effectiveDistance : 0f;
+                // Centre in rock plus at least some real contact: a resting arch over a rock hump is not embedded
+                bool isMacroSubmerged = PushApartRules.IsEmbeddedInRock(burial, recordedPenetration);
                 bool isMeshPenetrated = config.PushApartEmbeddedDepth <= 0f
                     ? recordedPenetration > 0.001f
                     : recordedPenetration >= config.PushApartEmbeddedDepth;
@@ -1596,7 +1764,13 @@ namespace PhysicsOptimizer.Modules
 
                 if (driftGateOpen && qualifyForRescue)
                 {
-                    TryPushApart(grid, otherEntity);
+                    // A station, a rig on one or a ship docked to one is never pushed, and neither is a build whose moving part
+                    // (drill arm, rotor or piston rig) is the grid in the rock: it works there on purpose (GVK-Settings#916).
+                    // Checked only here, once per contact cycle: both walk the grid or its group, too costly per contact point.
+                    if (PushApartRules.MayPushForTerrainContact(GridUtils.HasStaticMember(grid), GridUtils.IsToolMovingPart(grid)))
+                    {
+                        TryPushApart(grid, otherEntity);
+                    }
                     _consecutiveVoxelContactFrames[gridEntityId] = 0;
                 }
                 else if (config.LogPushApartDiagnostics && ShouldLog(_lastPushApartGateLogFrames, gridEntityId, currentFrame, 60))
@@ -1604,10 +1778,10 @@ namespace PhysicsOptimizer.Modules
                     string clangMin = config.PushApartClangRateThreshold > 0 ? string.Format(CultureInfo.InvariantCulture, "{0}/s", config.PushApartClangRateThreshold) : "Off";
                     string closedReason = !driftGateOpen ? "Drift Exceeded" : "No Penetration or Clang";
                     Log.Info(LogSource, string.Format(CultureInfo.InvariantCulture,
-                        "[PUSH-APART GATE] '{0}' ({1}) | Contacts: {2}/{3} | Gate: CLOSED ({4}) | Drift: {5:F2}m (Max: {6:F2}m, Radius: {7:F1}m) | Clangs: {8}/s (Min: {9}, Total: {10}) | Penetration: {11:F3}m (Threshold: {12:F2}m) | Speed: {13:F2} m/s | Submerged: {14}",
+                        "[PUSH-APART GATE] '{0}' ({1}) | Contacts: {2}/{3} | Gate: CLOSED ({4}) | Drift: {5:F2}m (Max: {6:F2}m, Radius: {7:F1}m) | Clangs: {8}/s (Min: {9}, Total: {10}) | Penetration: {11:F3}m (Threshold: {12:F2}m) | Speed: {13:F2} m/s | Terrain: {14}",
                         grid.DisplayName, gridEntityId, contactCount, config.PushApartThreshold, closedReason,
                         driftDist, effectiveMaxDrift, constructRadius, clangRate, clangMin, clangTotal,
-                        recordedPenetration, config.PushApartEmbeddedDepth, speed, isMacroSubmerged));
+                        recordedPenetration, config.PushApartEmbeddedDepth, speed, burial));
                 }
             }
         }
@@ -1661,9 +1835,10 @@ namespace PhysicsOptimizer.Modules
         /// Uses the raw collision impact normal parallel to the surface, aligned away from the voxel face into open air
         /// when above ground, or toward/above the heightmap surface when underground.
         /// Uses universal 5-point macroscopic terrain sampling on planets pointing perpendicularly outward into open air,
-        /// or recorded impact normal / local up on asteroids.
+        /// or recorded impact normal / local up on asteroids, and in dug ground where the heightmap normal is meaningless
+        /// (useHeightmapNormal false: a tunnel's ceiling is not the heightmap, GVK-Settings#916).
         /// </summary>
-        private bool TryResolveVoxelEscapeDirection(MyCubeGrid grid, PhysicsOptimizerConfig config, MyVoxelBase contactVoxel, out Vector3D dir, out Vector3D surfaceCenter)
+        private bool TryResolveVoxelEscapeDirection(MyCubeGrid grid, PhysicsOptimizerConfig config, MyVoxelBase contactVoxel, out Vector3D dir, out Vector3D surfaceCenter, bool useHeightmapNormal = true)
         {
             dir = Vector3D.Zero;
             surfaceCenter = Vector3D.Zero;
@@ -1673,7 +1848,7 @@ namespace PhysicsOptimizer.Modules
                 : Vector3D.Up;
 
             MyPlanet planet = contactVoxel as MyPlanet ?? MyGamePruningStructure.GetClosestPlanet(center);
-            if (planet != null)
+            if (planet != null && useHeightmapNormal)
             {
                 Vector3D planetCore = planet.PositionComp.WorldVolume.Center;
                 if (grid.Physics == null || grid.Physics.Gravity.LengthSquared() <= 0.1f)
@@ -1710,7 +1885,7 @@ namespace PhysicsOptimizer.Modules
                 return true;
             }
 
-            // Non-planet voxels (asteroids): use contact normal pointing toward open air or local up
+            // Non-planet voxels (asteroids) and dug planet ground: use contact normal pointing toward open air or local up
             surfaceCenter = center;
             Vector3D astNormal = Vector3D.Zero;
             if (!_lastVoxelContactNormals.TryGetValue(grid.EntityId, out astNormal) || astNormal.LengthSquared() <= 0.001)
@@ -1754,6 +1929,10 @@ namespace PhysicsOptimizer.Modules
         {
             PhysicsOptimizerConfig config = _plugin?.Config;
             if (config == null || grid == null || otherEntity == null || grid.MarkedForClose || grid.Closed || otherEntity.MarkedForClose || otherEntity.Closed) return;
+
+            // Never move or station a construct that includes a station: GetMainGrid can pick the station itself
+            // when a piston or rotor rig is the grid touching terrain (GVK-Settings#916)
+            if (!PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), isPlayerRescue: false)) return;
 
             // Subgrids must delegate to the construct's main grid so the whole construct escapes together along one unified vector
             MyCubeGrid topGrid = GridUtils.GetMainGrid(grid) ?? grid;
@@ -1852,6 +2031,13 @@ namespace PhysicsOptimizer.Modules
             else if (otherEntity is MyVoxelBase contactVoxel)
             {
                 long trackingId = grid.EntityId;
+
+                // Stood down after a give-up that did not station it: no new rounds while it stays stuck (GVK-Settings#916)
+                if (_pushApartStoodDown.ContainsKey(trackingId))
+                {
+                    _pushApartStoodDown[trackingId] = currentFrame;
+                    return;
+                }
                 ulong resetWindow = (ulong)Math.Max(10, config.PushApartThreshold * 2);
                 bool hasPriorEscape = _lastEscapes.TryGetValue(grid.EntityId, out EscapeRecord esc) && currentFrame <= esc.Frame + resetWindow;
 
@@ -1860,11 +2046,17 @@ namespace PhysicsOptimizer.Modules
                     _pushApartAttempts.TryRemove(trackingId, out _);
                 }
 
+                // Burial is judged from the voxels, not the heightmap alone: a dug pit, trench or tunnel is open air (GVK-Settings#916)
+                Vector3D gridCenter = grid.PositionComp.WorldVolume.Center;
+                MyPlanet planet = contactVoxel as MyPlanet ?? MyGamePruningStructure.GetClosestPlanet(gridCenter);
+                TerrainBurial burial = GetTerrainBurial(grid, planet, currentFrame, out _, out double altDiff);
+
                 int attempts = _pushApartAttempts.TryGetValue(trackingId, out int a) ? a : 0;
                 if (config.PushApartMaxAttempts > 0 && attempts >= config.PushApartMaxAttempts)
                 {
-                    // Escape-attempt cap: repeated failed pushes mean the direction is wrong (cliff face)
-                    if (config.ConvertToStaticOnPushApartGiveUp)
+                    // Escape-attempt cap: repeated failed pushes mean the direction is wrong (cliff face).
+                    // Never stations a grid in dug ground: there the failure says nothing about being stuck in terrain.
+                    if (config.ConvertToStaticOnPushApartGiveUp && PushApartRules.AllowsStationOnGiveUp(burial, altDiff))
                     {
                         if (config.LogPushApartStationConversion || ShouldLog(_lastPushApartGiveUpLogFrames, trackingId, currentFrame, 300))
                         {
@@ -1880,17 +2072,15 @@ namespace PhysicsOptimizer.Modules
                     {
                         if (ShouldLog(_lastPushApartGiveUpLogFrames, trackingId, currentFrame, 300))
                         {
-                            Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] '{grid.DisplayName}' ({trackingId}) reached attempt limit ({attempts}/{config.PushApartMaxAttempts}); give-up attempt limit reached (stationing disabled).");
+                            Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] '{grid.DisplayName}' ({trackingId}) reached attempt limit ({attempts}/{config.PushApartMaxAttempts}); standing down until it leaves the terrain ({(config.ConvertToStaticOnPushApartGiveUp ? "in dug ground, not stationed" : "stationing disabled")}).");
                         }
+                        _pushApartStoodDown[trackingId] = currentFrame;
                     }
                     return;
                 }
 
-                // Heightmap submersion and macroscopic escape direction
-                Vector3D gridCenter = grid.PositionComp.WorldVolume.Center;
-                MyPlanet planet = contactVoxel as MyPlanet ?? MyGamePruningStructure.GetClosestPlanet(gridCenter);
-
-                if (!TryResolveVoxelEscapeDirection(grid, config, contactVoxel, out Vector3D resolvedDir, out Vector3D surfaceCenter))
+                // Macroscopic escape direction: heightmap normal on undug terrain, contact normal in dug ground
+                if (!TryResolveVoxelEscapeDirection(grid, config, contactVoxel, out Vector3D resolvedDir, out Vector3D surfaceCenter, PushApartRules.UsesHeightmapNormal(burial)))
                 {
                     if (hasPriorEscape && esc.Direction.LengthSquared() > 0.001)
                     {
@@ -1906,17 +2096,12 @@ namespace PhysicsOptimizer.Modules
                     }
                 }
 
-                bool isMacroSubmerged = false;
-                double altDiff = 0.0;
-                if (planet != null)
-                {
-                    Vector3D core = planet.PositionComp.WorldVolume.Center;
-                    altDiff = (gridCenter - core).Length() - (surfaceCenter - core).Length();
-                    isMacroSubmerged = altDiff < 0;
-                }
-
                 _lastVoxelPenetrations.TryGetValue(trackingId, out float contactDist);
                 float recordedPenetration = contactDist < -0.001f ? -contactDist : 0f;
+
+                // Centre in rock with real contact skips the resting guard; only undug rock above allows the uncapped lift to the surface
+                bool isMacroSubmerged = PushApartRules.IsEmbeddedInRock(burial, recordedPenetration);
+                bool liftToSurface = PushApartRules.AllowsSurfaceLift(burial);
                 bool isMeshPenetrated = config.PushApartEmbeddedDepth <= 0f
                     ? recordedPenetration > 0.001f
                     : recordedPenetration >= config.PushApartEmbeddedDepth;
@@ -1947,7 +2132,7 @@ namespace PhysicsOptimizer.Modules
                 // Evaluates all mechanical group members (chassis, wheels, plows, tools) along -resolvedDir
                 // so the lowest attached subgrid clears the terrain surface.
                 double clearance = 0.0;
-                if (isMacroSubmerged)
+                if (liftToSurface)
                 {
                     double maxClearance = 0.0;
                     _pushMechanicalGroupBuffer ??= new List<MyCubeGrid>();
@@ -1989,7 +2174,7 @@ namespace PhysicsOptimizer.Modules
                     // Further attempts: continue nudging with escalated distance
                     double escalated = config.PushApartDistance * (esc.Level + 1);
                     double surfaceDist = maxNudge < double.MaxValue ? Math.Min(escalated, maxNudge) : escalated;
-                    distance = isMacroSubmerged ? Math.Max(clearance, surfaceDist) : surfaceDist;
+                    distance = liftToSurface ? Math.Max(clearance, surfaceDist) : surfaceDist;
 
                     // Rolling blend: 50% prior escape vector + 50% latest resolved vector
                     Vector3D blended = esc.Direction + resolvedDir;
@@ -1999,9 +2184,9 @@ namespace PhysicsOptimizer.Modules
                 }
                 else
                 {
-                    // First shot: clearance for subterranean grids bypasses maxNudge cap; surface grids use PushApartDistance capped by maxNudge
-                    double targetDist = isMacroSubmerged ? Math.Max((double)config.PushApartDistance, clearance) : config.PushApartDistance;
-                    distance = isMacroSubmerged ? targetDist : (maxNudge < double.MaxValue ? Math.Min(targetDist, maxNudge) : targetDist);
+                    // First shot: clearance for grids buried under undug rock bypasses maxNudge cap; surface grids use PushApartDistance capped by maxNudge
+                    double targetDist = liftToSurface ? Math.Max((double)config.PushApartDistance, clearance) : config.PushApartDistance;
+                    distance = liftToSurface ? targetDist : (maxNudge < double.MaxValue ? Math.Min(targetDist, maxNudge) : targetDist);
 
                     separationDir = resolvedDir;
                     _lastEscapes[grid.EntityId] = new EscapeRecord { Direction = separationDir, Frame = currentFrame, Level = 0 };
@@ -2011,7 +2196,7 @@ namespace PhysicsOptimizer.Modules
                 if (config.LogPushApartDiagnostics)
                 {
                     string underSurfaceInfo = planet != null
-                        ? string.Format(CultureInfo.InvariantCulture, " | UnderSurface: {0} (AltDiff: {1:F2}m)", isMacroSubmerged, altDiff)
+                        ? string.Format(CultureInfo.InvariantCulture, " | Terrain: {0} (AltDiff: {1:F2}m)", burial, altDiff)
                         : "";
                     string lockInfo = hasPriorEscape ? string.Format(CultureInfo.InvariantCulture, "Blended (Lvl {0})", esc.Level) : "Attempt 1";
 
@@ -2030,6 +2215,22 @@ namespace PhysicsOptimizer.Modules
                         recordedPenetration, config.PushApartEmbeddedDepth, clearance, pushSpeed,
                         distance, config.PushApartDistance, config.PushApartMaxNudgeDistance,
                         separationDir, resolvedDir, lockInfo));
+                }
+
+                // A nudge is applied blind. From open air it never ends in rock; from rock (a mine wall, an asteroid) it may,
+                // but never where the grid would count as buried under undug rock and earn the lift through it. A skipped
+                // attempt still counts toward the give-up (GVK-Settings#916).
+                Vector3D nudgeEnd = gridCenter + separationDir * distance;
+                bool endInRock = !liftToSurface && IsPointInRock(contactVoxel, nudgeEnd);
+                bool startInRock = endInRock && IsPointInRock(contactVoxel, gridCenter);
+                bool endBuried = startInRock && WouldBeBuried(planet, nudgeEnd);
+                if (!PushApartRules.MayNudgeTo(liftToSurface, startInRock, endInRock, endBuried))
+                {
+                    if (config.LogPushApartDiagnostics)
+                    {
+                        Log.Info(LogSource, $"[PUSH-APART DIAG] '{grid.DisplayName}' ({trackingId}) [SKIPPED - END IN ROCK] | Attempt: {attempts + 1}/{config.PushApartMaxAttempts}");
+                    }
+                    return;
                 }
 
                 // Reset clang rate tracking so that pre-push violent clanging does not echo into subsequent contacts
@@ -2069,6 +2270,8 @@ namespace PhysicsOptimizer.Modules
             _lastImpactPositions.TryRemove(grid.EntityId, out _);
             _lastVoxelContactNormals.TryRemove(grid.EntityId, out _);
             _lastVoxelPenetrations.TryRemove(grid.EntityId, out _);
+            _voxelPenetrationSamples.TryRemove(grid.EntityId, out _);
+            _burialCache.TryRemove(grid.EntityId, out _);
 
             if (config.EnableDebugLogging)
             {
@@ -2210,6 +2413,7 @@ namespace PhysicsOptimizer.Modules
                     _lastImpactPositions.TryRemove(member.EntityId, out _);
                     _lastVoxelContactNormals.TryRemove(member.EntityId, out _);
                     _lastVoxelPenetrations.TryRemove(member.EntityId, out _);
+                    _voxelPenetrationSamples.TryRemove(member.EntityId, out _);
                     _consecutiveContactFrames[member.EntityId] = 0;
                     _consecutiveVoxelContactFrames.TryRemove(member.EntityId, out _);
                     _pushApartAttempts.TryRemove(member.EntityId, out _);
@@ -2246,11 +2450,13 @@ namespace PhysicsOptimizer.Modules
         public void ResetGridAttempts(long gridEntityId)
         {
             _pushApartAttempts.TryRemove(gridEntityId, out _);
+            _pushApartStoodDown.TryRemove(gridEntityId, out _);
             _consecutiveContactFrames.TryRemove(gridEntityId, out _);
             _consecutiveVoxelContactFrames.TryRemove(gridEntityId, out _);
             _lastContactFrameTracker.TryRemove(gridEntityId, out _);
             _lastEscapes.TryRemove(gridEntityId, out _);
             _lastVoxelPenetrations.TryRemove(gridEntityId, out _);
+            _voxelPenetrationSamples.TryRemove(gridEntityId, out _);
             _lastVoxelContactNormals.TryRemove(gridEntityId, out _);
             _lastImpactPositions.TryRemove(gridEntityId, out _);
         }
@@ -2468,6 +2674,13 @@ namespace PhysicsOptimizer.Modules
                     }
 
                     if (grid.MarkedForClose || grid.Closed) continue;
+
+                    // Push-apart switched off (Grid Defender or its own switch) since queueing: drop it; player rescues still run.
+                    // The master switch stops both: UpdateConfig empties the queue when it goes off.
+                    if (!action.IsRescue && (config == null || !FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart))) continue;
+
+                    // Re-check at execution: a construct may have joined a station since the push was queued
+                    if (!PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), action.IsRescue)) continue;
 
                     if (action.ConvertToStatic)
                     {
@@ -2809,6 +3022,11 @@ namespace PhysicsOptimizer.Modules
                 {
                     if (!HadVoxelContactWithin(trackedId, resetFrames)) _lastEscapes.TryRemove(trackedId, out _);
                 }
+                ulong standDownFrames = PushApartRules.StandDownReleaseFrames(_plugin?.Config?.PushApartThreshold ?? 25);
+                foreach (var kvp in _pushApartStoodDown)
+                {
+                    if (currentFrame > kvp.Value && currentFrame - kvp.Value > standDownFrames) _pushApartStoodDown.TryRemove(kvp.Key, out _);
+                }
                 foreach (var trackedId in _contactStartPositions.Keys)
                 {
                     if (!HadRecentVoxelContact(trackedId)) _contactStartPositions.TryRemove(trackedId, out _);
@@ -2827,7 +3045,11 @@ namespace PhysicsOptimizer.Modules
                 }
                 foreach (var trackedId in _lastVoxelPenetrations.Keys)
                 {
-                    if (!HadVoxelContactWithin(trackedId, resetFrames)) _lastVoxelPenetrations.TryRemove(trackedId, out _);
+                    if (!HadVoxelContactWithin(trackedId, resetFrames))
+                    {
+                        _lastVoxelPenetrations.TryRemove(trackedId, out _);
+                        _voxelPenetrationSamples.TryRemove(trackedId, out _);
+                    }
                 }
                 foreach (var trackedId in _macroTerrainCache.Keys)
                 {
@@ -2996,9 +3218,12 @@ namespace PhysicsOptimizer.Modules
                     UpdateCollisionContext(gridLocal.EntityId, __instance.ClusterToWorld(value.ContactPoint.Position));
                 }
 
-                bool arbitratorEnabled = config != null && config.EnableVoxelNormalArbitrator;
-                if (config == null)
+                // Master switch off: nothing below runs (GVK-Settings#916)
+                if (config == null || !config.Enabled)
                     return true;
+
+                bool arbitratorEnabled = FeatureGates.TerrainContactFix(config.Enabled, config.EnableGridDefender, config.EnableVoxelNormalArbitrator);
+                bool pushApartEnabled = FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart);
 
                 if (__instance.Entity is not MyCubeGrid grid || grid.MarkedForClose || grid.Closed)
                     return true;
@@ -3060,7 +3285,7 @@ namespace PhysicsOptimizer.Modules
                         Vector3D contactWorldPos = __instance.ClusterToWorld(value.ContactPoint.Position);
                         _lastVoxelContactNormals[grid.EntityId] = gridForceDir;
                         _lastImpactPositions[grid.EntityId] = contactWorldPos;
-                        _lastVoxelPenetrations[grid.EntityId] = havokDist;
+                        RecordContactPenetration(grid.EntityId, havokDist, currentFrame);
                     }
 
                     // Voxel Normal Arbitrator: inspects all colliding grids (including wheels) in gravity to prevent "Voxel-Vice"
@@ -3081,6 +3306,7 @@ namespace PhysicsOptimizer.Modules
                             Vector3D surfaceNormal;
                             double centerAltDiff = 0.0;
                             bool isSubmerged = false;
+                            TerrainBurial burial = TerrainBurial.AboveSurface;
 
                             if (planet != null)
                             {
@@ -3096,7 +3322,9 @@ namespace PhysicsOptimizer.Modules
                                     double centerDist = (gridCenter - planetCore).Length();
                                     double surfaceDist = (surfaceCenter - planetCore).Length();
                                     centerAltDiff = centerDist - surfaceDist;
-                                    isSubmerged = centerAltDiff < -0.3; // Grid center is submerged > 30cm below surface
+                                    // Sunk only if the centre is in undug rock: under the heightmap in a tunnel or pit is open air (GVK-Settings#916)
+                                    burial = GetTerrainBurial(grid, planet, currentFrame, out _, out _);
+                                    isSubmerged = centerAltDiff < -0.3 && PushApartRules.IsSubmergedForContactFix(burial);
 
                                     terrainCache = new MacroTerrainCacheEntry
                                     {
@@ -3104,7 +3332,8 @@ namespace PhysicsOptimizer.Modules
                                         SurfaceNormal = surfaceNormal,
                                         SurfaceCenter = surfaceCenter,
                                         CenterAltDiff = centerAltDiff,
-                                        IsSubmerged = isSubmerged
+                                        IsSubmerged = isSubmerged,
+                                        Burial = burial
                                     };
                                     _macroTerrainCache[grid.EntityId] = terrainCache;
                                 }
@@ -3113,6 +3342,7 @@ namespace PhysicsOptimizer.Modules
                                     surfaceNormal = terrainCache.SurfaceNormal;
                                     centerAltDiff = terrainCache.CenterAltDiff;
                                     isSubmerged = terrainCache.IsSubmerged;
+                                    burial = terrainCache.Burial;
                                 }
 
                                 newGridForceDir = (Vector3)surfaceNormal;
@@ -3137,33 +3367,34 @@ namespace PhysicsOptimizer.Modules
                             {
                                 // Contact positions arrive in Havok cluster space (origin-offset world); vanilla converts
                                 // every consumer via ClusterToWorld - raw values are shifted by the cluster world anchor.
-                                // Same two-tier rule as push-apart: in pristine voxel regions a gravity-downward normal can
-                                // only be a Keen compression artifact pointing into the planet core, so invert it directly.
-                                // Pristine voxel regions cannot have overhangs/cave ceilings on heightmap planets.
-                                // Only carved/drilled regions require the confirmation raycast.
+                                // Where there is no ceiling, a gravity-downward normal can only be a Keen compression artifact
+                                // pointing into the planet core, so invert it directly.
                                 MyVoxelBase voxelEnt = otherEnt as MyVoxelBase ?? rb.Entity as MyVoxelBase;
-                                bool hitAir = voxelEnt == null || !IsVoxelRegionModified(voxelEnt, contactPos);
-                                if (!hitAir)
+                                // Ceiling check, in dug ground only (a region dug this session, or a contact more than a metre under
+                                // the original surface, dug in any session): read the voxel 1 m above the contact point; rock there is a
+                                // cave or tunnel ceiling. Untouched hillsides skip it, as on master (GVK-Settings#916).
+                                bool checksCeiling = false;
+                                if (voxelEnt != null)
                                 {
-                                    hitAir = true; // Assume air above unless raycast hits solid voxel
-                                    Vector3D rayStart = contactPos;
-                                    Vector3D rayEnd = rayStart + (Vector3D)upVector * 1.5f;
-
-                                    _voxelHitsCache ??= [];
-                                    _voxelHitsCache.Clear();
-                                    MyPhysics.CastRay(rayStart, rayEnd, _voxelHitsCache, MyPhysics.CollisionLayers.VoxelCollisionLayer);
-                                    PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelArbitratorRaycasts();
-                                    for (int i = 0; i < _voxelHitsCache.Count; i++)
+                                    MyVoxelBase rootVoxel = voxelEnt.RootVoxel ?? voxelEnt;
+                                    bool dugThisSession = IsVoxelRegionModified(voxelEnt, contactPos) ||
+                                        (rootVoxel != voxelEnt && IsVoxelRegionModified(rootVoxel, contactPos));
+                                    double contactAltDiff = 0.0;
+                                    if (!dugThisSession && planet != null)
                                     {
-                                        IMyEntity hitEnt = _voxelHitsCache[i].HkHitInfo.GetHitEntity();
-                                        if (hitEnt is MyVoxelBase)
-                                        {
-                                            hitAir = false;
-                                            break;
-                                        }
+                                        Vector3D core = planet.PositionComp.WorldVolume.Center;
+                                        Vector3D contactSurface = planet.GetClosestSurfacePointGlobal(ref contactPos);
+                                        contactAltDiff = (contactPos - core).Length() - (contactSurface - core).Length();
                                     }
-                                    _voxelHitsCache.Clear();
+                                    checksCeiling = PushApartRules.ContactFixChecksCeiling(dugThisSession, contactAltDiff);
                                 }
+                                bool rockAbove = false;
+                                if (checksCeiling)
+                                {
+                                    rockAbove = IsPointInRock(voxelEnt, contactPos + (Vector3D)upVector * CeilingProbeMeters);
+                                    PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelArbitratorRaycasts();
+                                }
+                                bool hitAir = PushApartRules.ContactFixMayRedirect(checksCeiling, rockAbove);
 
                                 if (hitAir)
                                 {
@@ -3275,7 +3506,7 @@ namespace PhysicsOptimizer.Modules
                         }
                     }
 
-                    if (currentFrame > 0 && config.EnablePushApart && !grid.IsStatic)
+                    if (currentFrame > 0 && pushApartEnabled && !grid.IsStatic)
                     {
                         MyVoxelBase voxel = (otherRb.Entity as MyVoxelBase) ?? (rb.Entity as MyVoxelBase);
                         if (voxel != null)
@@ -3288,7 +3519,7 @@ namespace PhysicsOptimizer.Modules
                 else if (otherEnt is MyCubeGrid otherGrid && !otherGrid.IsStatic && !grid.IsStatic)
                 {
                     ulong currentFrame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
-                    if (currentFrame > 0 && config.EnablePushApart)
+                    if (currentFrame > 0 && pushApartEnabled)
                     {
                         PhysicsOptimizerPlugin.Instance?.GridDefender?.RecordGridContactFrame(grid, otherGrid, config);
                     }
@@ -3307,7 +3538,7 @@ namespace PhysicsOptimizer.Modules
         private static bool PrefixApplyExplosionOnVoxel()
         {
             PhysicsOptimizerConfig config = PhysicsOptimizerPlugin.Instance?.Config;
-            if (config != null && config.Enabled && config.SuppressAllVoxelExplosionDamage)
+            if (config != null && FeatureGates.CutoutSuppression(config.Enabled, config.SuppressAllVoxelExplosionDamage))
             {
                 PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelCutoutsPrevented();
                 return false;
@@ -3318,7 +3549,7 @@ namespace PhysicsOptimizer.Modules
         private static bool PrefixCutOutVoxelMap()
         {
             PhysicsOptimizerConfig config = PhysicsOptimizerPlugin.Instance?.Config;
-            if (config != null && config.Enabled && config.SuppressAllVoxelExplosionDamage)
+            if (config != null && FeatureGates.CutoutSuppression(config.Enabled, config.SuppressAllVoxelExplosionDamage))
             {
                 PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelCutoutsPrevented();
                 return false;
@@ -3350,7 +3581,7 @@ namespace PhysicsOptimizer.Modules
             if (info.Amount <= 0f || info.Type != MyDamageType.Deformation) return;
 
             PhysicsOptimizerConfig config = PhysicsOptimizerPlugin.Instance?.Config;
-            if (config == null || !config.EnableLayeredArmorOcclusion) return;
+            if (config == null || !FeatureGates.ArmorShielding(config.Enabled, config.EnableGridDefender, config.EnableLayeredArmorOcclusion)) return;
 
             if (target is MySlimBlock slimBlock && slimBlock.CubeGrid != null)
             {

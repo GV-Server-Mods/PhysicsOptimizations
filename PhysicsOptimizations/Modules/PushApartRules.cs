@@ -1,0 +1,153 @@
+namespace PhysicsOptimizer.Modules
+{
+    /// <summary>Where a grid sits relative to planet terrain, judged from the voxels themselves, not only the heightmap.</summary>
+    public enum TerrainBurial
+    {
+        /// <summary>Grid centre above the original surface, or no planet.</summary>
+        AboveSurface,
+        /// <summary>Grid centre inside rock under undug terrain: really clipped in.</summary>
+        Buried,
+        /// <summary>Grid centre inside rock, but there is open air between it and the surface (a mine or tunnel).</summary>
+        BuriedUnderDigging,
+        /// <summary>Grid centre under the original surface but in open air: a dug pit, trench or tunnel.</summary>
+        InDugSpace
+    }
+
+    /// <summary>
+    /// Push-apart decisions, kept free of game types for unit testing (GVK-Settings#916).
+    /// The planet heightmap ignores digging, so "under the surface" alone never means buried.
+    /// </summary>
+    public static class PushApartRules
+    {
+        /// <summary>A centre less than this far under the heightmap counts as at the surface (voxel smoothing).</summary>
+        public const double SurfaceMarginMeters = 1.0;
+
+        public static TerrainBurial Classify(bool hasPlanet, double centerAltDiff, bool centerInRock, bool airAboveCenter)
+        {
+            if (!hasPlanet) return TerrainBurial.AboveSurface;
+            if (centerInRock)
+            {
+                if (centerAltDiff >= 0.0) return TerrainBurial.AboveSurface;
+                return airAboveCenter ? TerrainBurial.BuriedUnderDigging : TerrainBurial.Buried;
+            }
+            return centerAltDiff < -SurfaceMarginMeters ? TerrainBurial.InDugSpace : TerrainBurial.AboveSurface;
+        }
+
+        /// <summary>Centre inside rock: rescue without waiting for penetration or clang, and ignore the drift gate.</summary>
+        public static bool IsEmbedded(TerrainBurial burial) =>
+            burial == TerrainBurial.Buried || burial == TerrainBurial.BuriedUnderDigging;
+
+        /// <summary>Havok contact penetration a grid with its centre in rock still needs before it counts as embedded.</summary>
+        public const float EmbeddedMinPenetrationMeters = 0.10f;
+
+        /// <summary>
+        /// Penetration kept for a grid's contact frame: Havok sends one contact point per callback, so a later contact in
+        /// the same frame only replaces the stored one if it is deeper (more negative); a new frame starts over.
+        /// </summary>
+        public static float DeepestThisFrame(bool sameFrame, float storedDistance, float contactDistance) =>
+            sameFrame ? System.Math.Min(storedDistance, contactDistance) : contactDistance;
+
+        /// <summary>
+        /// Centre in rock and the hull really pressed into the terrain. A centre point alone can fall inside a rock hump
+        /// under a parked arch- or L-shaped ship that only rests on it.
+        /// </summary>
+        public static bool IsEmbeddedInRock(TerrainBurial burial, float recordedPenetration) =>
+            IsEmbedded(burial) && recordedPenetration >= EmbeddedMinPenetrationMeters;
+
+        /// <summary>Only undug rock above the grid allows the uncapped lift to the heightmap surface.</summary>
+        public static bool AllowsSurfaceLift(TerrainBurial burial) => burial == TerrainBurial.Buried;
+
+        /// <summary>The heightmap normal is a valid escape direction only where nobody has dug.</summary>
+        public static bool UsesHeightmapNormal(TerrainBurial burial) =>
+            burial == TerrainBurial.AboveSurface || burial == TerrainBurial.Buried;
+
+        /// <summary>
+        /// Give-up station conversion only above the original surface or buried in undug rock: never in dug ground, a
+        /// shallow pit (centre less than a metre under the surface, which still counts as surface for pushing) included.
+        /// </summary>
+        public static bool AllowsStationOnGiveUp(TerrainBurial burial, double centerAltDiff) =>
+            burial == TerrainBurial.Buried || (burial == TerrainBurial.AboveSurface && centerAltDiff >= 0.0);
+
+        /// <summary>
+        /// Where a capped nudge may end. From open air it never ends with the centre in rock (pushed into a tunnel wall).
+        /// From rock it may end in rock, since a grid clipped into a mine wall or asteroid moves out in short steps, but
+        /// never where it would count as buried under undug rock, which earns the lift through the rock. The lift to the
+        /// surface ends above it by design.
+        /// </summary>
+        public static bool MayNudgeTo(bool liftToSurface, bool startInRock, bool endInRock, bool endBuried) =>
+            liftToSurface || !endInRock || (startInRock && !endBuried);
+
+        /// <summary>
+        /// A grid that gave up without being stationed stays stood down until it has not asked for a push for this many
+        /// frames (it left the terrain or was freed): at least 10 s, and four contact thresholds.
+        /// </summary>
+        public static ulong StandDownReleaseFrames(int pushApartThreshold) =>
+            (ulong)System.Math.Max(600, 4 * System.Math.Max(0, pushApartThreshold));
+
+        /// <summary>A construct with any static member (a station, a drill rig on one, a ship docked to one) is never pushed or converted.</summary>
+        public static bool MayPushConstruct(bool anyMemberStatic, bool isPlayerRescue) => isPlayerRescue || !anyMemberStatic;
+
+        /// <summary>
+        /// Terrain contact by a moving part that carries a tool (a drill arm, a grinder on a hinge) never moves or
+        /// stations the build carrying it: it works in rock on purpose. Other moving parts (trailers, mech legs) and the
+        /// build's own body still count.
+        /// </summary>
+        public static bool MayPushForTerrainContact(bool anyMemberStatic, bool contactGridIsToolMovingPart) =>
+            !anyMemberStatic && !contactGridIsToolMovingPart;
+
+        private static readonly string[] ToolNameParts = { "drill", "grinder", "welder", "multitool", "salvage" };
+
+        /// <summary>
+        /// True if a block subtype names a ship tool. Modded tools (ToolCore drills, grinders, welders and salvage beams)
+        /// are often conveyor sorters, so the vanilla tool type alone misses them.
+        /// </summary>
+        public static bool IsToolSubtype(string subtypeName)
+        {
+            if (string.IsNullOrEmpty(subtypeName)) return false;
+            foreach (string part in ToolNameParts)
+            {
+                if (subtypeName.IndexOf(part, System.StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Whether the moving part touching rock is exempt. The main grid is the vehicle itself even when it hangs on
+        /// an upside-down rotor; any other moving part is exempt only if it, or a part further out along its joints,
+        /// carries a tool.
+        /// </summary>
+        public static bool IsToolMovingPart(bool isMovingPart, bool isMainGrid, bool toolOnItOrFurtherOut) =>
+            isMovingPart && !isMainGrid && toolOnItOrFurtherOut;
+
+        /// <summary>
+        /// The terrain contact fix looks for a rock ceiling only in dug ground: a region dug this session, or a contact
+        /// more than a metre under the original surface (a tunnel or pit from any session). Untouched hillsides keep
+        /// master's behaviour: no ceiling read, the contact is turned.
+        /// </summary>
+        public static bool ContactFixChecksCeiling(bool regionDugThisSession, double contactAltDiff) =>
+            regionDugThisSession || contactAltDiff < -SurfaceMarginMeters;
+
+        /// <summary>
+        /// Where it checks, the terrain contact fix turns a contact outward only with no rock 1 m above the contact
+        /// point: rock there is a cave or tunnel ceiling, and turning a ceiling contact upward pushes the grid into it.
+        /// </summary>
+        public static bool ContactFixMayRedirect(bool checksCeiling, bool rockAboveContact) => !checksCeiling || !rockAboveContact;
+
+        /// <summary>The terrain contact fix treats a grid as sunk into terrain only when its centre is in undug rock.</summary>
+        public static bool IsSubmergedForContactFix(TerrainBurial burial) => burial == TerrainBurial.Buried;
+    }
+
+    /// <summary>
+    /// Which switches stop which Grid Defender feature (GVK-Settings#916). The master switch and the Grid Defender
+    /// switch stop every feature under them, each feature's own switch stops only that feature.
+    /// </summary>
+    public static class FeatureGates
+    {
+        public static bool PushApart(bool master, bool defender, bool pushApart) => master && defender && pushApart;
+        public static bool TerrainContactFix(bool master, bool defender, bool arbitrator) => master && defender && arbitrator;
+        public static bool ArmorShielding(bool master, bool defender, bool armor) => master && defender && armor;
+
+        /// <summary>Crash crater suppression has its own switch under the master switch; off brings craters back at once.</summary>
+        public static bool CutoutSuppression(bool master, bool suppress) => master && suppress;
+    }
+}

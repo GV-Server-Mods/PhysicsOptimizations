@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Windows.Controls;
+using System.Xml.Serialization;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Multiplayer;
 using Torch;
@@ -34,6 +35,9 @@ namespace PhysicsOptimizer
         public static PhysicsOptimizerPlugin Instance { get; private set; }
 
         private volatile Persistent<PhysicsOptimizerConfig> _config;
+        // Settings used while the config file is broken at startup. Kept out of Torch's Persistent on purpose: that
+        // wrapper saves on every change and again when finalized, which would write "every feature off" over the file.
+        private volatile PhysicsOptimizerConfig _unsavedConfig;
         private PhysicsOptimizerControl _control;
         private ulong _frameCounter;
         private ulong _logTickCounter;
@@ -47,7 +51,10 @@ namespace PhysicsOptimizer
         private int _prevGc1 = -1;
         private int _prevGc2 = -1;
 
-        public PhysicsOptimizerConfig Config => _config?.Data;
+        public PhysicsOptimizerConfig Config => _unsavedConfig ?? _config?.Data;
+
+        /// <summary>True while the config file was broken at startup: nothing is saved until a reload reads it cleanly.</summary>
+        public bool ConfigFileBroken => _unsavedConfig != null;
         public OptimizationTelemetry Telemetry { get; private set; }
         public DefenseStatistics DefenseStats { get; private set; }
 
@@ -353,31 +360,124 @@ namespace PhysicsOptimizer
             DefenseStats?.NotifyAll();
         }
 
-        public void LoadConfig()
+        /// <summary>
+        /// Loads PhysicsOptimizer.cfg. A file that does not read cleanly never falls back to the defaults, which
+        /// would silently turn features back on (GVK-Settings#916): a reload keeps the running settings, a startup
+        /// runs with every feature off. The broken file is copied aside first, since any later change saves over it.
+        /// Returns false if the file was broken.
+        /// </summary>
+        public bool LoadConfig()
         {
             var configPath = Path.Combine(StoragePath, "PhysicsOptimizer.cfg");
+            bool fileExists = File.Exists(configPath);
+            PhysicsOptimizerConfig parsed = null;
+            Exception parseError = null;
+            if (fileExists)
+            {
+                try
+                {
+                    using (var reader = File.OpenText(configPath))
+                    {
+                        parsed = new XmlSerializer(typeof(PhysicsOptimizerConfig)).Deserialize(reader) as PhysicsOptimizerConfig;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    parseError = ex;
+                }
+            }
+
+            Persistent<PhysicsOptimizerConfig> previous = _config;
+            switch (ConfigLoadRules.Decide(fileExists, parsed != null, previous?.Data != null))
+            {
+                case ConfigLoadOutcome.UseFile:
+                    ReplaceConfig(new Persistent<PhysicsOptimizerConfig>(configPath, parsed), previous);
+                    ResetDebugOnlyDiagnostics();
+                    Log.Info(LogSource, $"Loaded config from {configPath}");
+                    break;
+
+                case ConfigLoadOutcome.CreateDefaults:
+                    ReplaceConfig(new Persistent<PhysicsOptimizerConfig>(configPath, new PhysicsOptimizerConfig()), previous);
+                    TrySaveConfigFile("Could not write the default config file");
+                    Log.Info(LogSource, $"Created default config at {configPath}");
+                    break;
+
+                case ConfigLoadOutcome.KeepCurrent:
+                    string keptCopy = BackUpBrokenConfig(configPath);
+                    Log.Error(parseError, LogSource, $"Config file {configPath} is broken; kept the running settings. Copy saved as {keptCopy ?? "(copy failed)"}. Fix the file, then run !phys reload.");
+                    return false;
+
+                case ConfigLoadOutcome.AllOff:
+                    string copy = BackUpBrokenConfig(configPath);
+                    // Never wrapped in a Persistent: nothing may write these settings to disk (see _unsavedConfig)
+                    _unsavedConfig = CreateAllOffConfig();
+                    foreach (var optimizer in _optimizers)
+                    {
+                        optimizer.UpdateConfig(Config);
+                    }
+                    Log.Error(parseError, LogSource, $"Config file {configPath} is broken; EVERY FEATURE IS OFF until it is fixed and nothing is saved to it. Copy saved as {copy ?? "(copy failed)"}. Fix the file, then run !phys reload.");
+                    return false;
+            }
+
+            foreach (var optimizer in _optimizers)
+            {
+                optimizer.UpdateConfig(Config);
+            }
+            return true;
+        }
+
+        private void ReplaceConfig(Persistent<PhysicsOptimizerConfig> next, Persistent<PhysicsOptimizerConfig> previous)
+        {
+            lock (_configLock)
+            {
+                _config = next;
+                _unsavedConfig = null;
+            }
+            // Torch's Persistent saves its data again when finalized: the replaced copy must not write old settings back later.
+            if (previous != null && !ReferenceEquals(previous, next)) GC.SuppressFinalize(previous);
+        }
+
+        /// <summary>Every switch off, including the fixes that ignore the master switch.</summary>
+        private static PhysicsOptimizerConfig CreateAllOffConfig()
+        {
+            return new PhysicsOptimizerConfig
+            {
+                Enabled = false,
+                EnableColorPaletteGuard = false,
+                EnableModUpdateCheckFix = false,
+                EnableRefineryQueueTrim = false,
+                EnableTimerTriggerLimit = false,
+                EnableServerConversionRights = false
+            };
+        }
+
+        private static string BackUpBrokenConfig(string configPath)
+        {
             try
             {
-                var loaded = Persistent<PhysicsOptimizerConfig>.Load(configPath);
-                if (loaded.Data == null)
-                {
-                    Log.Warn(LogSource, "Config loaded as null, creating new default config.");
-                    loaded = new Persistent<PhysicsOptimizerConfig>(configPath, new PhysicsOptimizerConfig());
-                }
-                lock (_configLock)
-                {
-                    _config = loaded;
-                }
-                ResetDebugOnlyDiagnostics();
-                Log.Info(LogSource, $"Loaded config from {configPath}");
+                string copy = configPath + ".broken-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+                File.Copy(configPath, copy, overwrite: true);
+                return copy;
             }
             catch (Exception ex)
             {
-                Log.Error(ex, LogSource, "Error loading configuration.");
+                Log.Warn(ex, LogSource, "Could not copy the broken config file aside.");
+                return null;
+            }
+        }
+
+        private void TrySaveConfigFile(string failureMessage)
+        {
+            try
+            {
                 lock (_configLock)
                 {
-                    _config = new Persistent<PhysicsOptimizerConfig>(configPath, new PhysicsOptimizerConfig());
+                    _config.Save();
                 }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn(ex, LogSource, failureMessage);
             }
         }
 
@@ -411,8 +511,19 @@ namespace PhysicsOptimizer
             }
         }
 
-        public void SaveConfig()
+        /// <summary>Saves the config file and applies it. Returns false if nothing was written (broken file or error).</summary>
+        public bool SaveConfig()
         {
+            if (ConfigFileBroken)
+            {
+                foreach (var optimizer in _optimizers)
+                {
+                    optimizer.UpdateConfig(Config);
+                }
+                Log.Warn(LogSource, "Config file is broken: changes apply until restart but are not saved. Fix the file, then run !phys reload.");
+                return false;
+            }
+
             try
             {
                 lock (_configLock)
@@ -426,10 +537,12 @@ namespace PhysicsOptimizer
                 }
 
                 Log.Info(LogSource, "Configuration saved successfully.");
+                return true;
             }
             catch (Exception ex)
             {
                 Log.Error(ex, LogSource, "Error saving configuration.");
+                return false;
             }
         }
 

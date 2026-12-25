@@ -82,6 +82,7 @@ namespace PhysicsOptimizer.Commands
             sb.AppendLine();
             sb.AppendLine("* Voxel & Terrain Protection:");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Suppress Voxel Cutouts: {0}", cfg.SuppressAllVoxelExplosionDamage));
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Tree Physics Removal: {0} | Vanilla Trim: {1} (details: !phys trim)", cfg.DisableTreePhysics, cfg.EnableVanillaTrim));
             sb.AppendLine();
             sb.AppendLine("* Keen Fixes & Timer Limit (since plugin load):");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Palette Guard: {0} ({1} refused) | Mod Update Check: {2} ({3} found) | Refinery Queue Trim: {4} ({5} skipped)", cfg.EnableColorPaletteGuard, Modules.KeenFixes.PaletteRequestsRefused, cfg.EnableModUpdateCheckFix, Modules.KeenFixes.StaleModsFound, cfg.EnableRefineryQueueTrim, Modules.KeenFixes.RefineryBroadcastsSkipped));
@@ -176,13 +177,20 @@ namespace PhysicsOptimizer.Commands
             Context.Respond(string.Format(CultureInfo.InvariantCulture, "[PhysicsOptimizer] Proximity merge complete: eliminated {0} redundant floating entities.", eliminated));
         }
 
-        [Command("toggle", "Toggles an individual optimization or feature. Usage: !phys toggle <all|wheels|mask|parkedsleep|sleep|ore|subgrids|utilitymask|toi|discretelarge|discretesmall|pmw|armor|pushapart|pushstation|normal|voxelarbdebug|thruster|thrustermode|cutout|debug|telemetry|wheelpushapart|wheelstabilizer|serverconvert|palette|modupdate|refineryqueue|timerlimit>")]
+        [Command("toggle", "Toggles an individual optimization or feature. Usage: !phys toggle <all|wheels|mask|parkedsleep|sleep|ore|subgrids|utilitymask|toi|discretelarge|discretesmall|pmw|armor|pushapart|pushstation|normal|voxelarbdebug|thruster|thrustermode|cutout|debug|telemetry|wheelpushapart|wheelstabilizer|serverconvert|palette|modupdate|refineryqueue|timerlimit|trees|trim>")]
         [Permission(MyPromoteLevel.Admin)]
         public void Toggle(string featureName)
         {
             if (Plugin?.Config == null)
             {
                 Context.Respond("PhysicsOptimizer is not initialized.");
+                return;
+            }
+
+            // A broken config file runs with every feature off and is never written: fix it and reload first (GVK-Settings#916)
+            if (Plugin.ConfigFileBroken)
+            {
+                Context.Respond("[PhysicsOptimizer] Config file is broken, so every feature is off and nothing is saved. Fix the file, then run !phys reload.");
                 return;
             }
 
@@ -349,8 +357,18 @@ namespace PhysicsOptimizer.Commands
                     cfg.EnableTimerTriggerLimit = !cfg.EnableTimerTriggerLimit;
                     stateMsg = string.Format(CultureInfo.InvariantCulture, "Timer Trigger Now limit is now {0}.", cfg.EnableTimerTriggerLimit ? "ENABLED" : "DISABLED");
                     break;
+                case "trees":
+                case "treephysics":
+                    cfg.DisableTreePhysics = !cfg.DisableTreePhysics;
+                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Tree physics removal is now {0} (applies to tree sectors as they load).", cfg.DisableTreePhysics ? "ENABLED" : "DISABLED");
+                    break;
+                case "trim":
+                case "vanillatrim":
+                    cfg.EnableVanillaTrim = !cfg.EnableVanillaTrim;
+                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Vanilla Trim is now {0} (turret trim at once, skipped components and encounter density at the next restart).", cfg.EnableVanillaTrim ? "ENABLED" : "DISABLED");
+                    break;
                 default:
-                    Context.Respond(string.Format(CultureInfo.InvariantCulture, "Unknown setting '{0}'. Valid options: all, wheels, mask, parkedsleep, sleep, ore, subgridstabilizer, subgrids, utilitymask, toi, defender, speedthresholds, discretelarge, discretesmall, pmw, armor, pushapart, pushstation, rescue, normal, voxelarbdebug, thruster, thrustermode, cutout, debug, telemetry, wheelpushapart, wheelstabilizer, serverconvert, palette, modupdate, refineryqueue, timerlimit.", featureName));
+                    Context.Respond(string.Format(CultureInfo.InvariantCulture, "Unknown setting '{0}'. Valid options: all, wheels, mask, parkedsleep, sleep, ore, subgridstabilizer, subgrids, utilitymask, toi, defender, speedthresholds, discretelarge, discretesmall, pmw, armor, pushapart, pushstation, rescue, normal, voxelarbdebug, thruster, thrustermode, cutout, debug, telemetry, wheelpushapart, wheelstabilizer, serverconvert, palette, modupdate, refineryqueue, timerlimit, trees, trim.", featureName));
                     return;
             }
 
@@ -396,8 +414,9 @@ namespace PhysicsOptimizer.Commands
                 return;
             }
 
-            Plugin.LoadConfig();
-            Context.Respond("[PhysicsOptimizer] Configuration reloaded from disk.");
+            Context.Respond(Plugin.LoadConfig()
+                ? "[PhysicsOptimizer] Configuration reloaded from disk."
+                : "[PhysicsOptimizer] Config file is broken; kept the running settings (copy and error in the Torch log). Fix the file and reload again.");
         }
 
         [Command("trim", "Shows Vanilla Trim settings and what was skipped at the last world load.")]
@@ -416,7 +435,7 @@ namespace PhysicsOptimizer.Commands
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "Enabled: {0} (component changes apply on restart)", cfg.EnableVanillaTrim));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Planetary Encounters: {0} | Item Contracts: {1} | Grid Contracts: {2} | Contract Risk: {3}", cfg.TrimPlanetaryEncounters, cfg.TrimItemTriggeredContracts, cfg.TrimGridTriggeredContracts, cfg.TrimContractRisk));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Disable Procedural Encounters: {0} | Entities Not Tracked: {1}", cfg.DisableProceduralEncounters, Modules.VanillaTrim.EntitiesNotTracked));
-            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - WC Vanilla Turret Logic: {0} (searches skipped: {1}, ammo pulls skipped: {2})", cfg.TrimWcVanillaTurretLogic, Modules.VanillaTrimBlocks.TurretSearchesSkipped, Modules.VanillaTrimBlocks.TurretAmmoPullsSkipped));
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - WC Vanilla Turret Logic: {0}, WeaponCore loaded: {3} (searches skipped: {1}, ammo pulls skipped: {2})", cfg.TrimWcVanillaTurretLogic, Modules.VanillaTrimBlocks.TurretSearchesSkipped, Modules.VanillaTrimBlocks.TurretAmmoPullsSkipped, Modules.VanillaTrimBlocks.WeaponCoreLoaded));
             sb.AppendLine("Skipped at last world load: " + Modules.VanillaTrim.GetSkippedSummary());
             sb.AppendLine(Modules.VanillaTrim.GetEncounterDensitySummary());
             Context.Respond(sb.ToString());

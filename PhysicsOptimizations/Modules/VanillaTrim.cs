@@ -100,7 +100,7 @@ namespace PhysicsOptimizer.Modules
         {
             float from = _forcedEncounterDensityFrom;
             return from > 0f
-                ? $"Encounter density forced to 0 at last world load (world/config had {from.ToString("0.##", CultureInfo.InvariantCulture)})"
+                ? $"Procedural encounters kept off at last world load (the world keeps its encounter density of {from.ToString("0.##", CultureInfo.InvariantCulture)})"
                 : "Encounter density not forced at last world load (already 0 or trim off)";
         }
 
@@ -129,13 +129,39 @@ namespace PhysicsOptimizer.Modules
                 typeof(VanillaTrim), nameof(Prefix_TrackEntity),
                 "MyProceduralWorldGenerator.TrackEntity");
 
-            RegisterPrefix(ctx,
-                typeof(MyProceduralWorldGenerator).GetMethod("LoadData", BindingFlags.Instance | BindingFlags.Public, null,
-                    Type.EmptyTypes, null),
+            MethodInfo proceduralLoadData = typeof(MyProceduralWorldGenerator).GetMethod("LoadData", BindingFlags.Instance | BindingFlags.Public, null,
+                Type.EmptyTypes, null);
+            RegisterPrefix(ctx, proceduralLoadData,
                 typeof(VanillaTrim), nameof(Prefix_ProceduralLoadData),
                 "MyProceduralWorldGenerator.LoadData");
+            RegisterSuffix(ctx,
+                typeof(MySession).GetMethod("GetCheckpoint", BindingFlags.Instance | BindingFlags.Public, null,
+                    new[] { typeof(string), typeof(bool) }, null),
+                typeof(VanillaTrim), nameof(Suffix_GetCheckpoint),
+                "MySession.GetCheckpoint");
 
             VanillaTrimBlocks.RegisterPatches(ctx);
+        }
+
+        private static void RegisterSuffix(PatchContext ctx, MethodInfo target, Type suffixOwner, string suffixName, string label)
+        {
+            try
+            {
+                if (target == null)
+                {
+                    Log.Warn(LogSource, $"Could not find {label} to patch! That trim is inactive.");
+                    return;
+                }
+
+                var suffix = suffixOwner.GetMethod(suffixName, BindingFlags.Static | BindingFlags.Public);
+                ctx.GetPattern(target).Suffixes.Add(suffix);
+                PatchConflictAudit.RegisterTarget(target);
+                Log.Info(LogSource, $"Registered {label} Suffix hook.");
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, LogSource, $"Failed to register {label} suffix hook!");
+            }
         }
 
         internal static void RegisterPrefix(PatchContext ctx, MethodInfo target, Type prefixOwner, string prefixName, string label)
@@ -196,8 +222,9 @@ namespace PhysicsOptimizer.Modules
         /// <summary>
         /// Prefix hook on MyProceduralWorldGenerator.LoadData. Keen only serializes EncounterDensity when it is
         /// above 0 while its field default is 0.35, so a configured 0 is dropped on save and reloads as 0.35.
-        /// Forcing it here, right before the generator reads it, is the only way 0 sticks. The generator is
-        /// the sole runtime reader of EncounterDensity, so nothing else is affected.
+        /// Zeroing it here, right before the generator reads it, keeps the encounter module from loading. The
+        /// generator reads it only here and in our TrackEntity gate, so nothing else is affected. It stays 0 for the
+        /// session, so joining players are sent 0 too; only the save gets the world's value back (GVK-Settings#916).
         /// </summary>
         public static void Prefix_ProceduralLoadData()
         {
@@ -213,6 +240,19 @@ namespace PhysicsOptimizer.Modules
         }
 
         /// <summary>
+        /// Suffix hook on MySession.GetCheckpoint. Puts the world's own encounter density into the checkpoint a save
+        /// writes (a copy of the settings): left at 0, the save drops the value and the next load reads Keen's 0.35.
+        /// The live setting stays 0, and a joining player's world request (isClientRequest) keeps 0: a player's game
+        /// that sees a density above 0 places encounter asteroids locally that the server never has (GVK-Settings#916).
+        /// </summary>
+        public static void Suffix_GetCheckpoint(bool isClientRequest, MyObjectBuilder_Checkpoint __result)
+        {
+            var settings = __result?.Settings;
+            if (settings == null) return;
+            settings.EncounterDensity = VanillaTrimRules.CheckpointEncounterDensity(isClientRequest, settings.EncounterDensity, _forcedEncounterDensityFrom);
+        }
+
+        /// <summary>
         /// Prefix hook on MyProceduralWorldGenerator.TrackEntity. With economy off and both asteroid and
         /// encounter density at 0 the generator has no module that can produce anything, so tracking
         /// every character and dynamic grid is pure overhead. Any of those settings on restores vanilla.
@@ -223,7 +263,9 @@ namespace PhysicsOptimizer.Modules
             if (cfg == null || !cfg.Enabled || !cfg.EnableVanillaTrim || !cfg.DisableProceduralEncounters) return true;
 
             var settings = MySession.Static?.Settings;
-            if (settings == null || settings.EnableEconomy || settings.ProceduralDensity != 0f || settings.EncounterDensity != 0f) return true;
+            if (settings == null) return true;
+            float encounterDensity = VanillaTrimRules.EffectiveEncounterDensity(settings.EncounterDensity, _forcedEncounterDensityFrom > 0f);
+            if (!VanillaTrimRules.GeneratorHasNothingToDo(settings.EnableEconomy, settings.ProceduralDensity, encounterDensity)) return true;
 
             Interlocked.Increment(ref _entitiesNotTracked);
             return false;

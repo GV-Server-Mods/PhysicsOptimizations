@@ -4,7 +4,8 @@
 
 * **Plugin Type**: Torch Dedicated Server Plugin (.NET Framework 4.8, x64, WPF UI)
 * **Target Environment**: Space Engineers Dedicated Servers / Torch (Universal Standalone Plugin, battle-tested on GV: Deserts of Kharak)
-* **Package**: `GVK_PhysicsOptimizations.zip` (plugin DLL + PDB + manifest)
+* **Package**: `GVK_PhysicsOptimizations.zip` (plugin DLL + manifest; Release builds carry no PDB and no local paths, Debug builds add the PDB)
+* **Build**: `dotnet build -c Release` from `PhysicsOptimizations/` (set `TorchDir` in the `.csproj` to your Torch folder); the build copies the zip into `<TorchDir>\Plugins` unless you add `-p:SkipTorchDeploy=true`
 * **Version**: 2.0.0 (in-log branding, `manifest.xml`, and `.csproj` `<Version>` all read 2.0.0)
 
 ---
@@ -115,7 +116,7 @@ Every game method this plugin patches, in registration order. All targets are re
 | 14 | `MyEnvironmentSector.EnablePhysics(bool)` | Prefix | `TreePhysicsOptimizer.cs` | Tree & Flora Physics Optimizer |
 | 15 | `MySession.TryRegisterSessionComponent` (private) | Prefix | `VanillaTrim.cs` | System 14 (Session Component Trim) |
 | 16 | `MyProceduralWorldGenerator.TrackEntity(MyEntity)` | Prefix | `VanillaTrim.cs` | System 14 (Procedural Tracking Trim) |
-| 17 | `MyProceduralWorldGenerator.LoadData` | Prefix | `VanillaTrim.cs` | System 14 (Force Encounter Density 0) |
+| 17 | `MyProceduralWorldGenerator.LoadData` + `MySession.GetCheckpoint(string, bool)` | Prefix + Suffix | `VanillaTrim.cs` | System 14 (Encounter Density 0 for the session, world value kept in the save) |
 | 18 | `MyLargeTurretTargetingSystem.CheckAndSelectNearTargetsParallel` | Prefix | `VanillaTrimBlocks.cs` | System 14 (WC Vanilla Turret Logic Trim) |
 | 19 | `MyLargeConveyorTurretBase.UpdateBeforeSimulation100` (block override) | Prefix | `VanillaTrimBlocks.cs` | System 14 (WC Vanilla Turret Logic Trim) |
 | 20 | `MyCubeGrid.OnConvertToDynamic` | Suffix | `PhysicsOptimizerPatches.cs` | Systems 2, 6, 7 (wake and state reset after a station becomes a ship) |
@@ -219,7 +220,8 @@ The `PerformDeformation` prefix routes every grid collision deformation through 
 *File: `Modules/GridDefender.cs`*
 
 * **Contact Frame Tracking**: Consecutive-frame contact counts are tracked per grid (reset when frames skip).
-* **Active Push-Apart** (`PushApartThreshold`, default 25 contact frames): Separation is queued (never applied inline on the physics thread path) and drained on the plugin's cache sweep. Grid-on-grid pushes fire along the center-to-center direction; grid-on-voxel pushes pick an escape direction in two tiers: on **unmodified voxel regions** (per-region RangeChanged tracking reports them pristine) it is a zero-raycast fast path - the cached contact normal is accepted directly, with any gravity-downward normal reversed as pointing into the planet core (same correction rule as the Normal Force Arbitrator), falling back to the gravity up-vector. On **modified voxel regions** (tracked per carve operation via `MyVoxelBase.RangeChanged` into coarse 32m buckets, so a drilled planet only pays raycasts near actual carving; drilled caves/cutouts have real ceilings) every candidate is raycast-confirmed: contact normal, then gravity-up, then 4 world horizontals - so grids wedged against cliff faces escape sideways instead of staircasing skyward. Each push moves the group by `PushApartDistance` (default 0.5m) with a small 0.8 m/s separation velocity and zeroed angular velocity. Escape direction is sanity-checked against the contact-to-grid-center vector (normals pointing into terrain are flipped), direction is locked across repeated failed rescues with distance escalating 1x to 3x up to `PushApartMaxNudgeDistance` (default 2.0m) to dig out submerged wheels, and gravity-up is the unconditional final fallback - a stuck grid always receives an escape direction and is never pushed downward. An escape-attempt cap (`PushApartMaxAttempts`, default 3, 0 = disabled) stands down pushes on grids that stay voxel-embedded after repeated attempts (budget refunds once voxel contact is lost). Suspension wheel subgrids are skipped when `ExcludeWheelSubgridsFromPushApart` is enabled to prevent normal driving from being treated as stuck. Mechanically/logically connected subgrids and static grids are excluded. Each push is applied to the **entire mechanical group** (wheels are separate physics bodies - moving only the main grid leaves wheels buried), wakes every member's rigid body before applying velocity, and resets the group's contact counters so wheels do not re-clang.
+* **Active Push-Apart** (`PushApartThreshold`, default 25 contact frames): Separation is queued (never applied inline on the physics thread path) and drained on the plugin's cache sweep. Grid-on-grid pushes fire along the center-to-center direction; grid-on-voxel pushes pick an escape direction in two tiers: on **unmodified voxel regions** (per-region RangeChanged tracking reports them pristine) it is a zero-raycast fast path - the cached contact normal is accepted directly, with any gravity-downward normal reversed as pointing into the planet core (same correction rule as the Normal Force Arbitrator), falling back to the gravity up-vector. On **modified voxel regions** (tracked per carve operation via `MyVoxelBase.RangeChanged` into coarse 32m buckets, so a drilled planet only pays raycasts near actual carving; drilled caves/cutouts have real ceilings) every candidate is raycast-confirmed: contact normal, then gravity-up, then 4 world horizontals - so grids wedged against cliff faces escape sideways instead of staircasing skyward. Each push moves the group by `PushApartDistance` (default 0.5m) with a small 0.8 m/s separation velocity and zeroed angular velocity. Escape direction is sanity-checked against the contact-to-grid-center vector (normals pointing into terrain are flipped), direction is locked across repeated failed rescues with distance escalating 1x to 3x up to `PushApartMaxNudgeDistance` (default 2.0m) to dig out submerged wheels, and gravity-up is the unconditional final fallback - a stuck grid always receives an escape direction and is never pushed downward. An escape-attempt cap (`PushApartMaxAttempts`, default 3, 0 = disabled) stands down pushes on grids that stay voxel-embedded after repeated attempts. A grid that is not stationed at give-up stays stood down until it has asked for no push for at least 10 s (it left the terrain or was freed), so a wedged ship is not nudged in endless rounds (GVK-Settings#916). A capped nudge from open air whose end point would put the grid's centre in rock is skipped (it still counts as an attempt). A grid whose centre is already in rock (a mine wall, an asteroid) is still walked out in capped steps, except a step that would leave it under undug rock with no air above, which would earn the lift through the rock. Suspension wheel subgrids are skipped when `ExcludeWheelSubgridsFromPushApart` is enabled to prevent normal driving from being treated as stuck. Mechanically/logically connected subgrids and static grids are excluded. A construct with any static member is never pushed or stationed (GVK-Settings#916): a piston or rotor drill rig on a station touches terrain on purpose, and the construct's biggest grid can be the station itself. Grids docked to a station by connector count too. Terrain contact by a moving part that carries a tool (the moving side of a piston, rotor or hinge with a drill, grinder or welder on it or further out along its joints, such as a drill arm on a rover or ship) never moves or stations the build carrying it. Tools are known by block type or by a subtype naming a drill, grinder, welder, multitool or salvage beam, so ToolCore tools count. Other moving parts (trailers on hinges, mech legs, rotor wheels) and the build's own body still do; the build's biggest grid is always the body, even when it hangs on an upside-down rotor. Each push is applied to the **entire mechanical group** (wheels are separate physics bodies - moving only the main grid leaves wheels buried), wakes every member's rigid body before applying velocity, and resets the group's contact counters so wheels do not re-clang.
+* **Dug ground is not buried ground** (GVK-Settings#916): the planet heightmap ignores digging, so a grid's centre under it is checked against the voxels themselves (this also sees digging done before a restart). Centre in open air under the original surface (a dug pit, trench or tunnel): treated like a grid on the surface (it needs real penetration or clanging to be pushed), pushed along the contact normal instead of the heightmap normal, never lifted to the surface and never turned into a station on give-up. A shallow pit (centre less than 1 m under the original surface) is pushed like the surface but is never stationed either. Centre in rock under undug terrain, with the hull pressed at least 0.1 m into it: really buried, lifted clear of the surface as before (a centre point alone can fall inside a rock hump under a parked arch-shaped ship). Centre in rock with open air above it (a mine wall): freed with capped nudges along the contact normal, never lifted through the rock and never stationed. A grid more than 128m under the surface is never lifted to it.
 * **Memory Hygiene**: All frame trackers and missile engagements are evicted via `MyEntities.OnEntityRemove` plus a cold-path sweep every 600 frames.
 
 ### 🚀 System 9: PMW Kinetic Manager & Piloted Exemption
@@ -274,7 +276,7 @@ The `PerformDeformation` prefix routes every grid collision deformation through 
 * **The Fix**: The `RigidBody_ContactPointCallbackImpl` prefix inspects contact events where either body is a voxel and the grid is in gravity:
   1. Computes the macroscopic terrain surface face normal via cached 5-point heightmap sampling (`SampleMacroTerrainNormal`) and evaluates grid submersion.
   2. Evaluates multi-condition wedging triggers: active contact (`havokDist < 0.05m`) combined with inward terrain force (`surfaceDot < -0.1f`), downward core force (`upDot < -0.2f`), or submerged terrain clamping (`surfaceDot < 0.2f`).
-  3. Confirms open air above the contact point (pristine voxel regions bypass raycasting; carved regions perform a 1.5m confirmation raycast along gravity-up).
+  3. In dug ground only, confirms open air above the contact point by reading the voxel 1 m above it (GVK-Settings#916). Dug ground is a region dug this session (per-region `RangeChanged` tracking) or a contact more than 1 m under the original surface (a tunnel or pit dug in any session). Rock 1 m above such a contact is a cave or tunnel ceiling, and the contact is left alone. The check depends only on the contact point, so a big ship outside with its nose in a tunnel is handled too. Untouched hillsides skip the read and are turned as before, since on a steep slope the point above a contact can be inside the hill. A grid in dug ground is never treated as sunk into terrain.
   4. Redirects Havok's native contact normal outward along the macroscopic terrain face normal without calling `cp.Flip()` (preserving Havok's true signed penetration distance for Push-Apart).
   5. Reflects inward velocity in Havok's active solver buffer with restitution and enforces proportional Baumgarte separation contact bias.
   6. **Wheel Handling**: Wheel subgrids strictly preserve tire friction to maintain steering, traction, and driveability (non-wheel hull friction is zeroed to prevent snagging). A 5cm deadzone allows normal suspension compression while rescuing severe terrain wedges and lifting the base chassis when submerged.
@@ -295,9 +297,9 @@ The `PerformDeformation` prefix routes every grid collision deformation through 
 * **Allowlist only** (audited against the decompiled server: not `IsRequiredByGame`, no un-null-checked references in game code or installed mods): `MyPlanetaryEncountersGenerator` (hooks every grid add/remove/static change even with planetary encounters off), `MySessionComponentItemTriggeredContracts` and `MySessionComponentGridTriggeredContracts` (react only to Keen-spawner grids with `EnableEconomy` on), `MyContractRiskSessionComponent` (ambush drones for Keen economy Deliver/Grid Hauling contracts only).
 * **Never trim**: `MySessionComponentEconomy` (every store block's buy/sell/offer path and faction reputation math) and `MySessionComponentContractSystem` (MES missions use `MyAPIGateway.ContractSystem`).
 * **Prefix on `MyProceduralWorldGenerator.TrackEntity`**: With `EnableEconomy` off and `ProceduralDensity`/`EncounterDensity` both 0, no generator module can produce anything, so newly added characters and grids are not tracked. The generator stays loaded because respawn, jump drives and planet init query it. Any of those settings on restores vanilla tracking.
-* **Prefix on `MyProceduralWorldGenerator.LoadData`**: Forces `EncounterDensity` to 0 in memory right before the generator reads it. Keen's `ShouldSerializeEncounterDensity()` only writes the value when it is above 0, while the field default is 0.35, so a configured 0 is dropped on save and reloads as 0.35. The generator is the only runtime reader of the setting.
+* **Prefix on `MyProceduralWorldGenerator.LoadData`, suffix on `MySession.GetCheckpoint`**: The prefix sets `EncounterDensity` to 0 in memory right before the generator reads it, so the encounter module never loads, and it stays 0 for the session. Keen's `ShouldSerializeEncounterDensity()` only writes the value when it is above 0, while the field default is 0.35, so a configured 0 is dropped on save and reloads as 0.35. The suffix puts the world's own value into the checkpoint each save writes (a copy of the settings; GVK-Settings#916), so the file keeps it: left at 0, a world set lower than 0.35 would reload at 0.35 the moment the trim was off. A joining player's world request (`isClientRequest`) keeps 0: a player's game that sees a value above 0 places encounter asteroids locally that the server never has.
 * **Rejected: idle seat trim.** Keen already stops per-frame updates on empty seats: `MyCockpit` only registers `EACH_FRAME` while a pilot is attached (`Init` with a saved pilot, `AttachPilot`, `OnControlAcquired`) and `OnControlReleased` clears it. Cryo chambers inherit this. The steady cockpit cost in block-type profiles comes from piloted seats and the 10/100-tick updates (oxygen, screens, AI pilot) every seat keeps.
-* **WC Vanilla Turret Logic Trim** (WeaponCore-only servers):
+* **WC Vanilla Turret Logic Trim** (WeaponCore-only servers; runs only while a loaded mod script defines WeaponCore's `CoreSystems.Session`, checked once per world load, so a server without WeaponCore keeps vanilla turret targeting and ammo pulls with default settings, GVK-Settings#916):
   * Prefix on `MyLargeTurretTargetingSystem.CheckAndSelectNearTargetsParallel`: vanilla keeps running this server target search every 10 ticks under WeaponCore because it is gated by working/target flags/ammo, never `AiEnabled`. Skipped when the owner is a `MyLargeTurretBase`, or a `MyTurretControlBlock` with `AIEnabled == false` (WC's `ControlComponent` forces that on every controller it takes over, and vanilla only uses the result when AI is on). Searchlights share the same class and are never skipped.
   * Prefix on `MyLargeConveyorTurretBase.UpdateBeforeSimulation100`: the only server work is the vanilla conveyor ammo pull, duplicated by WC's own inventory pulls. The prefix runs the block's 100-tick game logic itself (the rest of the base chain is client-only sound) and skips the pull.
   * ToolCore tools are conveyor sorters fired through a piloted seat, so no block trim touches them.
@@ -355,7 +357,7 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 
 | Token | Toggles |
 | :--- | :--- |
-| `all` | Master plugin toggle (`Enabled`). |
+| `all` | Master plugin toggle (`Enabled`). Off stops every feature except the Keen fixes, Trigger Now limit and server conversion rights, which have their own switches. |
 | `wheels` | Wheel & Suspension Optimizer. |
 | `mask` | Symmetrical wheel broadphase masking. |
 | `parkedsleep` | Parked rover suspension sleep. |
@@ -367,6 +369,7 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `speedthresholds` (`speedtoi`) | Dynamic speed-based quality thresholds. |
 | `discretelarge` (`largediscrete`) | Forced discrete collision for qualifying large grids. |
 | `discretesmall` (`smalldiscrete`) | Forced discrete collision for qualifying small grids. |
+| `defender` (`griddefender`) | Grid Defender (`EnableGridDefender`). Off stops collision damage defense, push-apart, the voxel normal arbitrator and layered armor occlusion. |
 | `pmw` | PMW missile damage allowance. |
 | `armor` | Layered armor occlusion. |
 | `anticlang` | Anti-clang vibration arrest. |
@@ -375,7 +378,7 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `voxelarbdebug` (`arbdebug`) | Voxel Arbitrator debug GPS markers (orange/cyan contact normals at each inversion). |
 | `thruster` | Thruster Clearance Engine. |
 | `thrustermode` | Cycles `ThrusterDamageMode` between `Optimized` and `VanillaLike`. |
-| `cutout` | Voxel cutout explosion suppression. |
+| `cutout` | Voxel cutout explosion suppression. Off brings crash and explosion craters back at once, no restart. |
 | `debug` | Verbose debug logging. Reset to off on every plugin load. |
 | `telemetry` (`telem`) | Periodic console telemetry heartbeat. |
 | `wheelanticlang` | Exclude suspension wheel subgrids from Anti-Clang damping. |
@@ -386,17 +389,19 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `modupdate` | Mod update check fix (`EnableModUpdateCheckFix`), applies at the next world load. |
 | `refineryqueue` | Refinery queue trim (`EnableRefineryQueueTrim`). |
 | `timerlimit` (`triggerlimit`) | Timer Trigger Now limit (`EnableTimerTriggerLimit`). |
+| `trees` (`treephysics`) | Tree & flora physics removal (`DisableTreePhysics`); applies to tree sectors as they load. |
+| `trim` (`vanillatrim`) | Vanilla Trim master (`EnableVanillaTrim`); the turret trim follows at once, skipped components and encounter density at the next restart. |
 
 ---
 
 ## 7. Complete Configuration Reference (`PhysicsOptimizer.cfg`)
 
-Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server folder via the Torch `Persistent<T>` serializer. Defaults below match the shipped code exactly. Debug-only diagnostics (`EnableDebugLogging` and both debug GPS marker draws) are additionally forced off on every plugin load, so enabling them at runtime lasts for the current session only.
+Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server folder via the Torch `Persistent<T>` serializer. Defaults below match the shipped code exactly. Debug-only diagnostics (`EnableDebugLogging` and both debug GPS marker draws) are additionally forced off on every plugin load, so enabling them at runtime lasts for the current session only. A file that does not read cleanly never falls back to the defaults (GVK-Settings#916): at startup the plugin runs with **every switch off** (the Keen fixes, Trigger Now limit and server conversion rights included) and never writes the file: `!phys toggle` refuses, the Save button says nothing was saved, and shutdown leaves the file as it is. On `!phys reload` it keeps the settings already running. Either way the broken file is copied to `PhysicsOptimizer.cfg.broken-<date>-<time>` and the error is logged; fix the file and run `!phys reload`.
 
 ### General & Logging
 | Setting | Type | Default | Description |
 | :--- | :---: | :---: | :--- |
-| `Enabled` | `bool` | `true` | Master plugin toggle. |
+| `Enabled` | `bool` | `true` | Master plugin toggle. Off stops every feature except the Keen fixes, Trigger Now limit and server conversion rights. |
 | `EnablePhysicsOptimizations` | `bool` | `true` | Master toggle gating all Tab-1 physics optimization modules (wheels, sleep, ore, subgrids, TOI, thrusters). |
 | `EnableDebugLogging` | `bool` | `false` | Enables verbose trace logging in the Torch console. |
 | `EnablePeriodicConsoleTelemetry` | `bool` | `true` | Periodically prints a telemetry heartbeat to the server log. |
@@ -468,7 +473,7 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 ### Module 6: Grid Defender
 | Setting | Type | Default | Description |
 | :--- | :---: | :---: | :--- |
-| `EnableGridDefender` | `bool` | `true` | Master toggle for the deformation defense engine pipeline. |
+| `EnableGridDefender` | `bool` | `true` | Master toggle for the deformation defense engine pipeline, push-apart, the voxel normal arbitrator and layered armor occlusion. |
 | `MaxDeformationVelocity` | `float` | `110.0` | Extreme-velocity ceiling (m/s): non-missile impacts **above** this speed are suppressed with damping (anti-freeze). |
 | `MinDrivingVelocity` | `float` | `10.0` | Low-speed floor (m/s) below which collisions are suppressed as docking bumps. |
 | `ProtectShipsAgainstRamming` | `bool` | `true` | Suppresses grid-on-grid ramming damage. |
@@ -476,7 +481,7 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `ProtectStaticGrids` | `bool` | `true` | Protects stations from dynamic grid impacts. |
 | `ProtectSubgrids` | `bool` | `true` | Suppresses internal collision damage between connected subgrids. |
 | `ProtectAgainstFloatingObjects` | `bool` | `true` | Suppresses deformation damage caused by loose ore and floating items. |
-| `SuppressAllVoxelExplosionDamage` | `bool` | `true` | Prevents explosive impacts from carving voxel cutouts (also holds `MyFakes.DEFORMATION_EXPLOSIONS = false`). |
+| `SuppressAllVoxelExplosionDamage` | `bool` | `true` | Prevents explosive impacts from carving voxel cutouts (also holds `MyFakes.DEFORMATION_EXPLOSIONS = false`; switching it or the master switch off gives the game its own value back at once). |
 | `DeformationCooldownFrames` | `int` | `30` | Rate-limiting frame window between deformation events on the same grid. |
 | `DeformationMultiplier` | `float` | `1.0` | Global scaling of allowed deformation separating velocity (0.0-1.0; 0 disables deformation). |
 | `EnablePushApart` | `bool` | `true` | Nudges grids apart when physics bodies stay in sustained contact. |
@@ -510,8 +515,8 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `TrimItemTriggeredContracts` | `bool` | `true` | Skip loading `MySessionComponentItemTriggeredContracts` (restart required). |
 | `TrimGridTriggeredContracts` | `bool` | `true` | Skip loading `MySessionComponentGridTriggeredContracts` (restart required). |
 | `TrimContractRisk` | `bool` | `true` | Skip loading `MyContractRiskSessionComponent` (restart required). |
-| `DisableProceduralEncounters` | `bool` | `true` | Force `EncounterDensity` to 0 at procedural generator load (Keen drops a saved 0 and reloads 0.35), and stop entity tracking while economy is off and asteroid density is 0 too. Restart required. |
-| `TrimWcVanillaTurretLogic` | `bool` | `true` | Skip vanilla target search and conveyor ammo pull on vanilla turret types, and target search on AI-off Custom Turret Controllers. WeaponCore-only servers. Live. |
+| `DisableProceduralEncounters` | `bool` | `true` | Load the procedural generator without its encounter module (`EncounterDensity` read as 0; the world keeps its own value in the save), and stop entity tracking while economy is off and asteroid density is 0 too. Restart required. |
+| `TrimWcVanillaTurretLogic` | `bool` | `true` | Skip vanilla target search and conveyor ammo pull on vanilla turret types, and target search on AI-off Custom Turret Controllers. Only while WeaponCore is loaded (checked per world load). Live. |
 
 ### Server Grid Conversion
 | Setting | Type | Default | Description |
@@ -673,7 +678,7 @@ Sleep All / Wake All / Merge Ore buttons dispatch through `MySandboxGame.Static.
 
 The Voxel Normal Arbitrator, Push-Apart, and Layered Armor Occlusion read raw Havok contact data in `RigidBody_ContactPointCallbackImpl`, including `HkContactPoint.NormalAndDistance.W` (byte 28) because `HavokWrapper.dll`'s `HkContactPoint.Distance` property has a `[FieldOffset(20)]` layout bug that aliases `Normal.Y`. These offsets and the `AccessVelocities`/`UpdateVelocities` solver-buffer contract are pinned to the game build this plugin ships against. Re-verify before promoting to a new SE major/minor release.
 
-`EnableVoxelNormalArbitrator` defaults to `true`; it is the only feature that performs per-voxel-contact work (planet reflection, `GetClosestPlanet`, and - only in modified voxel regions - a confirmation raycast) amortized by the per-frame `_macroTerrainCache`. If profiling shows the contact path dominating sim cost under heavy rover combat, A/B this toggle first, alongside the `Hot:` counters now emitted in the console heartbeat.
+`EnableVoxelNormalArbitrator` defaults to `true`; it is the only feature that performs per-voxel-contact work (planet reflection, `GetClosestPlanet`, and one 2x2x2 voxel read above each contact it is about to turn) amortized by the per-frame `_macroTerrainCache`. If profiling shows the contact path dominating sim cost under heavy rover combat, A/B this toggle first, alongside the `Hot:` counters now emitted in the console heartbeat.
 
 ## 11. License & Credits
 
