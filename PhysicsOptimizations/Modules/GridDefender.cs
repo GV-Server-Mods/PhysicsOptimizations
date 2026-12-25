@@ -459,6 +459,20 @@ namespace PhysicsOptimizer.Modules
             return burial;
         }
 
+        /// <summary>
+        /// True if a point in a planet's rock would count as buried under undug rock (no open air up to the surface),
+        /// the class that earns the lift to the surface.
+        /// </summary>
+        private static bool WouldBeBuried(MyPlanet planet, Vector3D point)
+        {
+            if (planet == null) return false;
+            Vector3D core = planet.PositionComp.WorldVolume.Center;
+            Vector3D surface = planet.GetClosestSurfacePointGlobal(ref point);
+            double altDiff = (point - core).Length() - (surface - core).Length();
+            if (altDiff >= 0.0) return false;
+            return PushApartRules.Classify(true, altDiff, centerInRock: true, airAboveCenter: HasAirBetween(planet, point, surface)) == TerrainBurial.Buried;
+        }
+
         /// <summary>True if any point on the line from a buried centre up to the heightmap surface is open air (or the line is too long to check).</summary>
         private static bool HasAirBetween(MyVoxelBase voxel, Vector3D from, Vector3D to)
         {
@@ -480,9 +494,11 @@ namespace PhysicsOptimizer.Modules
         /// <summary>
         /// True if voxel content at the world point is solid: the same 8-voxel interpolation as
         /// MyVoxelBase.CountPointsInside, with a per-thread buffer because contact callbacks run off the game thread.
+        /// A planet's collision piece is read through the whole planet, so points near the piece's edge are not taken for air.
         /// </summary>
         private static bool IsPointInRock(MyVoxelBase voxel, Vector3D worldPoint)
         {
+            voxel = voxel?.RootVoxel ?? voxel;
             var storage = voxel?.Storage;
             if (storage == null || storage.Closed) return false;
 
@@ -2200,9 +2216,14 @@ namespace PhysicsOptimizer.Modules
                         separationDir, resolvedDir, lockInfo));
                 }
 
-                // A nudge is applied blind: never one whose end point is in rock, which could also make the grid count as
-                // buried and earn the lift to the surface. The attempt still counts toward the give-up (GVK-Settings#916).
-                if (!PushApartRules.MayNudgeTo(liftToSurface, IsPointInRock(contactVoxel, gridCenter + separationDir * distance)))
+                // A nudge is applied blind. From open air it never ends in rock; from rock (a mine wall, an asteroid) it may,
+                // but never where the grid would count as buried under undug rock and earn the lift through it. A skipped
+                // attempt still counts toward the give-up (GVK-Settings#916).
+                Vector3D nudgeEnd = gridCenter + separationDir * distance;
+                bool endInRock = !liftToSurface && IsPointInRock(contactVoxel, nudgeEnd);
+                bool startInRock = endInRock && IsPointInRock(contactVoxel, gridCenter);
+                bool endBuried = startInRock && WouldBeBuried(planet, nudgeEnd);
+                if (!PushApartRules.MayNudgeTo(liftToSurface, startInRock, endInRock, endBuried))
                 {
                     if (config.LogPushApartDiagnostics)
                     {

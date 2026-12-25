@@ -68,8 +68,14 @@ namespace PhysicsOptimizer.Modules
         public static bool AllowsStationOnGiveUp(TerrainBurial burial, double centerAltDiff) =>
             burial == TerrainBurial.Buried || (burial == TerrainBurial.AboveSurface && centerAltDiff >= 0.0);
 
-        /// <summary>A capped nudge never ends with the grid centre in rock; the lift to the surface ends above it by design.</summary>
-        public static bool MayNudgeTo(bool liftToSurface, bool endPointInRock) => liftToSurface || !endPointInRock;
+        /// <summary>
+        /// Where a capped nudge may end. From open air it never ends with the centre in rock (pushed into a tunnel wall).
+        /// From rock it may end in rock, since a grid clipped into a mine wall or asteroid moves out in short steps, but
+        /// never where it would count as buried under undug rock, which earns the lift through the rock. The lift to the
+        /// surface ends above it by design.
+        /// </summary>
+        public static bool MayNudgeTo(bool liftToSurface, bool startInRock, bool endInRock, bool endBuried) =>
+            liftToSurface || !endInRock || (startInRock && !endBuried);
 
         /// <summary>
         /// A grid that gave up without being stationed stays stood down until it has not asked for a push for this many

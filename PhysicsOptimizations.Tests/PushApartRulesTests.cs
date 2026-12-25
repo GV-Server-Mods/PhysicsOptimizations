@@ -205,16 +205,23 @@ namespace PhysicsOptimizer.Tests
     public class PushApartGiveUpTests
     {
         [Fact]
-        public void Nudge_that_would_end_in_rock_is_skipped()
+        public void Nudge_from_open_air_that_would_end_in_rock_is_skipped()
         {
-            Assert.False(PushApartRules.MayNudgeTo(liftToSurface: false, endPointInRock: true));
-            Assert.True(PushApartRules.MayNudgeTo(liftToSurface: false, endPointInRock: false));
+            Assert.False(PushApartRules.MayNudgeTo(liftToSurface: false, startInRock: false, endInRock: true, endBuried: false));
+            Assert.True(PushApartRules.MayNudgeTo(liftToSurface: false, startInRock: false, endInRock: false, endBuried: false));
+        }
+
+        [Fact]
+        public void Nudge_from_rock_may_end_in_rock_but_never_buried_under_undug_rock()
+        {
+            Assert.True(PushApartRules.MayNudgeTo(liftToSurface: false, startInRock: true, endInRock: true, endBuried: false));
+            Assert.False(PushApartRules.MayNudgeTo(liftToSurface: false, startInRock: true, endInRock: true, endBuried: true));
         }
 
         [Fact]
         public void Lift_to_the_surface_is_not_blocked_by_rock_on_the_way()
         {
-            Assert.True(PushApartRules.MayNudgeTo(liftToSurface: true, endPointInRock: true));
+            Assert.True(PushApartRules.MayNudgeTo(liftToSurface: true, startInRock: true, endInRock: true, endBuried: true));
         }
 
         [Theory]
@@ -248,6 +255,108 @@ namespace PhysicsOptimizer.Tests
             float stored = PushApartRules.DeepestThisFrame(false, -0.35f, -0.02f);
             Assert.Equal(-0.02f, stored);
             Assert.False(PushApartRules.IsEmbeddedInRock(TerrainBurial.Buried, -stored));
+        }
+    }
+
+    /// <summary>
+    /// Whole push-apart rounds for one grid, combining the rules in the order GridDefender.TryPushApart applies them
+    /// to a terrain contact: attempt cap (station or stand down), resting guard, then where the nudge may end.
+    /// Depths are metres of the grid centre into rock along the escape direction (negative is open air).
+    /// </summary>
+    public class PushApartScenarioTests
+    {
+        private enum Outcome { Resting, Nudged, Lifted, SkippedEndInRock, Stationed, StoodDown }
+
+        // Default nudge steps: PushApartDistance 0.5 m, escalated per attempt, capped at PushApartMaxNudgeDistance 2 m
+        private static readonly double[] DefaultSteps = { 0.5, 1.0, 1.5 };
+        private const int MaxAttempts = 3;
+        private const float EmbeddedDepth = 0.20f;
+
+        private static Outcome Round(int attempts, TerrainBurial burial, double altDiff, float penetration,
+            bool startInRock, bool endInRock, bool endBuried, bool stationOnGiveUp = true)
+        {
+            if (attempts >= MaxAttempts)
+                return stationOnGiveUp && PushApartRules.AllowsStationOnGiveUp(burial, altDiff) ? Outcome.Stationed : Outcome.StoodDown;
+
+            bool embedded = PushApartRules.IsEmbeddedInRock(burial, penetration);
+            bool lift = PushApartRules.AllowsSurfaceLift(burial);
+            if (penetration < EmbeddedDepth && !embedded) return Outcome.Resting;
+            if (!PushApartRules.MayNudgeTo(lift, startInRock, !lift && endInRock, endBuried)) return Outcome.SkippedEndInRock;
+            return lift ? Outcome.Lifted : Outcome.Nudged;
+        }
+
+        /// <summary>Runs rounds until freed (centre in open air) or given up; terrain is classified afresh each round.</summary>
+        private static System.Collections.Generic.List<Outcome> Run(double depth, bool hasPlanet, double altDiff,
+            bool airAbove, float penetration, System.Func<double, bool> buriedAt)
+        {
+            var log = new System.Collections.Generic.List<Outcome>();
+            for (int attempts = 0; attempts <= MaxAttempts; attempts++)
+            {
+                bool inRock = depth > 0;
+                var burial = PushApartRules.Classify(hasPlanet, altDiff, inRock, airAbove);
+                double end = attempts < DefaultSteps.Length ? depth - DefaultSteps[attempts] : depth;
+                var outcome = Round(attempts, burial, altDiff, inRock ? penetration : 0f, inRock, end > 0, end > 0 && buriedAt(end));
+                log.Add(outcome);
+                if (outcome == Outcome.Nudged || outcome == Outcome.Lifted) depth = end;
+                if (depth <= 0 || outcome == Outcome.Stationed || outcome == Outcome.StoodDown || outcome == Outcome.Resting) break;
+            }
+            return log;
+        }
+
+        [Fact]
+        public void Grid_clipped_3m_into_a_mine_wall_is_walked_out_and_never_lifted()
+        {
+            // Tunnel 40 m under the original surface; air above the centre the whole way out
+            var log = Run(depth: 2.5, hasPlanet: true, altDiff: -40.0, airAbove: true, penetration: 0.4f, buriedAt: _ => false);
+            Assert.Equal(new[] { Outcome.Nudged, Outcome.Nudged, Outcome.Nudged }, log);
+            Assert.DoesNotContain(Outcome.Lifted, log);
+        }
+
+        [Fact]
+        public void Mine_wall_nudge_that_would_end_buried_under_undug_rock_is_skipped_then_stands_down()
+        {
+            var log = Run(depth: 2.5, hasPlanet: true, altDiff: -40.0, airAbove: true, penetration: 0.4f, buriedAt: _ => true);
+            Assert.Equal(new[] { Outcome.SkippedEndInRock, Outcome.SkippedEndInRock, Outcome.SkippedEndInRock, Outcome.StoodDown }, log);
+        }
+
+        [Fact]
+        public void Grid_2_5m_into_an_asteroid_is_nudged_free_not_stationed_where_it_sits()
+        {
+            // Asteroids have no planet: the grid counts as at the surface and needs real penetration to be pushed
+            var log = Run(depth: 2.5, hasPlanet: false, altDiff: 0.0, airAbove: false, penetration: 0.4f, buriedAt: _ => false);
+            Assert.Equal(new[] { Outcome.Nudged, Outcome.Nudged, Outcome.Nudged }, log);
+        }
+
+        [Fact]
+        public void Grid_too_deep_in_an_asteroid_is_stationed_after_three_nudges_as_before()
+        {
+            var log = Run(depth: 6.0, hasPlanet: false, altDiff: 0.0, airAbove: false, penetration: 0.4f, buriedAt: _ => false);
+            Assert.Equal(new[] { Outcome.Nudged, Outcome.Nudged, Outcome.Nudged, Outcome.Stationed }, log);
+        }
+
+        [Fact]
+        public void Ship_in_a_tunnel_never_pushed_into_the_wall_and_never_stationed()
+        {
+            // Centre in open air 20 m under the surface, pressed against the wall: every nudge would end in rock
+            var burial = PushApartRules.Classify(true, -20.0, centerInRock: false, airAboveCenter: false);
+            Assert.Equal(TerrainBurial.InDugSpace, burial);
+            for (int attempts = 0; attempts < MaxAttempts; attempts++)
+                Assert.Equal(Outcome.SkippedEndInRock, Round(attempts, burial, -20.0, 0.3f, startInRock: false, endInRock: true, endBuried: false));
+            Assert.Equal(Outcome.StoodDown, Round(MaxAttempts, burial, -20.0, 0.3f, false, true, false));
+        }
+
+        [Fact]
+        public void Grid_buried_in_undug_rock_is_lifted_and_rock_on_the_way_does_not_stop_it()
+        {
+            var log = Run(depth: 8.0, hasPlanet: true, altDiff: -8.0, airAbove: false, penetration: 0.15f, buriedAt: _ => true);
+            Assert.Equal(Outcome.Lifted, log[0]);
+        }
+
+        [Fact]
+        public void Arch_over_a_rock_hump_with_no_real_contact_rests()
+        {
+            var log = Run(depth: 0.5, hasPlanet: true, altDiff: -3.0, airAbove: true, penetration: 0.02f, buriedAt: _ => false);
+            Assert.Equal(new[] { Outcome.Resting }, log);
         }
     }
 }
