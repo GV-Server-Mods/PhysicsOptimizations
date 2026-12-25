@@ -242,10 +242,9 @@ namespace PhysicsOptimizer.Modules
         // Push-apart escape direction source: raw voxel contact normal cached per grid, independent of the arbitrator toggle
         private static readonly ConcurrentDictionary<long, Vector3D> _lastVoxelContactNormals = new();
 
-        // Push-apart context tracking: deepest Havok contact penetration of the latest contact frame per grid (distance < 0 means penetrating)
-        private static readonly ConcurrentDictionary<long, float> _lastVoxelPenetrations = new();
-
-        // Frame of the stored penetration, so later contacts in the same frame keep the deepest one (GVK-Settings#916)
+        // Push-apart context tracking: deepest Havok contact penetration of the latest contact frame per grid (distance < 0
+        // means penetrating), with its frame so later contacts in the same frame keep the deepest one (GVK-Settings#916).
+        // One map, updated atomically: a second map written after it could be left holding a shallower value by another thread.
         private struct PenetrationSample
         {
             public ulong Frame;
@@ -255,14 +254,22 @@ namespace PhysicsOptimizer.Modules
 
         /// <summary>
         /// Stores a contact's penetration. Havok reports one contact point per callback, so the first contact of a frame
-        /// replaces the old value and later ones only keep it if they are deeper.
+        /// replaces the old value and later ones only keep it if they are deeper. Returns true if this contact is now the
+        /// frame's deepest, so its normal is the one push-apart escapes along.
         /// </summary>
-        private static void RecordContactPenetration(long gridId, float distance, ulong frame)
+        private static bool RecordContactPenetration(long gridId, float distance, ulong frame)
         {
             PenetrationSample sample = _voxelPenetrationSamples.AddOrUpdate(gridId,
                 new PenetrationSample { Frame = frame, Distance = distance },
                 (k, old) => new PenetrationSample { Frame = frame, Distance = PushApartRules.DeepestThisFrame(frame != 0 && old.Frame == frame, old.Distance, distance) });
-            _lastVoxelPenetrations[gridId] = sample.Distance;
+            return PushApartRules.IsDeepestContact(sample.Distance, distance);
+        }
+
+        private static bool TryGetPenetration(long gridId, out float distance)
+        {
+            bool found = _voxelPenetrationSamples.TryGetValue(gridId, out PenetrationSample sample);
+            distance = found ? sample.Distance : 0f;
+            return found;
         }
 
         // Macroscopic terrain normal and altitude cache per colliding grid per frame: key = grid EntityId
@@ -312,7 +319,6 @@ namespace PhysicsOptimizer.Modules
         {
             _lastImpactPositions.TryRemove(gridId, out _);
             _lastVoxelContactNormals.TryRemove(gridId, out _);
-            _lastVoxelPenetrations.TryRemove(gridId, out _);
             _voxelPenetrationSamples.TryRemove(gridId, out _);
             _macroTerrainCache.TryRemove(gridId, out _);
             _burialCache.TryRemove(gridId, out _);
@@ -641,7 +647,6 @@ namespace PhysicsOptimizer.Modules
             _lastExtremeSpeedLogFrames.Clear();
             _lastImpactPositions.Clear();
             _lastVoxelContactNormals.Clear();
-            _lastVoxelPenetrations.Clear();
             _voxelPenetrationSamples.Clear();
             _macroTerrainCache.Clear();
             _ceilingCache.Clear();
@@ -1532,7 +1537,6 @@ namespace PhysicsOptimizer.Modules
             _lastVoxelContactFrames.TryRemove(id, out _);
             _lastOwnVoxelContactFrames.TryRemove(id, out _);
             _lastVoxelContactNormals.TryRemove(id, out _);
-            _lastVoxelPenetrations.TryRemove(id, out _);
             _voxelPenetrationSamples.TryRemove(id, out _);
             _macroTerrainCache.TryRemove(id, out _);
             _pushApartAttempts.TryRemove(id, out _);
@@ -1762,7 +1766,7 @@ namespace PhysicsOptimizer.Modules
                 TerrainBurial burial = GetTerrainBurial(grid, planet, currentFrame, out _, out _);
 
                 float effectiveDistance = distance;
-                if (_lastVoxelPenetrations.TryGetValue(gridEntityId, out float recordedDist))
+                if (TryGetPenetration(gridEntityId, out float recordedDist))
                 {
                     effectiveDistance = Math.Min(distance, recordedDist);
                 }
@@ -1993,9 +1997,9 @@ namespace PhysicsOptimizer.Modules
                         _lastVoxelContactNormals[topGrid.EntityId] = subNormal;
                     }
                 }
-                if (_lastVoxelPenetrations.TryGetValue(grid.EntityId, out float subPen))
+                if (_voxelPenetrationSamples.TryGetValue(grid.EntityId, out PenetrationSample subPen))
                 {
-                    _lastVoxelPenetrations[topGrid.EntityId] = subPen;
+                    _voxelPenetrationSamples[topGrid.EntityId] = subPen;
                 }
                 if (_lastImpactPositions.TryGetValue(grid.EntityId, out Vector3D subImpact))
                 {
@@ -2141,7 +2145,7 @@ namespace PhysicsOptimizer.Modules
                     }
                 }
 
-                _lastVoxelPenetrations.TryGetValue(trackingId, out float contactDist);
+                TryGetPenetration(trackingId, out float contactDist);
                 float recordedPenetration = contactDist < -0.001f ? -contactDist : 0f;
 
                 // Centre in rock with real contact skips the resting guard; only undug rock above allows the uncapped lift to the surface
@@ -2238,6 +2242,22 @@ namespace PhysicsOptimizer.Modules
                 }
 
                 _pushApartAttempts[trackingId] = attempts + 1;
+                // A nudge is applied blind. From open air it never ends in rock; from rock (a mine wall, an asteroid) it may,
+                // but never where the grid would count as buried under undug rock and earn the lift through it. A skipped
+                // attempt still counts toward the give-up (GVK-Settings#916).
+                Vector3D nudgeEnd = gridCenter + separationDir * distance;
+                bool endInRock = !liftToSurface && IsPointInRock(contactVoxel, nudgeEnd);
+                bool startInRock = endInRock && IsPointInRock(contactVoxel, gridCenter);
+                bool endBuried = startInRock && WouldBeBuried(planet, nudgeEnd);
+                if (!PushApartRules.MayNudgeTo(liftToSurface, startInRock, endInRock, endBuried))
+                {
+                    if (config.LogPushApartDiagnostics)
+                    {
+                        Log.Info(LogSource, $"[PUSH-APART DIAG] '{grid.DisplayName}' ({trackingId}) [SKIPPED - END IN ROCK] | Attempt: {attempts + 1}/{config.PushApartMaxAttempts}");
+                    }
+                    return;
+                }
+
                 if (config.LogPushApartDiagnostics)
                 {
                     string underSurfaceInfo = planet != null
@@ -2260,22 +2280,6 @@ namespace PhysicsOptimizer.Modules
                         recordedPenetration, config.PushApartEmbeddedDepth, clearance, pushSpeed,
                         distance, config.PushApartDistance, config.PushApartMaxNudgeDistance,
                         separationDir, resolvedDir, lockInfo));
-                }
-
-                // A nudge is applied blind. From open air it never ends in rock; from rock (a mine wall, an asteroid) it may,
-                // but never where the grid would count as buried under undug rock and earn the lift through it. A skipped
-                // attempt still counts toward the give-up (GVK-Settings#916).
-                Vector3D nudgeEnd = gridCenter + separationDir * distance;
-                bool endInRock = !liftToSurface && IsPointInRock(contactVoxel, nudgeEnd);
-                bool startInRock = endInRock && IsPointInRock(contactVoxel, gridCenter);
-                bool endBuried = startInRock && WouldBeBuried(planet, nudgeEnd);
-                if (!PushApartRules.MayNudgeTo(liftToSurface, startInRock, endInRock, endBuried))
-                {
-                    if (config.LogPushApartDiagnostics)
-                    {
-                        Log.Info(LogSource, $"[PUSH-APART DIAG] '{grid.DisplayName}' ({trackingId}) [SKIPPED - END IN ROCK] | Attempt: {attempts + 1}/{config.PushApartMaxAttempts}");
-                    }
-                    return;
                 }
 
                 // Reset clang rate tracking so that pre-push violent clanging does not echo into subsequent contacts
@@ -2314,7 +2318,6 @@ namespace PhysicsOptimizer.Modules
             // Clear cached contact context for the pushed grid so old coordinates cannot poison future frames
             _lastImpactPositions.TryRemove(grid.EntityId, out _);
             _lastVoxelContactNormals.TryRemove(grid.EntityId, out _);
-            _lastVoxelPenetrations.TryRemove(grid.EntityId, out _);
             _voxelPenetrationSamples.TryRemove(grid.EntityId, out _);
             _burialCache.TryRemove(grid.EntityId, out _);
 
@@ -2457,7 +2460,6 @@ namespace PhysicsOptimizer.Modules
                     if (member == null) continue;
                     _lastImpactPositions.TryRemove(member.EntityId, out _);
                     _lastVoxelContactNormals.TryRemove(member.EntityId, out _);
-                    _lastVoxelPenetrations.TryRemove(member.EntityId, out _);
                     _voxelPenetrationSamples.TryRemove(member.EntityId, out _);
                     _consecutiveContactFrames[member.EntityId] = 0;
                     _consecutiveVoxelContactFrames.TryRemove(member.EntityId, out _);
@@ -2500,7 +2502,6 @@ namespace PhysicsOptimizer.Modules
             _consecutiveVoxelContactFrames.TryRemove(gridEntityId, out _);
             _lastContactFrameTracker.TryRemove(gridEntityId, out _);
             _lastEscapes.TryRemove(gridEntityId, out _);
-            _lastVoxelPenetrations.TryRemove(gridEntityId, out _);
             _voxelPenetrationSamples.TryRemove(gridEntityId, out _);
             _lastVoxelContactNormals.TryRemove(gridEntityId, out _);
             _lastImpactPositions.TryRemove(gridEntityId, out _);
@@ -3093,11 +3094,10 @@ namespace PhysicsOptimizer.Modules
                 {
                     if (!HadVoxelContactWithin(trackedId, resetFrames)) _lastImpactPositions.TryRemove(trackedId, out _);
                 }
-                foreach (var trackedId in _lastVoxelPenetrations.Keys)
+                foreach (var trackedId in _voxelPenetrationSamples.Keys)
                 {
                     if (!HadVoxelContactWithin(trackedId, resetFrames))
                     {
-                        _lastVoxelPenetrations.TryRemove(trackedId, out _);
                         _voxelPenetrationSamples.TryRemove(trackedId, out _);
                     }
                 }
@@ -3330,12 +3330,15 @@ namespace PhysicsOptimizer.Modules
 
                     // Push-apart escape direction source: record the true force direction and impact position
                     // Suspension wheel subgrids are excluded so tire ground-reaction forces never overwrite chassis normals
+                    // The escape normal is the deepest contact's, not the last one Havok delivered: a hull resting on the floor
+                    // while wedged into a wall escapes away from the wall (GVK-Settings#916)
+                    bool deepestContact = false;
                     if (!isWheel)
                     {
                         Vector3D contactWorldPos = __instance.ClusterToWorld(value.ContactPoint.Position);
-                        _lastVoxelContactNormals[grid.EntityId] = gridForceDir;
                         _lastImpactPositions[grid.EntityId] = contactWorldPos;
-                        RecordContactPenetration(grid.EntityId, havokDist, currentFrame);
+                        deepestContact = RecordContactPenetration(grid.EntityId, havokDist, currentFrame);
+                        if (deepestContact) _lastVoxelContactNormals[grid.EntityId] = gridForceDir;
                     }
 
                     // Voxel Normal Arbitrator: inspects all colliding grids (including wheels) in gravity to prevent "Voxel-Vice"
@@ -3476,7 +3479,7 @@ namespace PhysicsOptimizer.Modules
                                     cp.Normal = gridIsBodyA ? newGridForceDir : -newGridForceDir;
 
                                     gridForceDir = newGridForceDir;
-                                    _lastVoxelContactNormals[grid.EntityId] = newGridForceDir;
+                                    if (deepestContact) _lastVoxelContactNormals[grid.EntityId] = newGridForceDir;
 
                                     // Calculate local contact penetration (havokDist < 0 means penetrating into voxel geometry)
                                     float pen = havokDist < 0f ? -havokDist : 0f;

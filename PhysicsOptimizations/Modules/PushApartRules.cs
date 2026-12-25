@@ -66,6 +66,9 @@ namespace PhysicsOptimizer.Modules
         public static float DeepestThisFrame(bool sameFrame, float storedDistance, float contactDistance) =>
             sameFrame ? System.Math.Min(storedDistance, contactDistance) : contactDistance;
 
+        /// <summary>True if the contact just stored set the frame's deepest penetration (its normal becomes the escape normal).</summary>
+        public static bool IsDeepestContact(float storedDistance, float contactDistance) => storedDistance == contactDistance;
+
         /// <summary>
         /// Centre in rock and the hull really pressed into the terrain. A centre point alone can fall inside a rock hump
         /// under a parked arch- or L-shaped ship that only rests on it.

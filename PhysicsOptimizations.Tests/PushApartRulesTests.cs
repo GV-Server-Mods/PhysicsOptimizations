@@ -397,6 +397,16 @@ namespace PhysicsOptimizer.Tests
         }
 
         [Fact]
+        public void Escape_normal_comes_from_the_deepest_contact_not_the_last()
+        {
+            // Wedged 0.30 m into a wall (normal sideways), then resting on the floor (0.00 m, normal up) later in the frame
+            float stored = PushApartRules.DeepestThisFrame(false, 0f, -0.30f);
+            Assert.True(PushApartRules.IsDeepestContact(stored, -0.30f));       // wall normal kept
+            stored = PushApartRules.DeepestThisFrame(true, stored, 0f);
+            Assert.False(PushApartRules.IsDeepestContact(stored, 0f));          // floor normal ignored
+        }
+
+        [Fact]
         public void A_new_frame_starts_over()
         {
             float stored = PushApartRules.DeepestThisFrame(false, -0.35f, -0.02f);
