@@ -155,5 +155,13 @@ namespace PhysicsOptimizer.Tests
             Assert.False(FeatureGates.TerrainContactFix(true, true, false));
             Assert.False(FeatureGates.ArmorShielding(true, true, false));
         }
+
+        [Fact]
+        public void Crater_suppression_follows_its_own_switch_and_the_master_switch()
+        {
+            Assert.True(FeatureGates.CutoutSuppression(master: true, suppress: true));
+            Assert.False(FeatureGates.CutoutSuppression(true, false));
+            Assert.False(FeatureGates.CutoutSuppression(false, true));
+        }
     }
 }

@@ -590,17 +590,34 @@ namespace PhysicsOptimizer.Modules
             _modifiedVoxelRegions.Clear();
         }
 
+        // Game value of the voxel cutout fake before suppression took it over; null while suppression is off.
+        private static bool? _savedDeformationExplosions;
+
+        /// <summary>
+        /// Holds collision-deformation voxel cutouts off while suppression is on, and gives the game its own value
+        /// back as soon as suppression or the master switch goes off, so crash craters return without a restart (GVK-Settings#916).
+        /// </summary>
         public void SyncVoxelFakes()
         {
-            if (_plugin?.Config != null && _plugin.Config.Enabled && _plugin.Config.SuppressAllVoxelExplosionDamage)
+            PhysicsOptimizerConfig config = _plugin?.Config;
+            if (config != null && FeatureGates.CutoutSuppression(config.Enabled, config.SuppressAllVoxelExplosionDamage))
             {
+                _savedDeformationExplosions ??= MyFakes.DEFORMATION_EXPLOSIONS;
                 MyFakes.DEFORMATION_EXPLOSIONS = false; // Disables voxel cutouts from collision deformation
+            }
+            else
+            {
+                RestoreVoxelFakes();
             }
         }
 
         public static void RestoreVoxelFakes()
         {
-            MyFakes.DEFORMATION_EXPLOSIONS = true;
+            if (_savedDeformationExplosions.HasValue)
+            {
+                MyFakes.DEFORMATION_EXPLOSIONS = _savedDeformationExplosions.Value;
+                _savedDeformationExplosions = null;
+            }
         }
 
         private static MissileRuleConfig BuildMissileRuleConfig(PhysicsOptimizerConfig config) =>
@@ -3443,7 +3460,7 @@ namespace PhysicsOptimizer.Modules
         private static bool PrefixApplyExplosionOnVoxel()
         {
             PhysicsOptimizerConfig config = PhysicsOptimizerPlugin.Instance?.Config;
-            if (config != null && config.Enabled && config.SuppressAllVoxelExplosionDamage)
+            if (config != null && FeatureGates.CutoutSuppression(config.Enabled, config.SuppressAllVoxelExplosionDamage))
             {
                 PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelCutoutsPrevented();
                 return false;
@@ -3454,7 +3471,7 @@ namespace PhysicsOptimizer.Modules
         private static bool PrefixCutOutVoxelMap()
         {
             PhysicsOptimizerConfig config = PhysicsOptimizerPlugin.Instance?.Config;
-            if (config != null && config.Enabled && config.SuppressAllVoxelExplosionDamage)
+            if (config != null && FeatureGates.CutoutSuppression(config.Enabled, config.SuppressAllVoxelExplosionDamage))
             {
                 PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelCutoutsPrevented();
                 return false;

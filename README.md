@@ -377,7 +377,7 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `voxelarbdebug` (`arbdebug`) | Voxel Arbitrator debug GPS markers (orange/cyan contact normals at each inversion). |
 | `thruster` | Thruster Clearance Engine. |
 | `thrustermode` | Cycles `ThrusterDamageMode` between `Optimized` and `VanillaLike`. |
-| `cutout` | Voxel cutout explosion suppression. |
+| `cutout` | Voxel cutout explosion suppression. Off brings crash and explosion craters back at once, no restart. |
 | `debug` | Verbose debug logging. Reset to off on every plugin load. |
 | `telemetry` (`telem`) | Periodic console telemetry heartbeat. |
 | `wheelanticlang` | Exclude suspension wheel subgrids from Anti-Clang damping. |
@@ -478,7 +478,7 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `ProtectStaticGrids` | `bool` | `true` | Protects stations from dynamic grid impacts. |
 | `ProtectSubgrids` | `bool` | `true` | Suppresses internal collision damage between connected subgrids. |
 | `ProtectAgainstFloatingObjects` | `bool` | `true` | Suppresses deformation damage caused by loose ore and floating items. |
-| `SuppressAllVoxelExplosionDamage` | `bool` | `true` | Prevents explosive impacts from carving voxel cutouts (also holds `MyFakes.DEFORMATION_EXPLOSIONS = false`). |
+| `SuppressAllVoxelExplosionDamage` | `bool` | `true` | Prevents explosive impacts from carving voxel cutouts (also holds `MyFakes.DEFORMATION_EXPLOSIONS = false`; switching it or the master switch off gives the game its own value back at once). |
 | `DeformationCooldownFrames` | `int` | `30` | Rate-limiting frame window between deformation events on the same grid. |
 | `DeformationMultiplier` | `float` | `1.0` | Global scaling of allowed deformation separating velocity (0.0-1.0; 0 disables deformation). |
 | `EnablePushApart` | `bool` | `true` | Nudges grids apart when physics bodies stay in sustained contact. |
