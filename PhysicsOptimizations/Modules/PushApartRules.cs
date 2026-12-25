@@ -54,9 +54,12 @@ namespace PhysicsOptimizer.Modules
         public static bool UsesHeightmapNormal(TerrainBurial burial) =>
             burial == TerrainBurial.AboveSurface || burial == TerrainBurial.Buried;
 
-        /// <summary>Give-up station conversion never happens under the surface in dug ground.</summary>
-        public static bool AllowsStationOnGiveUp(TerrainBurial burial) =>
-            burial == TerrainBurial.AboveSurface || burial == TerrainBurial.Buried;
+        /// <summary>
+        /// Give-up station conversion only above the original surface or buried in undug rock: never in dug ground, a
+        /// shallow pit (centre less than a metre under the surface, which still counts as surface for pushing) included.
+        /// </summary>
+        public static bool AllowsStationOnGiveUp(TerrainBurial burial, double centerAltDiff) =>
+            burial == TerrainBurial.Buried || (burial == TerrainBurial.AboveSurface && centerAltDiff >= 0.0);
 
         /// <summary>A capped nudge never ends with the grid centre in rock; the lift to the surface ends above it by design.</summary>
         public static bool MayNudgeTo(bool liftToSurface, bool endPointInRock) => liftToSurface || !endPointInRock;

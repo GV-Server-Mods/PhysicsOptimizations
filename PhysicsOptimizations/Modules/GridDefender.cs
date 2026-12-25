@@ -2022,7 +2022,7 @@ namespace PhysicsOptimizer.Modules
                 {
                     // Escape-attempt cap: repeated failed pushes mean the direction is wrong (cliff face).
                     // Never stations a grid in dug ground: there the failure says nothing about being stuck in terrain.
-                    if (config.ConvertToStaticOnPushApartGiveUp && PushApartRules.AllowsStationOnGiveUp(burial))
+                    if (config.ConvertToStaticOnPushApartGiveUp && PushApartRules.AllowsStationOnGiveUp(burial, altDiff))
                     {
                         if (config.LogPushApartStationConversion || ShouldLog(_lastPushApartGiveUpLogFrames, trackingId, currentFrame, 300))
                         {

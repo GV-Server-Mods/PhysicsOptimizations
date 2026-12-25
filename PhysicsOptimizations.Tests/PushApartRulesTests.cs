@@ -16,7 +16,7 @@ namespace PhysicsOptimizer.Tests
             Assert.False(PushApartRules.IsEmbedded(burial));
             Assert.False(PushApartRules.AllowsSurfaceLift(burial));
             Assert.False(PushApartRules.UsesHeightmapNormal(burial));
-            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -30.0));
         }
 
         [Fact]
@@ -25,7 +25,7 @@ namespace PhysicsOptimizer.Tests
             var burial = PushApartRules.Classify(true, -4.0, centerInRock: false, airAboveCenter: false);
 
             Assert.Equal(TerrainBurial.InDugSpace, burial);
-            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -4.0));
         }
 
         [Fact]
@@ -48,7 +48,7 @@ namespace PhysicsOptimizer.Tests
             Assert.True(PushApartRules.IsEmbedded(burial));
             Assert.False(PushApartRules.AllowsSurfaceLift(burial));
             Assert.False(PushApartRules.UsesHeightmapNormal(burial));
-            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -40.0));
         }
 
         [Theory]
@@ -62,7 +62,7 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal(TerrainBurial.AboveSurface, burial);
             Assert.False(PushApartRules.IsEmbedded(burial));
             Assert.True(PushApartRules.UsesHeightmapNormal(burial));
-            Assert.True(PushApartRules.AllowsStationOnGiveUp(burial));
+            Assert.Equal(altDiff >= 0.0, PushApartRules.AllowsStationOnGiveUp(burial, altDiff));
         }
 
         [Fact]
@@ -79,6 +79,15 @@ namespace PhysicsOptimizer.Tests
             var burial = PushApartRules.Classify(true, -2.0, centerInRock: true, airAboveCenter: false);
             Assert.True(PushApartRules.IsEmbeddedInRock(burial, recordedPenetration: PushApartRules.EmbeddedMinPenetrationMeters));
             Assert.False(PushApartRules.IsEmbeddedInRock(TerrainBurial.InDugSpace, recordedPenetration: 1.0f));
+        }
+
+        [Fact]
+        public void Shallow_pit_still_pushes_like_the_surface_but_is_never_stationed()
+        {
+            var burial = PushApartRules.Classify(true, -0.6, centerInRock: false, airAboveCenter: false);
+            Assert.Equal(TerrainBurial.AboveSurface, burial);
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -0.6));
+            Assert.True(PushApartRules.AllowsStationOnGiveUp(TerrainBurial.Buried, -3.0));
         }
 
         [Fact]
