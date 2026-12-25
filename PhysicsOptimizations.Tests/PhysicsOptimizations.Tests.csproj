@@ -21,6 +21,7 @@
     <Compile Include="..\PhysicsOptimizations\Modules\ThrusterClearanceRules.cs" Link="Linked\ThrusterClearanceRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\PushApartRules.cs" Link="Linked\PushApartRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Config\ConfigLoadRules.cs" Link="Linked\ConfigLoadRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\VanillaTrimRules.cs" Link="Linked\VanillaTrimRules.cs" />
   </ItemGroup>
 
 </Project>
