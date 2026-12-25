@@ -41,6 +41,13 @@ namespace PhysicsOptimizer.Modules
         public const float EmbeddedMinPenetrationMeters = 0.10f;
 
         /// <summary>
+        /// Penetration kept for a grid's contact frame: Havok sends one contact point per callback, so a later contact in
+        /// the same frame only replaces the stored one if it is deeper (more negative); a new frame starts over.
+        /// </summary>
+        public static float DeepestThisFrame(bool sameFrame, float storedDistance, float contactDistance) =>
+            sameFrame ? System.Math.Min(storedDistance, contactDistance) : contactDistance;
+
+        /// <summary>
         /// Centre in rock and the hull really pressed into the terrain. A centre point alone can fall inside a rock hump
         /// under a parked arch- or L-shaped ship that only rests on it.
         /// </summary>

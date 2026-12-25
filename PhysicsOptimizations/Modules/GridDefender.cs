@@ -242,8 +242,28 @@ namespace PhysicsOptimizer.Modules
         // Push-apart escape direction source: raw voxel contact normal cached per grid, independent of the arbitrator toggle
         private static readonly ConcurrentDictionary<long, Vector3D> _lastVoxelContactNormals = new();
 
-        // Push-apart context tracking: latest Havok contact penetration depth per grid (distance < 0 means penetrating)
+        // Push-apart context tracking: deepest Havok contact penetration of the latest contact frame per grid (distance < 0 means penetrating)
         private static readonly ConcurrentDictionary<long, float> _lastVoxelPenetrations = new();
+
+        // Frame of the stored penetration, so later contacts in the same frame keep the deepest one (GVK-Settings#916)
+        private struct PenetrationSample
+        {
+            public ulong Frame;
+            public float Distance;
+        }
+        private static readonly ConcurrentDictionary<long, PenetrationSample> _voxelPenetrationSamples = new();
+
+        /// <summary>
+        /// Stores a contact's penetration. Havok reports one contact point per callback, so the first contact of a frame
+        /// replaces the old value and later ones only keep it if they are deeper.
+        /// </summary>
+        private static void RecordContactPenetration(long gridId, float distance, ulong frame)
+        {
+            PenetrationSample sample = _voxelPenetrationSamples.AddOrUpdate(gridId,
+                new PenetrationSample { Frame = frame, Distance = distance },
+                (k, old) => new PenetrationSample { Frame = frame, Distance = PushApartRules.DeepestThisFrame(frame != 0 && old.Frame == frame, old.Distance, distance) });
+            _lastVoxelPenetrations[gridId] = sample.Distance;
+        }
 
         // Macroscopic terrain normal and altitude cache per colliding grid per frame: key = grid EntityId
         private struct MacroTerrainCacheEntry
@@ -286,6 +306,7 @@ namespace PhysicsOptimizer.Modules
             _lastImpactPositions.TryRemove(gridId, out _);
             _lastVoxelContactNormals.TryRemove(gridId, out _);
             _lastVoxelPenetrations.TryRemove(gridId, out _);
+            _voxelPenetrationSamples.TryRemove(gridId, out _);
             _macroTerrainCache.TryRemove(gridId, out _);
             _burialCache.TryRemove(gridId, out _);
         }
@@ -564,6 +585,7 @@ namespace PhysicsOptimizer.Modules
             _lastImpactPositions.Clear();
             _lastVoxelContactNormals.Clear();
             _lastVoxelPenetrations.Clear();
+            _voxelPenetrationSamples.Clear();
             _macroTerrainCache.Clear();
             _burialCache.Clear();
             _pushApartAttempts.Clear();
@@ -1453,6 +1475,7 @@ namespace PhysicsOptimizer.Modules
             _lastOwnVoxelContactFrames.TryRemove(id, out _);
             _lastVoxelContactNormals.TryRemove(id, out _);
             _lastVoxelPenetrations.TryRemove(id, out _);
+            _voxelPenetrationSamples.TryRemove(id, out _);
             _macroTerrainCache.TryRemove(id, out _);
             _pushApartAttempts.TryRemove(id, out _);
             _pushApartStoodDown.TryRemove(id, out _);
@@ -1633,10 +1656,6 @@ namespace PhysicsOptimizer.Modules
             {
                 if (currentFrame == lastFrame)
                 {
-                    if (!isWheelVoxel)
-                    {
-                        _lastVoxelPenetrations.AddOrUpdate(gridEntityId, distance, (k, old) => Math.Min(old, distance));
-                    }
                     contactCount = _consecutiveVoxelContactFrames.TryGetValue(gridEntityId, out int c) ? c : 0;
                     if (contactCount == 0) return;
                 }
@@ -1644,7 +1663,6 @@ namespace PhysicsOptimizer.Modules
                 {
                     contactCount = _consecutiveVoxelContactFrames.AddOrUpdate(gridEntityId, 1, (k, v) => v + 1);
                     _lastVoxelContactFrameTracker[gridEntityId] = currentFrame;
-                    if (!isWheelVoxel) _lastVoxelPenetrations[gridEntityId] = distance;
 
                     // Rolling drift window: reset start position every threshold cycle so drift doesn't monotonically accumulate forever
                     if (config.PushApartThreshold > 0 && contactCount % config.PushApartThreshold == 0)
@@ -1658,7 +1676,6 @@ namespace PhysicsOptimizer.Modules
                     _consecutiveVoxelContactFrames[gridEntityId] = 1;
                     _lastVoxelContactFrameTracker[gridEntityId] = currentFrame;
                     _voxelContactStartPositions[gridEntityId] = grid.PositionComp.WorldVolume.Center;
-                    if (!isWheelVoxel) _lastVoxelPenetrations[gridEntityId] = distance;
                 }
             }
             else
@@ -1667,7 +1684,6 @@ namespace PhysicsOptimizer.Modules
                 _consecutiveVoxelContactFrames[gridEntityId] = 1;
                 _lastVoxelContactFrameTracker[gridEntityId] = currentFrame;
                 _voxelContactStartPositions[gridEntityId] = grid.PositionComp.WorldVolume.Center;
-                if (!isWheelVoxel) _lastVoxelPenetrations[gridEntityId] = distance;
             }
 
             bool pushApartAllowed = !isWheelVoxel || !config.ExcludeWheelSubgridsFromPushApart;
@@ -2232,6 +2248,7 @@ namespace PhysicsOptimizer.Modules
             _lastImpactPositions.TryRemove(grid.EntityId, out _);
             _lastVoxelContactNormals.TryRemove(grid.EntityId, out _);
             _lastVoxelPenetrations.TryRemove(grid.EntityId, out _);
+            _voxelPenetrationSamples.TryRemove(grid.EntityId, out _);
             _burialCache.TryRemove(grid.EntityId, out _);
 
             if (config.EnableDebugLogging)
@@ -2374,6 +2391,7 @@ namespace PhysicsOptimizer.Modules
                     _lastImpactPositions.TryRemove(member.EntityId, out _);
                     _lastVoxelContactNormals.TryRemove(member.EntityId, out _);
                     _lastVoxelPenetrations.TryRemove(member.EntityId, out _);
+                    _voxelPenetrationSamples.TryRemove(member.EntityId, out _);
                     _consecutiveContactFrames[member.EntityId] = 0;
                     _consecutiveVoxelContactFrames.TryRemove(member.EntityId, out _);
                     _pushApartAttempts.TryRemove(member.EntityId, out _);
@@ -2416,6 +2434,7 @@ namespace PhysicsOptimizer.Modules
             _lastContactFrameTracker.TryRemove(gridEntityId, out _);
             _lastEscapes.TryRemove(gridEntityId, out _);
             _lastVoxelPenetrations.TryRemove(gridEntityId, out _);
+            _voxelPenetrationSamples.TryRemove(gridEntityId, out _);
             _lastVoxelContactNormals.TryRemove(gridEntityId, out _);
             _lastImpactPositions.TryRemove(gridEntityId, out _);
         }
@@ -3003,7 +3022,11 @@ namespace PhysicsOptimizer.Modules
                 }
                 foreach (var trackedId in _lastVoxelPenetrations.Keys)
                 {
-                    if (!HadVoxelContactWithin(trackedId, resetFrames)) _lastVoxelPenetrations.TryRemove(trackedId, out _);
+                    if (!HadVoxelContactWithin(trackedId, resetFrames))
+                    {
+                        _lastVoxelPenetrations.TryRemove(trackedId, out _);
+                        _voxelPenetrationSamples.TryRemove(trackedId, out _);
+                    }
                 }
                 foreach (var trackedId in _macroTerrainCache.Keys)
                 {
@@ -3239,7 +3262,7 @@ namespace PhysicsOptimizer.Modules
                         Vector3D contactWorldPos = __instance.ClusterToWorld(value.ContactPoint.Position);
                         _lastVoxelContactNormals[grid.EntityId] = gridForceDir;
                         _lastImpactPositions[grid.EntityId] = contactWorldPos;
-                        _lastVoxelPenetrations[grid.EntityId] = havokDist;
+                        RecordContactPenetration(grid.EntityId, havokDist, currentFrame);
                     }
 
                     // Voxel Normal Arbitrator: inspects all colliding grids (including wheels) in gravity to prevent "Voxel-Vice"

@@ -228,4 +228,26 @@ namespace PhysicsOptimizer.Tests
             Assert.True(PushApartRules.StandDownReleaseFrames(threshold) > (ulong)threshold);
         }
     }
+
+    public class ContactPenetrationTests
+    {
+        // One frame: three contact points arrive one callback at a time, the deepest in the middle
+        [Fact]
+        public void Deepest_contact_of_a_frame_is_kept_whatever_the_order()
+        {
+            float stored = PushApartRules.DeepestThisFrame(sameFrame: false, storedDistance: 0f, contactDistance: -0.02f);
+            stored = PushApartRules.DeepestThisFrame(true, stored, -0.35f);
+            stored = PushApartRules.DeepestThisFrame(true, stored, -0.01f);
+            Assert.Equal(-0.35f, stored);
+            Assert.True(PushApartRules.IsEmbeddedInRock(TerrainBurial.Buried, -stored));
+        }
+
+        [Fact]
+        public void A_new_frame_starts_over()
+        {
+            float stored = PushApartRules.DeepestThisFrame(false, -0.35f, -0.02f);
+            Assert.Equal(-0.02f, stored);
+            Assert.False(PushApartRules.IsEmbeddedInRock(TerrainBurial.Buried, -stored));
+        }
+    }
 }
