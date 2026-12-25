@@ -251,6 +251,7 @@ namespace PhysicsOptimizer.Modules
             public Vector3D SurfaceCenter;
             public double CenterAltDiff;
             public bool IsSubmerged;
+            public TerrainBurial Burial;
         }
 
         private static readonly ConcurrentDictionary<long, MacroTerrainCacheEntry> _macroTerrainCache = new();
@@ -3199,6 +3200,7 @@ namespace PhysicsOptimizer.Modules
                             Vector3D surfaceNormal;
                             double centerAltDiff = 0.0;
                             bool isSubmerged = false;
+                            TerrainBurial burial = TerrainBurial.AboveSurface;
 
                             if (planet != null)
                             {
@@ -3214,7 +3216,9 @@ namespace PhysicsOptimizer.Modules
                                     double centerDist = (gridCenter - planetCore).Length();
                                     double surfaceDist = (surfaceCenter - planetCore).Length();
                                     centerAltDiff = centerDist - surfaceDist;
-                                    isSubmerged = centerAltDiff < -0.3; // Grid center is submerged > 30cm below surface
+                                    // Sunk only if the centre is in undug rock: under the heightmap in a tunnel or pit is open air (GVK-Settings#916)
+                                    burial = GetTerrainBurial(grid, planet, currentFrame, out _, out _);
+                                    isSubmerged = centerAltDiff < -0.3 && PushApartRules.IsSubmergedForContactFix(burial);
 
                                     terrainCache = new MacroTerrainCacheEntry
                                     {
@@ -3222,7 +3226,8 @@ namespace PhysicsOptimizer.Modules
                                         SurfaceNormal = surfaceNormal,
                                         SurfaceCenter = surfaceCenter,
                                         CenterAltDiff = centerAltDiff,
-                                        IsSubmerged = isSubmerged
+                                        IsSubmerged = isSubmerged,
+                                        Burial = burial
                                     };
                                     _macroTerrainCache[grid.EntityId] = terrainCache;
                                 }
@@ -3231,6 +3236,7 @@ namespace PhysicsOptimizer.Modules
                                     surfaceNormal = terrainCache.SurfaceNormal;
                                     centerAltDiff = terrainCache.CenterAltDiff;
                                     isSubmerged = terrainCache.IsSubmerged;
+                                    burial = terrainCache.Burial;
                                 }
 
                                 newGridForceDir = (Vector3)surfaceNormal;
@@ -3258,9 +3264,10 @@ namespace PhysicsOptimizer.Modules
                                 // Same two-tier rule as push-apart: in pristine voxel regions a gravity-downward normal can
                                 // only be a Keen compression artifact pointing into the planet core, so invert it directly.
                                 // Pristine voxel regions cannot have overhangs/cave ceilings on heightmap planets.
-                                // Only carved/drilled regions require the confirmation raycast.
+                                // Only carved/drilled regions require the confirmation raycast: dug this session (region tracking),
+                                // or a grid in dug ground, which the voxels show even for digging done before a restart (GVK-Settings#916).
                                 MyVoxelBase voxelEnt = otherEnt as MyVoxelBase ?? rb.Entity as MyVoxelBase;
-                                bool hitAir = voxelEnt == null || !IsVoxelRegionModified(voxelEnt, contactPos);
+                                bool hitAir = voxelEnt == null || !PushApartRules.NeedsCeilingCheck(IsVoxelRegionModified(voxelEnt, contactPos), burial);
                                 if (!hitAir)
                                 {
                                     hitAir = true; // Assume air above unless raycast hits solid voxel

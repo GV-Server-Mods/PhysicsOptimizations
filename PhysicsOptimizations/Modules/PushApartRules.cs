@@ -50,5 +50,15 @@ namespace PhysicsOptimizer.Modules
 
         /// <summary>A construct with any static member (a station, a station's drill rig) is never pushed or converted.</summary>
         public static bool MayPushConstruct(bool anyMemberStatic, bool isPlayerRescue) => isPlayerRescue || !anyMemberStatic;
+
+        /// <summary>
+        /// The terrain contact fix may skip its ceiling check only where no digging is known: none this session,
+        /// and the grid is not in dug ground (which also finds digging done before a restart).
+        /// </summary>
+        public static bool NeedsCeilingCheck(bool regionDugThisSession, TerrainBurial burial) =>
+            regionDugThisSession || burial == TerrainBurial.InDugSpace || burial == TerrainBurial.BuriedUnderDigging;
+
+        /// <summary>The terrain contact fix treats a grid as sunk into terrain only when its centre is in undug rock.</summary>
+        public static bool IsSubmergedForContactFix(TerrainBurial burial) => burial == TerrainBurial.Buried;
     }
 }

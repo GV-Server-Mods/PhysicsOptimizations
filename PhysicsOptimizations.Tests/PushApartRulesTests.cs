@@ -93,4 +93,37 @@ namespace PhysicsOptimizer.Tests
             Assert.True(PushApartRules.MayPushConstruct(anyMemberStatic: true, isPlayerRescue: true));
         }
     }
+
+    public class TerrainContactFixTests
+    {
+        [Fact]
+        public void Tunnel_dug_before_a_restart_still_gets_the_ceiling_check()
+        {
+            // Region tracking is empty after a restart; the voxels still show the grid sits in dug ground.
+            Assert.True(PushApartRules.NeedsCeilingCheck(regionDugThisSession: false, TerrainBurial.InDugSpace));
+            Assert.True(PushApartRules.NeedsCeilingCheck(false, TerrainBurial.BuriedUnderDigging));
+        }
+
+        [Fact]
+        public void Digging_this_session_gets_the_ceiling_check_anywhere()
+        {
+            Assert.True(PushApartRules.NeedsCeilingCheck(true, TerrainBurial.AboveSurface));
+        }
+
+        [Fact]
+        public void Undug_terrain_keeps_the_fast_path()
+        {
+            Assert.False(PushApartRules.NeedsCeilingCheck(false, TerrainBurial.AboveSurface));
+            Assert.False(PushApartRules.NeedsCeilingCheck(false, TerrainBurial.Buried));
+        }
+
+        [Fact]
+        public void Only_a_centre_in_undug_rock_counts_as_sunk()
+        {
+            Assert.True(PushApartRules.IsSubmergedForContactFix(TerrainBurial.Buried));
+            Assert.False(PushApartRules.IsSubmergedForContactFix(TerrainBurial.InDugSpace));
+            Assert.False(PushApartRules.IsSubmergedForContactFix(TerrainBurial.BuriedUnderDigging));
+            Assert.False(PushApartRules.IsSubmergedForContactFix(TerrainBurial.AboveSurface));
+        }
+    }
 }
