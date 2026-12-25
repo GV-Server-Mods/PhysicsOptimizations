@@ -395,7 +395,7 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 
 ## 7. Complete Configuration Reference (`PhysicsOptimizer.cfg`)
 
-Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server folder via the Torch `Persistent<T>` serializer. Defaults below match the shipped code exactly. Debug-only diagnostics (`EnableDebugLogging` and both debug GPS marker draws) are additionally forced off on every plugin load, so enabling them at runtime lasts for the current session only.
+Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server folder via the Torch `Persistent<T>` serializer. Defaults below match the shipped code exactly. Debug-only diagnostics (`EnableDebugLogging` and both debug GPS marker draws) are additionally forced off on every plugin load, so enabling them at runtime lasts for the current session only. A file that does not read cleanly never falls back to the defaults (GVK-Settings#916): at startup the plugin runs with **every switch off** (the Keen fixes, Trigger Now limit and server conversion rights included), on `!phys reload` it keeps the settings already running. Either way the broken file is copied to `PhysicsOptimizer.cfg.broken-<date>-<time>` and the error is logged; fix the file and run `!phys reload`.
 
 ### General & Logging
 | Setting | Type | Default | Description |

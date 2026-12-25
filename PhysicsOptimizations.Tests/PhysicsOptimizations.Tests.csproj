@@ -20,6 +20,7 @@
     <Compile Include="..\PhysicsOptimizations\Modules\GridDefenderRules.cs" Link="Linked\GridDefenderRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\ThrusterClearanceRules.cs" Link="Linked\ThrusterClearanceRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\PushApartRules.cs" Link="Linked\PushApartRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Config\ConfigLoadRules.cs" Link="Linked\ConfigLoadRules.cs" />
   </ItemGroup>
 
 </Project>

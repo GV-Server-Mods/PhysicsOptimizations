@@ -407,8 +407,9 @@ namespace PhysicsOptimizer.Commands
                 return;
             }
 
-            Plugin.LoadConfig();
-            Context.Respond("[PhysicsOptimizer] Configuration reloaded from disk.");
+            Context.Respond(Plugin.LoadConfig()
+                ? "[PhysicsOptimizer] Configuration reloaded from disk."
+                : "[PhysicsOptimizer] Config file is broken; kept the running settings (copy and error in the Torch log). Fix the file and reload again.");
         }
 
         [Command("trim", "Shows Vanilla Trim settings and what was skipped at the last world load.")]
