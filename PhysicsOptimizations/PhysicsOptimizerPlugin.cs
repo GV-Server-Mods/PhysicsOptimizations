@@ -431,9 +431,9 @@ namespace PhysicsOptimizer
                 case ConfigLoadOutcome.KeepCurrent:
                     string keptCopy = BackUpBrokenConfig(configPath);
                     // The running settings stay, but nothing may write them over the broken file: not a toggle, the
-                    // settings screen, or Torch's save when the old wrapper is finalized at shutdown
+                    // settings screen, a change's auto-save, or Torch's save when the wrapper is finalized at shutdown
                     _configFileBroken = ConfigLoadRules.LocksFile(outcome);
-                    if (previous != null) GC.SuppressFinalize(previous);
+                    RetireConfigWrapper(previous);
                     RaiseConfigChanged();
                     Log.Error(parseError, LogSource, $"Config file {configPath} is broken; kept the running settings and nothing is saved to it. Copy saved as {keptCopy ?? "(copy failed)"}. Fix the file, then run !phys reload.");
                     return false;
@@ -467,9 +467,32 @@ namespace PhysicsOptimizer
                 _unsavedConfig = null;
                 _configFileBroken = false;
             }
-            // Torch's Persistent saves its data again when finalized: the replaced copy must not write old settings back later.
-            if (previous != null && !ReferenceEquals(previous, next)) GC.SuppressFinalize(previous);
+            // The replaced copy must not write old settings back later
+            if (!ReferenceEquals(previous, next)) RetireConfigWrapper(previous);
             RaiseConfigChanged();
+        }
+
+        /// <summary>
+        /// Stops a Persistent from ever writing PhysicsOptimizer.cfg again. Torch's Persistent saves 1 s after any
+        /// settings change and again when disposed or finalized, and its handler and timer are private: so point it
+        /// at a scratch file first, then Dispose unhooks the handler, stops the timer and makes its last save there.
+        /// The settings object it held stays usable.
+        /// </summary>
+        private static void RetireConfigWrapper(Persistent<PhysicsOptimizerConfig> wrapper)
+        {
+            if (wrapper == null) return;
+            string scratch = Path.Combine(Path.GetTempPath(), "PhysicsOptimizer-retired.cfg");
+            wrapper.Path = scratch;
+            wrapper.Dispose();
+            GC.SuppressFinalize(wrapper);
+            try
+            {
+                File.Delete(scratch);
+            }
+            catch (Exception)
+            {
+                // A scratch file left in the temp folder is harmless
+            }
         }
 
         /// <summary>Every switch off, including the fixes that ignore the master switch.</summary>
