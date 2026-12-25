@@ -31,5 +31,22 @@ namespace PhysicsOptimizer.Tests
         {
             Assert.Equal(ConfigLoadOutcome.CreateDefaults, ConfigLoadRules.Decide(false, false, false));
         }
+
+        [Theory]
+        [InlineData(ConfigLoadOutcome.KeepCurrent, true)]   // broke mid-session: running settings stay, file untouched
+        [InlineData(ConfigLoadOutcome.AllOff, true)]        // broken at startup
+        [InlineData(ConfigLoadOutcome.UseFile, false)]
+        [InlineData(ConfigLoadOutcome.CreateDefaults, false)]
+        public void A_broken_file_is_locked_until_a_reload_reads_it_cleanly(ConfigLoadOutcome outcome, bool locked)
+        {
+            Assert.Equal(locked, ConfigLoadRules.LocksFile(outcome));
+        }
+
+        [Fact]
+        public void Fixing_the_file_after_a_broken_start_unlocks_it()
+        {
+            Assert.True(ConfigLoadRules.LocksFile(ConfigLoadRules.Decide(fileExists: true, fileParsed: false, hasRunningConfig: false)));
+            Assert.False(ConfigLoadRules.LocksFile(ConfigLoadRules.Decide(fileExists: true, fileParsed: true, hasRunningConfig: false)));
+        }
     }
 }

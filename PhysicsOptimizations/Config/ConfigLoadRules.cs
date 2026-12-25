@@ -24,5 +24,12 @@ namespace PhysicsOptimizer.Config
             if (fileParsed) return ConfigLoadOutcome.UseFile;
             return hasRunningConfig ? ConfigLoadOutcome.KeepCurrent : ConfigLoadOutcome.AllOff;
         }
+
+        /// <summary>
+        /// A broken file, at startup or on a reload, is locked: no toggle, settings screen or shutdown save writes it
+        /// until a reload reads it cleanly. The copy set aside is then the only other record of the owner's settings.
+        /// </summary>
+        public static bool LocksFile(ConfigLoadOutcome outcome) =>
+            outcome == ConfigLoadOutcome.KeepCurrent || outcome == ConfigLoadOutcome.AllOff;
     }
 }

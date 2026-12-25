@@ -85,7 +85,7 @@ namespace PhysicsOptimizer.Views
                 else
                 {
                     string reason = Plugin != null && Plugin.ConfigFileBroken
-                        ? "The config file is broken, so nothing was saved and every feature stays off. Fix the file, then run !phys reload."
+                        ? "The config file is broken, so settings are locked and nothing was saved. Fix the file, then run !phys reload."
                         : "The configuration was not saved; see the Torch log.";
                     MessageBox.Show(reason, "Physics Optimizer", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }

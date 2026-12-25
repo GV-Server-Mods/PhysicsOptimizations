@@ -187,10 +187,10 @@ namespace PhysicsOptimizer.Commands
                 return;
             }
 
-            // A broken config file runs with every feature off and is never written: fix it and reload first (GVK-Settings#916)
+            // A broken config file is never written: fix it and reload first (GVK-Settings#916)
             if (Plugin.ConfigFileBroken)
             {
-                Context.Respond("[PhysicsOptimizer] Config file is broken, so every feature is off and nothing is saved. Fix the file, then run !phys reload.");
+                Context.Respond("[PhysicsOptimizer] Config file is broken, so settings are locked and nothing is saved. Fix the file, then run !phys reload.");
                 return;
             }
 
