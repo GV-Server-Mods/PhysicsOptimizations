@@ -120,10 +120,18 @@ namespace PhysicsOptimizer.Modules
             isMovingPart && !isMainGrid && toolOnItOrFurtherOut;
 
         /// <summary>
-        /// The terrain contact fix turns a contact outward only with no rock 1 m above the contact point: rock there is a
-        /// cave or tunnel ceiling (dug in any session), and turning a ceiling contact upward pushes the grid into it.
+        /// The terrain contact fix looks for a rock ceiling only in dug ground: a region dug this session, or a contact
+        /// more than a metre under the original surface (a tunnel or pit from any session). Untouched hillsides keep
+        /// master's behaviour: no ceiling read, the contact is turned.
         /// </summary>
-        public static bool ContactFixMayRedirect(bool rockAboveContact) => !rockAboveContact;
+        public static bool ContactFixChecksCeiling(bool regionDugThisSession, double contactAltDiff) =>
+            regionDugThisSession || contactAltDiff < -SurfaceMarginMeters;
+
+        /// <summary>
+        /// Where it checks, the terrain contact fix turns a contact outward only with no rock 1 m above the contact
+        /// point: rock there is a cave or tunnel ceiling, and turning a ceiling contact upward pushes the grid into it.
+        /// </summary>
+        public static bool ContactFixMayRedirect(bool checksCeiling, bool rockAboveContact) => !checksCeiling || !rockAboveContact;
 
         /// <summary>The terrain contact fix treats a grid as sunk into terrain only when its centre is in undug rock.</summary>
         public static bool IsSubmergedForContactFix(TerrainBurial burial) => burial == TerrainBurial.Buried;

@@ -192,14 +192,36 @@ namespace PhysicsOptimizer.Tests
         [Fact]
         public void Ceiling_contact_in_a_tunnel_is_left_alone_whenever_it_was_dug()
         {
-            // Rock 1 m above the contact point: a ceiling, even for a big ship outside with only its nose in an old tunnel.
-            Assert.False(PushApartRules.ContactFixMayRedirect(rockAboveContact: true));
+            // Contact 6 m under the original surface: dug ground from any session, and rock 1 m above it is a ceiling
+            bool checks = PushApartRules.ContactFixChecksCeiling(regionDugThisSession: false, contactAltDiff: -6.0);
+            Assert.True(checks);
+            Assert.False(PushApartRules.ContactFixMayRedirect(checks, rockAboveContact: true));
         }
 
         [Fact]
-        public void Open_terrain_contact_may_be_turned_outward()
+        public void Fresh_overhang_dug_this_session_is_checked_even_near_the_surface()
         {
-            Assert.True(PushApartRules.ContactFixMayRedirect(rockAboveContact: false));
+            bool checks = PushApartRules.ContactFixChecksCeiling(regionDugThisSession: true, contactAltDiff: -0.2);
+            Assert.True(checks);
+            Assert.False(PushApartRules.ContactFixMayRedirect(checks, rockAboveContact: true));
+        }
+
+        [Theory]
+        [InlineData(0.0)]
+        [InlineData(-0.5)]   // hull half a metre into a hillside
+        [InlineData(2.0)]
+        public void Untouched_hillside_is_never_checked_and_turns_as_on_master(double contactAltDiff)
+        {
+            // On a steep slope the point 1 m above the contact can be inside the hill: never read there
+            bool checks = PushApartRules.ContactFixChecksCeiling(regionDugThisSession: false, contactAltDiff);
+            Assert.False(checks);
+            Assert.True(PushApartRules.ContactFixMayRedirect(checks, rockAboveContact: true));
+        }
+
+        [Fact]
+        public void Open_dug_terrain_contact_may_be_turned_outward()
+        {
+            Assert.True(PushApartRules.ContactFixMayRedirect(checksCeiling: true, rockAboveContact: false));
         }
 
         [Fact]

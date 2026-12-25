@@ -3370,12 +3370,31 @@ namespace PhysicsOptimizer.Modules
                                 // Where there is no ceiling, a gravity-downward normal can only be a Keen compression artifact
                                 // pointing into the planet core, so invert it directly.
                                 MyVoxelBase voxelEnt = otherEnt as MyVoxelBase ?? rb.Entity as MyVoxelBase;
-                                // Ceiling check: read the voxel 1 m above the contact point. Heightmap terrain always has air straight
-                                // above its surface, so rock there means a cave or tunnel ceiling, dug in any session, whatever the
-                                // grid's centre is doing. Replaces a raycast that could miss a ceiling it started in (GVK-Settings#916).
-                                bool rockAbove = voxelEnt != null && IsPointInRock(voxelEnt, contactPos + (Vector3D)upVector * CeilingProbeMeters);
-                                PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelArbitratorRaycasts();
-                                bool hitAir = PushApartRules.ContactFixMayRedirect(rockAbove);
+                                // Ceiling check, in dug ground only (a region dug this session, or a contact more than a metre under
+                                // the original surface, dug in any session): read the voxel 1 m above the contact point; rock there is a
+                                // cave or tunnel ceiling. Untouched hillsides skip it, as on master (GVK-Settings#916).
+                                bool checksCeiling = false;
+                                if (voxelEnt != null)
+                                {
+                                    MyVoxelBase rootVoxel = voxelEnt.RootVoxel ?? voxelEnt;
+                                    bool dugThisSession = IsVoxelRegionModified(voxelEnt, contactPos) ||
+                                        (rootVoxel != voxelEnt && IsVoxelRegionModified(rootVoxel, contactPos));
+                                    double contactAltDiff = 0.0;
+                                    if (!dugThisSession && planet != null)
+                                    {
+                                        Vector3D core = planet.PositionComp.WorldVolume.Center;
+                                        Vector3D contactSurface = planet.GetClosestSurfacePointGlobal(ref contactPos);
+                                        contactAltDiff = (contactPos - core).Length() - (contactSurface - core).Length();
+                                    }
+                                    checksCeiling = PushApartRules.ContactFixChecksCeiling(dugThisSession, contactAltDiff);
+                                }
+                                bool rockAbove = false;
+                                if (checksCeiling)
+                                {
+                                    rockAbove = IsPointInRock(voxelEnt, contactPos + (Vector3D)upVector * CeilingProbeMeters);
+                                    PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementVoxelArbitratorRaycasts();
+                                }
+                                bool hitAir = PushApartRules.ContactFixMayRedirect(checksCeiling, rockAbove);
 
                                 if (hitAir)
                                 {
