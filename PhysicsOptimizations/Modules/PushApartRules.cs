@@ -124,11 +124,11 @@ namespace PhysicsOptimizer.Modules
 
         /// <summary>
         /// Whether the moving part touching rock is exempt. The main grid is the vehicle itself even when it hangs on
-        /// an upside-down rotor; any other moving part is exempt only if it, or a part further out along its joints,
-        /// carries a tool.
+        /// an upside-down rotor; any other part joined by a piston, rotor or hinge (either end) is exempt only if its
+        /// branch (the grids reached through joints without passing the main grid) carries a tool.
         /// </summary>
-        public static bool IsToolMovingPart(bool isMovingPart, bool isMainGrid, bool toolOnItOrFurtherOut) =>
-            isMovingPart && !isMainGrid && toolOnItOrFurtherOut;
+        public static bool IsToolMovingPart(bool isMovingPart, bool isMainGrid, bool toolInBranch) =>
+            isMovingPart && !isMainGrid && toolInBranch;
 
         /// <summary>
         /// The terrain contact fix looks for a rock ceiling only in dug ground: a region dug this session, or a contact
