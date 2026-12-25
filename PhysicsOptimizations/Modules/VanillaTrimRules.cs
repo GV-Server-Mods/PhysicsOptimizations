@@ -8,11 +8,17 @@ namespace PhysicsOptimizer.Modules
             master && vanillaTrim && turretTrim && weaponCoreLoaded;
 
         /// <summary>
-        /// Encounter density the procedural generator ran with. The trim zeroes it only while the generator loads and
-        /// puts the world's value back, so the save keeps it; for the rest of the session the generator runs as if 0.
+        /// Encounter density the procedural generator ran with: 0 whenever the trim forced it off this session.
         /// </summary>
         public static float EffectiveEncounterDensity(float worldSetting, bool forcedOffThisSession) =>
             forcedOffThisSession ? 0f : worldSetting;
+
+        /// <summary>
+        /// Encounter density written into a checkpoint. The trim keeps the live value at 0 for the session; a save gets
+        /// the world's own value back so the file keeps it, a joining player's world request keeps 0.
+        /// </summary>
+        public static float CheckpointEncounterDensity(bool isClientRequest, float checkpointValue, float forcedFrom) =>
+            !isClientRequest && checkpointValue == 0f && forcedFrom > 0f ? forcedFrom : checkpointValue;
 
         /// <summary>With no module able to produce anything, the generator need not track entities.</summary>
         public static bool GeneratorHasNothingToDo(bool economy, float asteroidDensity, float effectiveEncounterDensity) =>

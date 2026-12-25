@@ -31,6 +31,20 @@ namespace PhysicsOptimizer.Tests
     public class EncounterDensityTrimTests
     {
         [Fact]
+        public void Save_keeps_the_world_value_but_joining_players_get_0()
+        {
+            Assert.Equal(0.1f, VanillaTrimRules.CheckpointEncounterDensity(isClientRequest: false, checkpointValue: 0f, forcedFrom: 0.1f));
+            Assert.Equal(0f, VanillaTrimRules.CheckpointEncounterDensity(isClientRequest: true, checkpointValue: 0f, forcedFrom: 0.1f));
+        }
+
+        [Fact]
+        public void Checkpoint_untouched_when_not_forced_this_session()
+        {
+            Assert.Equal(0f, VanillaTrimRules.CheckpointEncounterDensity(false, 0f, forcedFrom: 0f));
+            Assert.Equal(0.5f, VanillaTrimRules.CheckpointEncounterDensity(false, 0.5f, forcedFrom: 0.1f));
+        }
+
+        [Fact]
         public void World_keeps_its_own_density_while_the_generator_runs_without_encounters()
         {
             // The world set 0.1; the trim zeroed it for the generator and put 0.1 back for the save.

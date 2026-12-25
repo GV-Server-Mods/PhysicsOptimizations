@@ -134,9 +134,11 @@ namespace PhysicsOptimizer.Modules
             RegisterPrefix(ctx, proceduralLoadData,
                 typeof(VanillaTrim), nameof(Prefix_ProceduralLoadData),
                 "MyProceduralWorldGenerator.LoadData");
-            RegisterSuffix(ctx, proceduralLoadData,
-                typeof(VanillaTrim), nameof(Suffix_ProceduralLoadData),
-                "MyProceduralWorldGenerator.LoadData");
+            RegisterSuffix(ctx,
+                typeof(MySession).GetMethod("GetCheckpoint", BindingFlags.Instance | BindingFlags.Public, null,
+                    new[] { typeof(string), typeof(bool) }, null),
+                typeof(VanillaTrim), nameof(Suffix_GetCheckpoint),
+                "MySession.GetCheckpoint");
 
             VanillaTrimBlocks.RegisterPatches(ctx);
         }
@@ -221,8 +223,8 @@ namespace PhysicsOptimizer.Modules
         /// Prefix hook on MyProceduralWorldGenerator.LoadData. Keen only serializes EncounterDensity when it is
         /// above 0 while its field default is 0.35, so a configured 0 is dropped on save and reloads as 0.35.
         /// Zeroing it here, right before the generator reads it, keeps the encounter module from loading. The
-        /// generator reads it only here and in our TrackEntity gate, so nothing else is affected. The suffix puts
-        /// the world's value back so the save keeps it (GVK-Settings#916).
+        /// generator reads it only here and in our TrackEntity gate, so nothing else is affected. It stays 0 for the
+        /// session, so joining players are sent 0 too; only the save gets the world's value back (GVK-Settings#916).
         /// </summary>
         public static void Prefix_ProceduralLoadData()
         {
@@ -238,20 +240,16 @@ namespace PhysicsOptimizer.Modules
         }
 
         /// <summary>
-        /// Suffix hook on MyProceduralWorldGenerator.LoadData. Gives the world its own encounter density back once the
-        /// generator has loaded without its encounter module. Left at 0, the save drops the value and the next load reads
-        /// Keen's 0.35, more than the world had set if it was lower (GVK-Settings#916).
+        /// Suffix hook on MySession.GetCheckpoint. Puts the world's own encounter density into the checkpoint a save
+        /// writes (a copy of the settings): left at 0, the save drops the value and the next load reads Keen's 0.35.
+        /// The live setting stays 0, and a joining player's world request (isClientRequest) keeps 0: a player's game
+        /// that sees a density above 0 places encounter asteroids locally that the server never has (GVK-Settings#916).
         /// </summary>
-        public static void Suffix_ProceduralLoadData()
+        public static void Suffix_GetCheckpoint(bool isClientRequest, MyObjectBuilder_Checkpoint __result)
         {
-            float worldValue = _forcedEncounterDensityFrom;
-            if (worldValue <= 0f) return;
-
-            var settings = MySession.Static?.Settings;
-            if (settings == null || settings.EncounterDensity != 0f) return;
-
-            settings.EncounterDensity = worldValue;
-            Log.Info(LogSource, $"Restored EncounterDensity {worldValue.ToString(CultureInfo.InvariantCulture)} after procedural generator load; the generator runs without encounters this session.");
+            var settings = __result?.Settings;
+            if (settings == null) return;
+            settings.EncounterDensity = VanillaTrimRules.CheckpointEncounterDensity(isClientRequest, settings.EncounterDensity, _forcedEncounterDensityFrom);
         }
 
         /// <summary>
