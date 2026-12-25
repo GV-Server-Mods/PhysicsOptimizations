@@ -16,7 +16,7 @@ namespace PhysicsOptimizer.Tests
             Assert.False(PushApartRules.IsEmbedded(burial));
             Assert.False(PushApartRules.AllowsSurfaceLift(burial));
             Assert.False(PushApartRules.UsesHeightmapNormal(burial));
-            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -30.0));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -30.0, asteroidDugSpace: false));
         }
 
         [Fact]
@@ -25,7 +25,7 @@ namespace PhysicsOptimizer.Tests
             var burial = PushApartRules.Classify(true, -4.0, centerInRock: false, airAboveCenter: false);
 
             Assert.Equal(TerrainBurial.InDugSpace, burial);
-            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -4.0));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -4.0, asteroidDugSpace: false));
         }
 
         [Fact]
@@ -48,7 +48,7 @@ namespace PhysicsOptimizer.Tests
             Assert.True(PushApartRules.IsEmbedded(burial));
             Assert.False(PushApartRules.AllowsSurfaceLift(burial));
             Assert.False(PushApartRules.UsesHeightmapNormal(burial));
-            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -40.0));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -40.0, asteroidDugSpace: false));
         }
 
         [Theory]
@@ -62,7 +62,7 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal(TerrainBurial.AboveSurface, burial);
             Assert.False(PushApartRules.IsEmbedded(burial));
             Assert.True(PushApartRules.UsesHeightmapNormal(burial));
-            Assert.Equal(altDiff >= 0.0, PushApartRules.AllowsStationOnGiveUp(burial, altDiff));
+            Assert.Equal(altDiff >= 0.0, PushApartRules.AllowsStationOnGiveUp(burial, altDiff, asteroidDugSpace: false));
         }
 
         [Fact]
@@ -86,8 +86,8 @@ namespace PhysicsOptimizer.Tests
         {
             var burial = PushApartRules.Classify(true, -0.6, centerInRock: false, airAboveCenter: false);
             Assert.Equal(TerrainBurial.AboveSurface, burial);
-            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -0.6));
-            Assert.True(PushApartRules.AllowsStationOnGiveUp(TerrainBurial.Buried, -3.0));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -0.6, asteroidDugSpace: false));
+            Assert.True(PushApartRules.AllowsStationOnGiveUp(TerrainBurial.Buried, -3.0, asteroidDugSpace: false));
         }
 
         [Fact]
@@ -359,10 +359,10 @@ namespace PhysicsOptimizer.Tests
         private const float EmbeddedDepth = 0.20f;
 
         private static Outcome Round(int attempts, TerrainBurial burial, double altDiff, float penetration,
-            bool startInRock, bool endInRock, bool endBuried, bool stationOnGiveUp = true)
+            bool startInRock, bool endInRock, bool endBuried, bool stationOnGiveUp = true, bool asteroidDugSpace = false)
         {
             if (attempts >= MaxAttempts)
-                return stationOnGiveUp && PushApartRules.AllowsStationOnGiveUp(burial, altDiff) ? Outcome.Stationed : Outcome.StoodDown;
+                return stationOnGiveUp && PushApartRules.AllowsStationOnGiveUp(burial, altDiff, asteroidDugSpace) ? Outcome.Stationed : Outcome.StoodDown;
 
             bool embedded = PushApartRules.IsEmbeddedInRock(burial, penetration);
             bool lift = PushApartRules.AllowsSurfaceLift(burial);
@@ -418,6 +418,42 @@ namespace PhysicsOptimizer.Tests
         {
             var log = Run(depth: 6.0, hasPlanet: false, altDiff: 0.0, airAbove: false, penetration: 0.4f, buriedAt: _ => false);
             Assert.Equal(new[] { Outcome.Nudged, Outcome.Nudged, Outcome.Nudged, Outcome.Stationed }, log);
+        }
+
+        [Fact]
+        public void Ship_wedged_in_a_dug_asteroid_tunnel_is_stood_down_not_stationed()
+        {
+            // No planet: counts as surface. Centre in open air, rock on four sides (walls, floor, ceiling), open both ends
+            var burial = PushApartRules.Classify(hasPlanet: false, 0.0, centerInRock: false, airAboveCenter: false);
+            bool dugSpace = PushApartRules.IsAsteroidDugSpace(centerInRock: false, directionsWithRock: 4);
+            Assert.True(dugSpace);
+            for (int attempts = 0; attempts < MaxAttempts; attempts++)
+                Assert.Equal(Outcome.SkippedEndInRock, Round(attempts, burial, 0.0, 0.3f, startInRock: false, endInRock: true, endBuried: false, asteroidDugSpace: dugSpace));
+            Assert.Equal(Outcome.StoodDown, Round(MaxAttempts, burial, 0.0, 0.3f, false, true, false, asteroidDugSpace: dugSpace));
+        }
+
+        [Fact]
+        public void Ship_stuck_on_the_outside_of_an_asteroid_is_still_stationed_as_before()
+        {
+            // Rock only below it: not a cave
+            bool dugSpace = PushApartRules.IsAsteroidDugSpace(centerInRock: false, directionsWithRock: 1);
+            Assert.False(dugSpace);
+            Assert.Equal(Outcome.Stationed, Round(MaxAttempts, TerrainBurial.AboveSurface, 0.0, 0.3f, false, true, false, asteroidDugSpace: dugSpace));
+        }
+
+        [Fact]
+        public void Grid_clipped_into_an_asteroid_is_not_a_cave_even_with_rock_all_round()
+        {
+            Assert.False(PushApartRules.IsAsteroidDugSpace(centerInRock: true, directionsWithRock: 6));
+        }
+
+        [Theory]
+        [InlineData(5.0, 17.5)]
+        [InlineData(0.0, 10.0)]
+        [InlineData(200.0, 100.0)]
+        public void Cave_check_looks_past_the_hull_and_stops_at_100m(double radius, double reach)
+        {
+            Assert.Equal(reach, PushApartRules.EnclosureReachMeters(radius), 3);
         }
 
         [Fact]

@@ -460,6 +460,42 @@ namespace PhysicsOptimizer.Modules
             return burial;
         }
 
+        /// <summary>The planet a voxel contact belongs to (a collision piece's root), or null for an asteroid.</summary>
+        private static MyPlanet PlanetOf(MyVoxelBase voxel) => (voxel?.RootVoxel ?? voxel) as MyPlanet;
+
+        private static readonly Vector3D[] EnclosureDirections =
+        {
+            Vector3D.Up, Vector3D.Down, Vector3D.Left, Vector3D.Right, Vector3D.Forward, Vector3D.Backward
+        };
+
+        /// <summary>
+        /// True if a grid on an asteroid sits in a cave or tunnel: its centre in open air and rock within reach along
+        /// most of the six axis directions. Only at give-up, so the column reads (1 m apart) are rare.
+        /// </summary>
+        private static bool IsInAsteroidDugSpace(MyVoxelBase voxel, MyCubeGrid grid)
+        {
+            if (voxel == null || grid == null) return false;
+            Vector3D center = grid.PositionComp.WorldVolume.Center;
+            bool centerInRock = IsPointInRock(voxel, center);
+            int directionsWithRock = 0;
+            if (!centerInRock)
+            {
+                double reach = PushApartRules.EnclosureReachMeters(grid.PositionComp.WorldVolume.Radius);
+                foreach (Vector3D dir in EnclosureDirections)
+                {
+                    for (double d = 1.0; d <= reach; d += 1.0)
+                    {
+                        if (IsPointInRock(voxel, center + dir * d))
+                        {
+                            directionsWithRock++;
+                            break;
+                        }
+                    }
+                }
+            }
+            return PushApartRules.IsAsteroidDugSpace(centerInRock, directionsWithRock);
+        }
+
         /// <summary>
         /// True if a point in a planet's rock would count as buried under undug rock (no open air up to the surface),
         /// the class that earns the lift to the surface.
@@ -1713,7 +1749,8 @@ namespace PhysicsOptimizer.Modules
                 double effectiveMaxDrift = Math.Max((double)config.PushApartMaxDrift, constructRadius * 0.10);
 
                 Vector3D gridCenter = grid.PositionComp.WorldVolume.Center;
-                MyPlanet planet = otherEntity as MyPlanet ?? MyGamePruningStructure.GetClosestPlanet(gridCenter);
+                // An asteroid has no planet: judging it against the nearest planet's heightmap made it always "above ground"
+                MyPlanet planet = PlanetOf(otherEntity as MyVoxelBase);
 
                 // Under the heightmap is not buried: a dug pit or tunnel is open air (GVK-Settings#916).
                 // Only a centre inside rock counts as submerged.
@@ -1847,7 +1884,7 @@ namespace PhysicsOptimizer.Modules
                 ? -Vector3D.Normalize(grid.Physics.Gravity)
                 : Vector3D.Up;
 
-            MyPlanet planet = contactVoxel as MyPlanet ?? MyGamePruningStructure.GetClosestPlanet(center);
+            MyPlanet planet = PlanetOf(contactVoxel);
             if (planet != null && useHeightmapNormal)
             {
                 Vector3D planetCore = planet.PositionComp.WorldVolume.Center;
@@ -2048,7 +2085,7 @@ namespace PhysicsOptimizer.Modules
 
                 // Burial is judged from the voxels, not the heightmap alone: a dug pit, trench or tunnel is open air (GVK-Settings#916)
                 Vector3D gridCenter = grid.PositionComp.WorldVolume.Center;
-                MyPlanet planet = contactVoxel as MyPlanet ?? MyGamePruningStructure.GetClosestPlanet(gridCenter);
+                MyPlanet planet = PlanetOf(contactVoxel);
                 TerrainBurial burial = GetTerrainBurial(grid, planet, currentFrame, out _, out double altDiff);
 
                 int attempts = _pushApartAttempts.TryGetValue(trackingId, out int a) ? a : 0;
@@ -2056,7 +2093,10 @@ namespace PhysicsOptimizer.Modules
                 {
                     // Escape-attempt cap: repeated failed pushes mean the direction is wrong (cliff face).
                     // Never stations a grid in dug ground: there the failure says nothing about being stuck in terrain.
-                    if (config.ConvertToStaticOnPushApartGiveUp && PushApartRules.AllowsStationOnGiveUp(burial, altDiff))
+                    // An asteroid has no heightmap to tell a dug tunnel from its outside: a centre in open air with rock on
+                    // most sides is a cave or tunnel, never stationed (GVK-Settings#916)
+                    bool asteroidDugSpace = planet == null && IsInAsteroidDugSpace(contactVoxel, grid);
+                    if (config.ConvertToStaticOnPushApartGiveUp && PushApartRules.AllowsStationOnGiveUp(burial, altDiff, asteroidDugSpace))
                     {
                         if (config.LogPushApartStationConversion || ShouldLog(_lastPushApartGiveUpLogFrames, trackingId, currentFrame, 300))
                         {
@@ -3300,7 +3340,8 @@ namespace PhysicsOptimizer.Modules
                         {
                             Vector3 upVector = -Vector3.Normalize((Vector3)gravity);
                             Vector3D contactPos = __instance.ClusterToWorld(value.ContactPoint.Position);
-                            MyPlanet planet = (otherEnt as MyPlanet) ?? (rb.Entity as MyPlanet) ?? MyGamePruningStructure.GetClosestPlanet(contactPos);
+                            // Contacts arrive from a planet's collision pieces: their root planet is free, the pruning lookup is not
+                            MyPlanet planet = PlanetOf(otherEnt as MyVoxelBase) ?? PlanetOf(rb.Entity as MyVoxelBase) ?? MyGamePruningStructure.GetClosestPlanet(contactPos);
 
                             Vector3 newGridForceDir;
                             Vector3D surfaceNormal;

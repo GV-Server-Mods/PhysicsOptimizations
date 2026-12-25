@@ -65,8 +65,19 @@ namespace PhysicsOptimizer.Modules
         /// Give-up station conversion only above the original surface or buried in undug rock: never in dug ground, a
         /// shallow pit (centre less than a metre under the surface, which still counts as surface for pushing) included.
         /// </summary>
-        public static bool AllowsStationOnGiveUp(TerrainBurial burial, double centerAltDiff) =>
-            burial == TerrainBurial.Buried || (burial == TerrainBurial.AboveSurface && centerAltDiff >= 0.0);
+        public static bool AllowsStationOnGiveUp(TerrainBurial burial, double centerAltDiff, bool asteroidDugSpace) =>
+            !asteroidDugSpace && (burial == TerrainBurial.Buried || (burial == TerrainBurial.AboveSurface && centerAltDiff >= 0.0));
+
+        /// <summary>
+        /// An asteroid has no heightmap, so it always counts as surface. A centre in open air with rock along at least
+        /// four of the six axis directions is a cave or tunnel (or a deep crater), never stationed; a centre in rock is
+        /// a grid clipped in, not a dug space.
+        /// </summary>
+        public static bool IsAsteroidDugSpace(bool centerInRock, int directionsWithRock) => !centerInRock && directionsWithRock >= 4;
+
+        /// <summary>How far the asteroid cave check looks for rock: past the hull and a margin, capped at 100 m.</summary>
+        public static double EnclosureReachMeters(double gridRadius) =>
+            System.Math.Min(100.0, System.Math.Max(0.0, gridRadius) * 1.5 + 10.0);
 
         /// <summary>
         /// Where a capped nudge may end. From open air it never ends with the centre in rock (pushed into a tunnel wall).
