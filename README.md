@@ -6,7 +6,7 @@
 * **Target Environment**: Space Engineers Dedicated Servers / Torch (Universal Standalone Plugin, battle-tested on GV: Deserts of Kharak)
 * **Package**: `GVK_PhysicsOptimizations.zip` (plugin DLL + manifest; Release builds carry no PDB and no local paths, Debug builds add the PDB)
 * **Build**: `dotnet build -c Release` from `PhysicsOptimizations/` (set `TorchDir` in the `.csproj` to your Torch folder); the build copies the zip into `<TorchDir>\Plugins` unless you add `-p:SkipTorchDeploy=true`
-* **Version**: 2.0.0 (in-log branding, `manifest.xml`, and `.csproj` `<Version>` all read 2.0.0)
+* **Version**: 2.1.0 (in-log branding, `manifest.xml`, and `.csproj` `<Version>` all read 2.1.0)
 
 ---
 

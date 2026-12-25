@@ -24,7 +24,7 @@ namespace PhysicsOptimizer.Commands
 
             var cfg = Plugin.Config;
             var sb = new StringBuilder();
-            sb.AppendLine("=== [Physics Optimizer Status v2.0.0] ===");
+            sb.AppendLine("=== [Physics Optimizer Status v2.1.0] ===");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "Plugin Master: {0}", cfg.Enabled));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "Physics Optimizations: {0}", cfg.EnablePhysicsOptimizations));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "Grid Defender: {0}", cfg.EnableGridDefender));
@@ -104,7 +104,7 @@ namespace PhysicsOptimizer.Commands
 
             var t = Plugin.Telemetry;
             var sb = new StringBuilder();
-            sb.AppendLine("=== [Physics Optimizer Live Telemetry v2.0.0] ===");
+            sb.AppendLine("=== [Physics Optimizer Live Telemetry v2.1.0] ===");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Server Sim Speed: {0:F2}", t.ServerSimulationSpeed));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Active Rigid Bodies: {0:N0}", t.ActiveRigidBodies));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Sleeping Rigid Bodies: {0:N0}", t.SleepingRigidBodies));
@@ -177,7 +177,7 @@ namespace PhysicsOptimizer.Commands
             Context.Respond(string.Format(CultureInfo.InvariantCulture, "[PhysicsOptimizer] Proximity merge complete: eliminated {0} redundant floating entities.", eliminated));
         }
 
-        [Command("toggle", "Toggles an individual optimization or feature. Usage: !phys toggle <all|wheels|mask|parkedsleep|sleep|ore|subgrids|utilitymask|toi|discretelarge|discretesmall|pmw|armor|pushapart|pushstation|normal|voxelarbdebug|thruster|thrustermode|cutout|debug|telemetry|wheelpushapart|wheelstabilizer|serverconvert|palette|modupdate|refineryqueue|timerlimit|trees|trim>")]
+        [Command("toggle", "Toggles an individual optimization or feature. Usage: !phys toggle <all|wheels|mask|parkedsleep|sleep|ore|subgridstabilizer|subgrids|utilitymask|toi|defender|speedthresholds|discretelarge|discretesmall|pmw|armor|pushapart|pushstation|rescue|normal|voxelarbdebug|thruster|thrustermode|cutout|debug|telemetry|wheelpushapart|wheelstabilizer|serverconvert|palette|modupdate|refineryqueue|timerlimit|trees|trim>")]
         [Permission(MyPromoteLevel.Admin)]
         public void Toggle(string featureName)
         {
@@ -360,7 +360,7 @@ namespace PhysicsOptimizer.Commands
                 case "trees":
                 case "treephysics":
                     cfg.DisableTreePhysics = !cfg.DisableTreePhysics;
-                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Tree physics removal is now {0} (applies to tree sectors as they load).", cfg.DisableTreePhysics ? "ENABLED" : "DISABLED");
+                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Tree physics removal is now {0} (on: trees already loaded lose collision at once; off: applies to tree sectors loaded from now on).", cfg.DisableTreePhysics ? "ENABLED" : "DISABLED");
                     break;
                 case "trim":
                 case "vanillatrim":
