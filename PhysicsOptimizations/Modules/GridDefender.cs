@@ -227,6 +227,8 @@ namespace PhysicsOptimizer.Modules
         private readonly ConcurrentDictionary<long, Vector3D> _voxelContactStartPositions = new();
         private readonly ConcurrentDictionary<long, ulong> _lastPushApartGateLogFrames = new();
         private readonly ConcurrentDictionary<long, int> _pushApartAttempts = new();
+        // Grids that gave up without being stationed: no more pushes until they stop asking for some time (value = last request frame).
+        private readonly ConcurrentDictionary<long, ulong> _pushApartStoodDown = new();
         private readonly ConcurrentDictionary<long, EscapeRecord> _lastEscapes = new();
 
         // Wheel subgrid cache: key=wheel subgrid id, value=base grid id (negative sentinel = not a wheel).
@@ -565,6 +567,7 @@ namespace PhysicsOptimizer.Modules
             _macroTerrainCache.Clear();
             _burialCache.Clear();
             _pushApartAttempts.Clear();
+            _pushApartStoodDown.Clear();
             _lastPushApartGiveUpLogFrames.Clear();
             _wheelBaseGridIds.Clear();
             _lastEscapes.Clear();
@@ -1452,6 +1455,7 @@ namespace PhysicsOptimizer.Modules
             _lastVoxelPenetrations.TryRemove(id, out _);
             _macroTerrainCache.TryRemove(id, out _);
             _pushApartAttempts.TryRemove(id, out _);
+            _pushApartStoodDown.TryRemove(id, out _);
             _lastPushApartGiveUpLogFrames.TryRemove(id, out _);
             _wheelBaseGridIds.TryRemove(id, out _);
             _lastEscapes.TryRemove(id, out _);
@@ -1991,6 +1995,13 @@ namespace PhysicsOptimizer.Modules
             else if (otherEntity is MyVoxelBase contactVoxel)
             {
                 long trackingId = grid.EntityId;
+
+                // Stood down after a give-up that did not station it: no new rounds while it stays stuck (GVK-Settings#916)
+                if (_pushApartStoodDown.ContainsKey(trackingId))
+                {
+                    _pushApartStoodDown[trackingId] = currentFrame;
+                    return;
+                }
                 ulong resetWindow = (ulong)Math.Max(10, config.PushApartThreshold * 2);
                 bool hasPriorEscape = _lastEscapes.TryGetValue(grid.EntityId, out EscapeRecord esc) && currentFrame <= esc.Frame + resetWindow;
 
@@ -2025,8 +2036,9 @@ namespace PhysicsOptimizer.Modules
                     {
                         if (ShouldLog(_lastPushApartGiveUpLogFrames, trackingId, currentFrame, 300))
                         {
-                            Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] '{grid.DisplayName}' ({trackingId}) reached attempt limit ({attempts}/{config.PushApartMaxAttempts}); give-up attempt limit reached ({(config.ConvertToStaticOnPushApartGiveUp ? "in dug ground, not stationed" : "stationing disabled")}).");
+                            Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] '{grid.DisplayName}' ({trackingId}) reached attempt limit ({attempts}/{config.PushApartMaxAttempts}); standing down until it leaves the terrain ({(config.ConvertToStaticOnPushApartGiveUp ? "in dug ground, not stationed" : "stationing disabled")}).");
                         }
+                        _pushApartStoodDown[trackingId] = currentFrame;
                     }
                     return;
                 }
@@ -2167,6 +2179,17 @@ namespace PhysicsOptimizer.Modules
                         recordedPenetration, config.PushApartEmbeddedDepth, clearance, pushSpeed,
                         distance, config.PushApartDistance, config.PushApartMaxNudgeDistance,
                         separationDir, resolvedDir, lockInfo));
+                }
+
+                // A nudge is applied blind: never one whose end point is in rock, which could also make the grid count as
+                // buried and earn the lift to the surface. The attempt still counts toward the give-up (GVK-Settings#916).
+                if (!PushApartRules.MayNudgeTo(liftToSurface, IsPointInRock(contactVoxel, gridCenter + separationDir * distance)))
+                {
+                    if (config.LogPushApartDiagnostics)
+                    {
+                        Log.Info(LogSource, $"[PUSH-APART DIAG] '{grid.DisplayName}' ({trackingId}) [SKIPPED - END IN ROCK] | Attempt: {attempts + 1}/{config.PushApartMaxAttempts}");
+                    }
+                    return;
                 }
 
                 // Reset clang rate tracking so that pre-push violent clanging does not echo into subsequent contacts
@@ -2384,6 +2407,7 @@ namespace PhysicsOptimizer.Modules
         public void ResetGridAttempts(long gridEntityId)
         {
             _pushApartAttempts.TryRemove(gridEntityId, out _);
+            _pushApartStoodDown.TryRemove(gridEntityId, out _);
             _consecutiveContactFrames.TryRemove(gridEntityId, out _);
             _consecutiveVoxelContactFrames.TryRemove(gridEntityId, out _);
             _lastContactFrameTracker.TryRemove(gridEntityId, out _);
@@ -2952,6 +2976,11 @@ namespace PhysicsOptimizer.Modules
                 foreach (var trackedId in _lastEscapes.Keys)
                 {
                     if (!HadVoxelContactWithin(trackedId, resetFrames)) _lastEscapes.TryRemove(trackedId, out _);
+                }
+                ulong standDownFrames = PushApartRules.StandDownReleaseFrames(_plugin?.Config?.PushApartThreshold ?? 25);
+                foreach (var kvp in _pushApartStoodDown)
+                {
+                    if (currentFrame > kvp.Value && currentFrame - kvp.Value > standDownFrames) _pushApartStoodDown.TryRemove(kvp.Key, out _);
                 }
                 foreach (var trackedId in _contactStartPositions.Keys)
                 {

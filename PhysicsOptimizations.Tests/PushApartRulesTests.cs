@@ -164,4 +164,31 @@ namespace PhysicsOptimizer.Tests
             Assert.False(FeatureGates.CutoutSuppression(false, true));
         }
     }
+
+    public class PushApartGiveUpTests
+    {
+        [Fact]
+        public void Nudge_that_would_end_in_rock_is_skipped()
+        {
+            Assert.False(PushApartRules.MayNudgeTo(liftToSurface: false, endPointInRock: true));
+            Assert.True(PushApartRules.MayNudgeTo(liftToSurface: false, endPointInRock: false));
+        }
+
+        [Fact]
+        public void Lift_to_the_surface_is_not_blocked_by_rock_on_the_way()
+        {
+            Assert.True(PushApartRules.MayNudgeTo(liftToSurface: true, endPointInRock: true));
+        }
+
+        [Theory]
+        [InlineData(25, 600UL)]
+        [InlineData(180, 720UL)]
+        [InlineData(0, 600UL)]
+        public void Stood_down_grid_is_released_only_after_it_stops_asking_for_a_while(int threshold, ulong expected)
+        {
+            // Requests come every threshold frames while it is stuck, so release must be longer than that.
+            Assert.Equal(expected, PushApartRules.StandDownReleaseFrames(threshold));
+            Assert.True(PushApartRules.StandDownReleaseFrames(threshold) > (ulong)threshold);
+        }
+    }
 }

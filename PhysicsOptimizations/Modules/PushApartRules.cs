@@ -48,6 +48,16 @@ namespace PhysicsOptimizer.Modules
         public static bool AllowsStationOnGiveUp(TerrainBurial burial) =>
             burial == TerrainBurial.AboveSurface || burial == TerrainBurial.Buried;
 
+        /// <summary>A capped nudge never ends with the grid centre in rock; the lift to the surface ends above it by design.</summary>
+        public static bool MayNudgeTo(bool liftToSurface, bool endPointInRock) => liftToSurface || !endPointInRock;
+
+        /// <summary>
+        /// A grid that gave up without being stationed stays stood down until it has not asked for a push for this many
+        /// frames (it left the terrain or was freed): at least 10 s, and four contact thresholds.
+        /// </summary>
+        public static ulong StandDownReleaseFrames(int pushApartThreshold) =>
+            (ulong)System.Math.Max(600, 4 * System.Math.Max(0, pushApartThreshold));
+
         /// <summary>A construct with any static member (a station, a station's drill rig) is never pushed or converted.</summary>
         public static bool MayPushConstruct(bool anyMemberStatic, bool isPlayerRescue) => isPlayerRescue || !anyMemberStatic;
 
