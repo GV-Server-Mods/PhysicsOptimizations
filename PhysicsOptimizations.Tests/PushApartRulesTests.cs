@@ -1,0 +1,74 @@
+using PhysicsOptimizer.Modules;
+using Xunit;
+
+namespace PhysicsOptimizer.Tests
+{
+    /// <summary>Push-apart terrain rules (GVK-Settings#916): the heightmap ignores digging.</summary>
+    public class PushApartBurialTests
+    {
+        [Fact]
+        public void Ship_in_a_tunnel_is_in_dug_space_not_buried()
+        {
+            // Centre 30m under the original surface, in open air.
+            var burial = PushApartRules.Classify(hasPlanet: true, centerAltDiff: -30.0, centerInRock: false, airAboveCenter: false);
+
+            Assert.Equal(TerrainBurial.InDugSpace, burial);
+            Assert.False(PushApartRules.IsEmbedded(burial));
+            Assert.False(PushApartRules.AllowsSurfaceLift(burial));
+            Assert.False(PushApartRules.UsesHeightmapNormal(burial));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial));
+        }
+
+        [Fact]
+        public void Base_dug_into_a_pit_is_in_dug_space()
+        {
+            var burial = PushApartRules.Classify(true, -4.0, centerInRock: false, airAboveCenter: false);
+
+            Assert.Equal(TerrainBurial.InDugSpace, burial);
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial));
+        }
+
+        [Fact]
+        public void Grid_clipped_into_undug_terrain_is_buried_and_lifted_to_the_surface()
+        {
+            var burial = PushApartRules.Classify(true, -3.0, centerInRock: true, airAboveCenter: false);
+
+            Assert.Equal(TerrainBurial.Buried, burial);
+            Assert.True(PushApartRules.IsEmbedded(burial));
+            Assert.True(PushApartRules.AllowsSurfaceLift(burial));
+            Assert.True(PushApartRules.UsesHeightmapNormal(burial));
+        }
+
+        [Fact]
+        public void Grid_clipped_into_a_mine_wall_is_freed_but_never_lifted_through_the_rock()
+        {
+            var burial = PushApartRules.Classify(true, -40.0, centerInRock: true, airAboveCenter: true);
+
+            Assert.Equal(TerrainBurial.BuriedUnderDigging, burial);
+            Assert.True(PushApartRules.IsEmbedded(burial));
+            Assert.False(PushApartRules.AllowsSurfaceLift(burial));
+            Assert.False(PushApartRules.UsesHeightmapNormal(burial));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial));
+        }
+
+        [Theory]
+        [InlineData(5.0)]
+        [InlineData(0.0)]
+        [InlineData(-0.5)] // within voxel smoothing of the surface
+        public void Grid_at_or_above_the_surface_in_air_keeps_surface_rules(double altDiff)
+        {
+            var burial = PushApartRules.Classify(true, altDiff, centerInRock: false, airAboveCenter: false);
+
+            Assert.Equal(TerrainBurial.AboveSurface, burial);
+            Assert.False(PushApartRules.IsEmbedded(burial));
+            Assert.True(PushApartRules.UsesHeightmapNormal(burial));
+            Assert.True(PushApartRules.AllowsStationOnGiveUp(burial));
+        }
+
+        [Fact]
+        public void No_planet_is_never_buried()
+        {
+            Assert.Equal(TerrainBurial.AboveSurface, PushApartRules.Classify(false, -100.0, true, false));
+        }
+    }
+}

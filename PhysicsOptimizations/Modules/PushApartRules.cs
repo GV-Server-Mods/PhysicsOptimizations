@@ -1,0 +1,51 @@
+namespace PhysicsOptimizer.Modules
+{
+    /// <summary>Where a grid sits relative to planet terrain, judged from the voxels themselves, not only the heightmap.</summary>
+    public enum TerrainBurial
+    {
+        /// <summary>Grid centre above the original surface, or no planet.</summary>
+        AboveSurface,
+        /// <summary>Grid centre inside rock under undug terrain: really clipped in.</summary>
+        Buried,
+        /// <summary>Grid centre inside rock, but there is open air between it and the surface (a mine or tunnel).</summary>
+        BuriedUnderDigging,
+        /// <summary>Grid centre under the original surface but in open air: a dug pit, trench or tunnel.</summary>
+        InDugSpace
+    }
+
+    /// <summary>
+    /// Push-apart decisions, kept free of game types for unit testing (GVK-Settings#916).
+    /// The planet heightmap ignores digging, so "under the surface" alone never means buried.
+    /// </summary>
+    public static class PushApartRules
+    {
+        /// <summary>A centre less than this far under the heightmap counts as at the surface (voxel smoothing).</summary>
+        public const double SurfaceMarginMeters = 1.0;
+
+        public static TerrainBurial Classify(bool hasPlanet, double centerAltDiff, bool centerInRock, bool airAboveCenter)
+        {
+            if (!hasPlanet) return TerrainBurial.AboveSurface;
+            if (centerInRock)
+            {
+                if (centerAltDiff >= 0.0) return TerrainBurial.AboveSurface;
+                return airAboveCenter ? TerrainBurial.BuriedUnderDigging : TerrainBurial.Buried;
+            }
+            return centerAltDiff < -SurfaceMarginMeters ? TerrainBurial.InDugSpace : TerrainBurial.AboveSurface;
+        }
+
+        /// <summary>Centre inside rock: rescue without waiting for penetration or clang, and ignore the drift gate.</summary>
+        public static bool IsEmbedded(TerrainBurial burial) =>
+            burial == TerrainBurial.Buried || burial == TerrainBurial.BuriedUnderDigging;
+
+        /// <summary>Only undug rock above the grid allows the uncapped lift to the heightmap surface.</summary>
+        public static bool AllowsSurfaceLift(TerrainBurial burial) => burial == TerrainBurial.Buried;
+
+        /// <summary>The heightmap normal is a valid escape direction only where nobody has dug.</summary>
+        public static bool UsesHeightmapNormal(TerrainBurial burial) =>
+            burial == TerrainBurial.AboveSurface || burial == TerrainBurial.Buried;
+
+        /// <summary>Give-up station conversion never happens under the surface in dug ground.</summary>
+        public static bool AllowsStationOnGiveUp(TerrainBurial burial) =>
+            burial == TerrainBurial.AboveSurface || burial == TerrainBurial.Buried;
+    }
+}

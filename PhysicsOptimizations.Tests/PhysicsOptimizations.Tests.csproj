@@ -19,6 +19,7 @@
     <Compile Include="..\PhysicsOptimizations\Modules\GameFixRules.cs" Link="Linked\GameFixRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\GridDefenderRules.cs" Link="Linked\GridDefenderRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\ThrusterClearanceRules.cs" Link="Linked\ThrusterClearanceRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\PushApartRules.cs" Link="Linked\PushApartRules.cs" />
   </ItemGroup>
 
 </Project>
