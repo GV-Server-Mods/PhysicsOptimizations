@@ -1580,7 +1580,8 @@ namespace PhysicsOptimizer.Modules
 
             bool isWheelGrid = IsWheelSubgrid(grid, out _);
             bool pushApartAllowed = !isWheelGrid || !config.ExcludeWheelSubgridsFromPushApart;
-            if (pushApartAllowed && impactGateOpen && driftGateOpen && config.EnablePushApart && contactCount >= config.PushApartThreshold)
+            if (pushApartAllowed && impactGateOpen && driftGateOpen && config.EnablePushApart && contactCount >= config.PushApartThreshold &&
+                PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), isPlayerRescue: false))
             {
                 TryPushApart(grid, otherGrid);
                 _consecutiveContactFrames[gridEntityId] = 0;
@@ -1643,6 +1644,13 @@ namespace PhysicsOptimizer.Modules
 
             if (pushApartAllowed && config.EnablePushApart && contactCount >= config.PushApartThreshold)
             {
+                // A station, or a drill rig on one, is never pushed: its grids touch voxels on purpose (GVK-Settings#916)
+                if (!PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), isPlayerRescue: false))
+                {
+                    _consecutiveVoxelContactFrames[gridEntityId] = 0;
+                    return;
+                }
+
                 MyCubeGrid topGrid = GridUtils.GetMainGrid(grid) ?? grid;
                 long constructId = topGrid.EntityId;
                 double constructRadius = topGrid.PositionComp.WorldVolume.Radius;
@@ -1858,6 +1866,10 @@ namespace PhysicsOptimizer.Modules
         {
             PhysicsOptimizerConfig config = _plugin?.Config;
             if (config == null || grid == null || otherEntity == null || grid.MarkedForClose || grid.Closed || otherEntity.MarkedForClose || otherEntity.Closed) return;
+
+            // Never move or station a construct that includes a station: GetMainGrid can pick the station itself
+            // when a piston or rotor rig is the grid touching terrain (GVK-Settings#916)
+            if (!PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), isPlayerRescue: false)) return;
 
             // Subgrids must delegate to the construct's main grid so the whole construct escapes together along one unified vector
             MyCubeGrid topGrid = GridUtils.GetMainGrid(grid) ?? grid;
@@ -2571,6 +2583,9 @@ namespace PhysicsOptimizer.Modules
                     }
 
                     if (grid.MarkedForClose || grid.Closed) continue;
+
+                    // Re-check at execution: a construct may have joined a station since the push was queued
+                    if (!PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), action.IsRescue)) continue;
 
                     if (action.ConvertToStatic)
                     {

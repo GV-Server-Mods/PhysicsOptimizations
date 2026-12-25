@@ -101,6 +101,26 @@ namespace PhysicsOptimizer.Utils
         }
 
         /// <summary>
+        /// True if the grid or any grid joined to it by pistons, rotors, hinges or wheels is static (a station,
+        /// or a drill rig on one). Allocation-free walk of the mechanical group.
+        /// </summary>
+        public static bool HasStaticMember(MyCubeGrid grid)
+        {
+            if (grid == null || grid.MarkedForClose || grid.Closed) return false;
+            if (grid.IsStatic) return true;
+
+            var group = MyCubeGridGroups.Static?.Mechanical?.GetGroup(grid);
+            if (group?.Nodes == null) return false;
+
+            foreach (var node in group.Nodes)
+            {
+                var g = node?.NodeData;
+                if (g != null && !g.MarkedForClose && !g.Closed && g.IsStatic) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// Gets the primary grid in a mechanical group (typically the main chassis or grid with the most blocks).
         /// Falls back to the provided grid if grouping is unavailable.
         /// </summary>

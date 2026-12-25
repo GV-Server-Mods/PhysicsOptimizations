@@ -47,5 +47,8 @@ namespace PhysicsOptimizer.Modules
         /// <summary>Give-up station conversion never happens under the surface in dug ground.</summary>
         public static bool AllowsStationOnGiveUp(TerrainBurial burial) =>
             burial == TerrainBurial.AboveSurface || burial == TerrainBurial.Buried;
+
+        /// <summary>A construct with any static member (a station, a station's drill rig) is never pushed or converted.</summary>
+        public static bool MayPushConstruct(bool anyMemberStatic, bool isPlayerRescue) => isPlayerRescue || !anyMemberStatic;
     }
 }

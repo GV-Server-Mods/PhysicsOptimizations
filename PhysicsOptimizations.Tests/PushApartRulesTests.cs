@@ -71,4 +71,26 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal(TerrainBurial.AboveSurface, PushApartRules.Classify(false, -100.0, true, false));
         }
     }
+
+    public class PushApartConstructTests
+    {
+        [Fact]
+        public void Station_drill_rig_is_never_pushed_even_when_the_rig_is_the_bigger_grid()
+        {
+            // The piston rig head is dynamic, the base is static: the construct has a static member.
+            Assert.False(PushApartRules.MayPushConstruct(anyMemberStatic: true, isPlayerRescue: false));
+        }
+
+        [Fact]
+        public void Ship_or_rover_with_no_static_member_may_be_pushed()
+        {
+            Assert.True(PushApartRules.MayPushConstruct(anyMemberStatic: false, isPlayerRescue: false));
+        }
+
+        [Fact]
+        public void Player_rescue_keeps_its_own_station_rules()
+        {
+            Assert.True(PushApartRules.MayPushConstruct(anyMemberStatic: true, isPlayerRescue: true));
+        }
+    }
 }
