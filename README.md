@@ -388,6 +388,8 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `modupdate` | Mod update check fix (`EnableModUpdateCheckFix`), applies at the next world load. |
 | `refineryqueue` | Refinery queue trim (`EnableRefineryQueueTrim`). |
 | `timerlimit` (`triggerlimit`) | Timer Trigger Now limit (`EnableTimerTriggerLimit`). |
+| `trees` (`treephysics`) | Tree & flora physics removal (`DisableTreePhysics`); applies to tree sectors as they load. |
+| `trim` (`vanillatrim`) | Vanilla Trim master (`EnableVanillaTrim`); the turret trim follows at once, skipped components and encounter density at the next restart. |
 
 ---
 
