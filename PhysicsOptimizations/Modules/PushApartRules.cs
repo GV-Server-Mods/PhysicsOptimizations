@@ -88,11 +88,36 @@ namespace PhysicsOptimizer.Modules
         public static bool MayPushConstruct(bool anyMemberStatic, bool isPlayerRescue) => isPlayerRescue || !anyMemberStatic;
 
         /// <summary>
-        /// Terrain contact by a moving part (drill arm, rotor or piston rig) never moves or stations the build carrying it:
-        /// it works in rock on purpose. The build's own body still counts.
+        /// Terrain contact by a moving part that carries a tool (a drill arm, a grinder on a hinge) never moves or
+        /// stations the build carrying it: it works in rock on purpose. Other moving parts (trailers, mech legs) and the
+        /// build's own body still count.
         /// </summary>
-        public static bool MayPushForTerrainContact(bool anyMemberStatic, bool contactGridIsMovingPart) =>
-            !anyMemberStatic && !contactGridIsMovingPart;
+        public static bool MayPushForTerrainContact(bool anyMemberStatic, bool contactGridIsToolMovingPart) =>
+            !anyMemberStatic && !contactGridIsToolMovingPart;
+
+        private static readonly string[] ToolNameParts = { "drill", "grinder", "welder", "multitool", "salvage" };
+
+        /// <summary>
+        /// True if a block subtype names a ship tool. Modded tools (ToolCore drills, grinders, welders and salvage beams)
+        /// are often conveyor sorters, so the vanilla tool type alone misses them.
+        /// </summary>
+        public static bool IsToolSubtype(string subtypeName)
+        {
+            if (string.IsNullOrEmpty(subtypeName)) return false;
+            foreach (string part in ToolNameParts)
+            {
+                if (subtypeName.IndexOf(part, System.StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Whether the moving part touching rock is exempt. The main grid is the vehicle itself even when it hangs on
+        /// an upside-down rotor; any other moving part is exempt only if it, or a part further out along its joints,
+        /// carries a tool.
+        /// </summary>
+        public static bool IsToolMovingPart(bool isMovingPart, bool isMainGrid, bool toolOnItOrFurtherOut) =>
+            isMovingPart && !isMainGrid && toolOnItOrFurtherOut;
 
         /// <summary>
         /// The terrain contact fix turns a contact outward only with no rock 1 m above the contact point: rock there is a

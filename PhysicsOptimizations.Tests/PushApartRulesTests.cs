@@ -115,21 +115,69 @@ namespace PhysicsOptimizer.Tests
         [Fact]
         public void Drill_arm_on_a_rover_working_in_rock_never_moves_or_stations_the_rover()
         {
-            // No station anywhere, but the grid in the rock is the moving side of a piston or rotor.
-            Assert.False(PushApartRules.MayPushForTerrainContact(anyMemberStatic: false, contactGridIsMovingPart: true));
+            // No station anywhere, but the grid in the rock is the moving side of a piston carrying a drill.
+            Assert.True(PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: false, toolOnItOrFurtherOut: true));
+            Assert.False(PushApartRules.MayPushForTerrainContact(anyMemberStatic: false, contactGridIsToolMovingPart: true));
         }
 
         [Fact]
         public void Rig_docked_to_a_station_by_connector_is_never_pushed()
         {
             // The connector puts the station in the rig's physical group, so it has a static member.
-            Assert.False(PushApartRules.MayPushForTerrainContact(anyMemberStatic: true, contactGridIsMovingPart: false));
+            Assert.False(PushApartRules.MayPushForTerrainContact(anyMemberStatic: true, contactGridIsToolMovingPart: false));
         }
 
         [Fact]
         public void Vehicle_body_in_the_rock_may_still_be_freed()
         {
-            Assert.True(PushApartRules.MayPushForTerrainContact(anyMemberStatic: false, contactGridIsMovingPart: false));
+            Assert.True(PushApartRules.MayPushForTerrainContact(anyMemberStatic: false, contactGridIsToolMovingPart: false));
+        }
+
+        [Fact]
+        public void Trailer_on_a_hinge_or_a_mech_leg_is_rescued_again()
+        {
+            // Moving side of a hinge with no tool on it or further out
+            bool exempt = PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: false, toolOnItOrFurtherOut: false);
+            Assert.False(exempt);
+            Assert.True(PushApartRules.MayPushForTerrainContact(anyMemberStatic: false, contactGridIsToolMovingPart: exempt));
+        }
+
+        [Fact]
+        public void Piston_segment_whose_drill_is_further_out_is_exempt()
+        {
+            // Piston, then hinge, then drill head: the bare piston segment in the rock still belongs to the drill arm
+            Assert.True(PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: false, toolOnItOrFurtherOut: true));
+        }
+
+        [Fact]
+        public void Chassis_on_an_upside_down_rotor_is_the_vehicle_not_a_moving_part()
+        {
+            // Rotor base on a small grid, rotor head on the chassis: the chassis holds a head block but is the main grid
+            bool exempt = PushApartRules.IsToolMovingPart(isMovingPart: true, isMainGrid: true, toolOnItOrFurtherOut: true);
+            Assert.False(exempt);
+            Assert.True(PushApartRules.MayPushForTerrainContact(false, exempt));
+        }
+
+        [Fact]
+        public void Grid_with_no_joint_head_is_not_a_moving_part()
+        {
+            Assert.False(PushApartRules.IsToolMovingPart(isMovingPart: false, isMainGrid: false, toolOnItOrFurtherOut: true));
+        }
+
+        [Theory]
+        [InlineData("LargeBlockDrill", true)]
+        [InlineData("GVK_SmallShipGrinder", true)]
+        [InlineData("GVK_LargeShipWelderReskin", true)]
+        [InlineData("LaserMultitool_Beam", true)]
+        [InlineData("GVK_LargeSalvageBeamTurret", true)]
+        [InlineData("LargeHingeHead", false)]
+        [InlineData("LargeBlockArmorBlock", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void Tool_blocks_are_known_by_name_too(string subtype, bool isTool)
+        {
+            // ToolCore tools are conveyor sorters, so the vanilla tool type alone would miss them
+            Assert.Equal(isTool, PushApartRules.IsToolSubtype(subtype));
         }
 
         [Fact]

@@ -1767,7 +1767,7 @@ namespace PhysicsOptimizer.Modules
                     // A station, a rig on one or a ship docked to one is never pushed, and neither is a build whose moving part
                     // (drill arm, rotor or piston rig) is the grid in the rock: it works there on purpose (GVK-Settings#916).
                     // Checked only here, once per contact cycle: both walk the grid or its group, too costly per contact point.
-                    if (PushApartRules.MayPushForTerrainContact(GridUtils.HasStaticMember(grid), GridUtils.IsMovingPart(grid)))
+                    if (PushApartRules.MayPushForTerrainContact(GridUtils.HasStaticMember(grid), GridUtils.IsToolMovingPart(grid)))
                     {
                         TryPushApart(grid, otherEntity);
                     }
