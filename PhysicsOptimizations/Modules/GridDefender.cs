@@ -415,8 +415,6 @@ namespace PhysicsOptimizer.Modules
 
         private static readonly ConcurrentDictionary<long, BurialCacheEntry> _burialCache = new();
         private const ulong BurialCacheFrames = 10;
-        private const double BurialColumnStepMeters = 2.0;
-        private const int BurialColumnMaxSamples = 64; // deeper than 128m under the surface is never lifted to it
 
         [ThreadStatic]
         private static MyStorageData _voxelProbeData;
@@ -516,14 +514,13 @@ namespace PhysicsOptimizer.Modules
             Vector3D delta = to - from;
             double length = delta.Length();
             if (length < 1e-3) return false;
-            int samples = (int)Math.Ceiling(length / BurialColumnStepMeters);
-            if (samples > BurialColumnMaxSamples) return true;
+            if (PushApartRules.ColumnTooDeepToCheck(length)) return true;
             Vector3D dir = delta / length;
-            double step = length / samples;
-            // Stop a metre short of the heightmap point: the surface itself is the solid/air boundary.
-            for (double d = step; d < length - 1.0; d += step)
+            // Every half metre near the centre (a shallow pit or trench floor), then every 2 m (GVK-Settings#916)
+            int samples = PushApartRules.ColumnSampleCount(length);
+            for (int i = 0; i < samples; i++)
             {
-                if (!IsPointInRock(voxel, from + dir * d)) return true;
+                if (!IsPointInRock(voxel, from + dir * PushApartRules.ColumnSampleDistance(i))) return true;
             }
             return false;
         }

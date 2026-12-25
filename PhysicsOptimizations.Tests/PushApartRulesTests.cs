@@ -337,6 +337,42 @@ namespace PhysicsOptimizer.Tests
         }
     }
 
+    public class BurialColumnTests
+    {
+        [Theory]
+        [InlineData(1.5, 2)]    // shallow trench: reads 0.5 and 1.0 m above the centre (was none)
+        [InlineData(2.0, 3)]    // 0.5, 1.0, 1.5
+        [InlineData(1.0, 1)]
+        [InlineData(0.9, 0)]    // within a metre of the surface: no reads
+        [InlineData(4.5, 8)]    // 0.5 .. 4.0
+        [InlineData(10.5, 11)]  // then 6, 8, 10
+        public void Shallow_columns_are_read_every_half_metre(double length, int expected)
+        {
+            int count = PushApartRules.ColumnSampleCount(length);
+            Assert.Equal(expected, count);
+            for (int i = 0; i < count; i++)
+                Assert.True(PushApartRules.ColumnSampleDistance(i) <= length - 0.5 + 1e-9);
+        }
+
+        [Fact]
+        public void Grid_clipped_into_a_1_5m_trench_floor_is_not_buried()
+        {
+            // A read above the centre finds the trench's open air: rock with air above it, never lifted
+            Assert.True(PushApartRules.ColumnSampleCount(1.5) > 0);
+            var burial = PushApartRules.Classify(true, -1.5, centerInRock: true, airAboveCenter: true);
+            Assert.False(PushApartRules.AllowsSurfaceLift(burial));
+            Assert.False(PushApartRules.AllowsStationOnGiveUp(burial, -1.5, asteroidDugSpace: false));
+        }
+
+        [Fact]
+        public void Columns_deeper_than_128m_are_not_read()
+        {
+            Assert.True(PushApartRules.ColumnTooDeepToCheck(130.0));
+            Assert.False(PushApartRules.ColumnTooDeepToCheck(128.0));
+            Assert.Equal(69, PushApartRules.ColumnSampleCount(128.0));
+        }
+    }
+
     public class ContactPenetrationTests
     {
         // One frame: three contact points arrive one callback at a time, the deepest in the middle

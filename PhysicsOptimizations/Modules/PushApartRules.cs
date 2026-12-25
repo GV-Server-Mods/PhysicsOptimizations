@@ -33,6 +33,25 @@ namespace PhysicsOptimizer.Modules
             return centerAltDiff < -SurfaceMarginMeters ? TerrainBurial.InDugSpace : TerrainBurial.AboveSurface;
         }
 
+        /// <summary>
+        /// Where the "air above a buried centre" check reads the voxels: every 0.5 m for the first 4 m above the centre
+        /// (a shallow pit or trench floor), then every 2 m, stopping half a metre short of the heightmap point, which is
+        /// itself the solid/air boundary. A centre less than a metre under the surface gets no reads.
+        /// </summary>
+        public static double ColumnSampleDistance(int index) => index < 8 ? 0.5 * (index + 1) : 4.0 + 2.0 * (index - 7);
+
+        /// <summary>How many column reads fit below the stop point for a centre this far under the heightmap.</summary>
+        public static int ColumnSampleCount(double columnLength)
+        {
+            double stop = columnLength - 0.5;
+            if (stop < 0.5) return 0;
+            if (stop < 4.0) return (int)System.Math.Floor(stop / 0.5 + 1e-9);
+            return 8 + (int)System.Math.Floor((stop - 4.0) / 2.0 + 1e-9);
+        }
+
+        /// <summary>Deeper than 128 m under the surface the column is not read and counts as open: never lifted that far.</summary>
+        public static bool ColumnTooDeepToCheck(double columnLength) => columnLength > 128.0;
+
         /// <summary>Centre inside rock: rescue without waiting for penetration or clang, and ignore the drift gate.</summary>
         public static bool IsEmbedded(TerrainBurial burial) =>
             burial == TerrainBurial.Buried || burial == TerrainBurial.BuriedUnderDigging;
