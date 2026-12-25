@@ -1607,10 +1607,13 @@ namespace PhysicsOptimizer.Modules
 
             bool isWheelGrid = IsWheelSubgrid(grid, out _);
             bool pushApartAllowed = !isWheelGrid || !config.ExcludeWheelSubgridsFromPushApart;
-            if (pushApartAllowed && impactGateOpen && driftGateOpen && config.EnablePushApart && contactCount >= config.PushApartThreshold &&
-                PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), isPlayerRescue: false))
+            if (pushApartAllowed && impactGateOpen && driftGateOpen && config.EnablePushApart && contactCount >= config.PushApartThreshold)
             {
-                TryPushApart(grid, otherGrid);
+                // The station check walks the whole group: once per contact cycle, never per contact point
+                if (PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), isPlayerRescue: false))
+                {
+                    TryPushApart(grid, otherGrid);
+                }
                 _consecutiveContactFrames[gridEntityId] = 0;
             }
         }
@@ -1671,14 +1674,6 @@ namespace PhysicsOptimizer.Modules
 
             if (pushApartAllowed && config.EnablePushApart && contactCount >= config.PushApartThreshold)
             {
-                // A station, a rig on one or a ship docked to one is never pushed, and neither is a build whose moving part
-                // (drill arm, rotor or piston rig) is the grid in the rock: it works there on purpose (GVK-Settings#916)
-                if (!PushApartRules.MayPushForTerrainContact(GridUtils.HasStaticMember(grid), GridUtils.IsMovingPart(grid)))
-                {
-                    _consecutiveVoxelContactFrames[gridEntityId] = 0;
-                    return;
-                }
-
                 MyCubeGrid topGrid = GridUtils.GetMainGrid(grid) ?? grid;
                 long constructId = topGrid.EntityId;
                 double constructRadius = topGrid.PositionComp.WorldVolume.Radius;
@@ -1736,7 +1731,13 @@ namespace PhysicsOptimizer.Modules
 
                 if (driftGateOpen && qualifyForRescue)
                 {
-                    TryPushApart(grid, otherEntity);
+                    // A station, a rig on one or a ship docked to one is never pushed, and neither is a build whose moving part
+                    // (drill arm, rotor or piston rig) is the grid in the rock: it works there on purpose (GVK-Settings#916).
+                    // Checked only here, once per contact cycle: both walk the grid or its group, too costly per contact point.
+                    if (PushApartRules.MayPushForTerrainContact(GridUtils.HasStaticMember(grid), GridUtils.IsMovingPart(grid)))
+                    {
+                        TryPushApart(grid, otherEntity);
+                    }
                     _consecutiveVoxelContactFrames[gridEntityId] = 0;
                 }
                 else if (config.LogPushApartDiagnostics && ShouldLog(_lastPushApartGateLogFrames, gridEntityId, currentFrame, 60))
