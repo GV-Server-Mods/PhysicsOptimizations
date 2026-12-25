@@ -37,6 +37,16 @@ namespace PhysicsOptimizer.Modules
         public static bool IsEmbedded(TerrainBurial burial) =>
             burial == TerrainBurial.Buried || burial == TerrainBurial.BuriedUnderDigging;
 
+        /// <summary>Havok contact penetration a grid with its centre in rock still needs before it counts as embedded.</summary>
+        public const float EmbeddedMinPenetrationMeters = 0.10f;
+
+        /// <summary>
+        /// Centre in rock and the hull really pressed into the terrain. A centre point alone can fall inside a rock hump
+        /// under a parked arch- or L-shaped ship that only rests on it.
+        /// </summary>
+        public static bool IsEmbeddedInRock(TerrainBurial burial, float recordedPenetration) =>
+            IsEmbedded(burial) && recordedPenetration >= EmbeddedMinPenetrationMeters;
+
         /// <summary>Only undug rock above the grid allows the uncapped lift to the heightmap surface.</summary>
         public static bool AllowsSurfaceLift(TerrainBurial burial) => burial == TerrainBurial.Buried;
 

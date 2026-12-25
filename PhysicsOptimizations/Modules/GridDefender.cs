@@ -1690,7 +1690,6 @@ namespace PhysicsOptimizer.Modules
                 // Under the heightmap is not buried: a dug pit or tunnel is open air (GVK-Settings#916).
                 // Only a centre inside rock counts as submerged.
                 TerrainBurial burial = GetTerrainBurial(grid, planet, currentFrame, out _, out _);
-                bool isMacroSubmerged = PushApartRules.IsEmbedded(burial);
 
                 float effectiveDistance = distance;
                 if (_lastVoxelPenetrations.TryGetValue(gridEntityId, out float recordedDist))
@@ -1700,6 +1699,8 @@ namespace PhysicsOptimizer.Modules
 
                 // A grid is wedged if Havok reports contact penetration at or beyond the configured threshold (default 0.20m).
                 float recordedPenetration = effectiveDistance < -0.001f ? -effectiveDistance : 0f;
+                // Centre in rock plus at least some real contact: a resting arch over a rock hump is not embedded
+                bool isMacroSubmerged = PushApartRules.IsEmbeddedInRock(burial, recordedPenetration);
                 bool isMeshPenetrated = config.PushApartEmbeddedDepth <= 0f
                     ? recordedPenetration > 0.001f
                     : recordedPenetration >= config.PushApartEmbeddedDepth;
@@ -2061,12 +2062,12 @@ namespace PhysicsOptimizer.Modules
                     }
                 }
 
-                // Centre in rock skips the resting guard; only undug rock above allows the uncapped lift to the surface
-                bool isMacroSubmerged = PushApartRules.IsEmbedded(burial);
-                bool liftToSurface = PushApartRules.AllowsSurfaceLift(burial);
-
                 _lastVoxelPenetrations.TryGetValue(trackingId, out float contactDist);
                 float recordedPenetration = contactDist < -0.001f ? -contactDist : 0f;
+
+                // Centre in rock with real contact skips the resting guard; only undug rock above allows the uncapped lift to the surface
+                bool isMacroSubmerged = PushApartRules.IsEmbeddedInRock(burial, recordedPenetration);
+                bool liftToSurface = PushApartRules.AllowsSurfaceLift(burial);
                 bool isMeshPenetrated = config.PushApartEmbeddedDepth <= 0f
                     ? recordedPenetration > 0.001f
                     : recordedPenetration >= config.PushApartEmbeddedDepth;

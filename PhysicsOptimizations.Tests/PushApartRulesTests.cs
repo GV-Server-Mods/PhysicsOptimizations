@@ -66,6 +66,22 @@ namespace PhysicsOptimizer.Tests
         }
 
         [Fact]
+        public void Arch_ship_resting_over_a_rock_hump_is_not_embedded()
+        {
+            // Centre point inside the hump, hull only resting on it.
+            var burial = PushApartRules.Classify(true, -2.0, centerInRock: true, airAboveCenter: false);
+            Assert.False(PushApartRules.IsEmbeddedInRock(burial, recordedPenetration: 0.02f));
+        }
+
+        [Fact]
+        public void Grid_with_centre_in_rock_and_hull_pressed_in_is_embedded()
+        {
+            var burial = PushApartRules.Classify(true, -2.0, centerInRock: true, airAboveCenter: false);
+            Assert.True(PushApartRules.IsEmbeddedInRock(burial, recordedPenetration: PushApartRules.EmbeddedMinPenetrationMeters));
+            Assert.False(PushApartRules.IsEmbeddedInRock(TerrainBurial.InDugSpace, recordedPenetration: 1.0f));
+        }
+
+        [Fact]
         public void No_planet_is_never_buried()
         {
             Assert.Equal(TerrainBurial.AboveSurface, PushApartRules.Classify(false, -100.0, true, false));
