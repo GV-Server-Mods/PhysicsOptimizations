@@ -126,4 +126,34 @@ namespace PhysicsOptimizer.Tests
             Assert.False(PushApartRules.IsSubmergedForContactFix(TerrainBurial.AboveSurface));
         }
     }
+
+    public class FeatureGateTests
+    {
+        [Fact]
+        public void Master_switch_off_stops_push_apart_contact_fix_and_armor()
+        {
+            Assert.False(FeatureGates.PushApart(master: false, defender: true, pushApart: true));
+            Assert.False(FeatureGates.TerrainContactFix(false, true, true));
+            Assert.False(FeatureGates.ArmorShielding(false, true, true));
+        }
+
+        [Fact]
+        public void Grid_defender_off_stops_push_apart_contact_fix_and_armor()
+        {
+            Assert.False(FeatureGates.PushApart(master: true, defender: false, pushApart: true));
+            Assert.False(FeatureGates.TerrainContactFix(true, false, true));
+            Assert.False(FeatureGates.ArmorShielding(true, false, true));
+        }
+
+        [Fact]
+        public void Each_feature_runs_only_with_all_its_switches_on()
+        {
+            Assert.True(FeatureGates.PushApart(true, true, true));
+            Assert.True(FeatureGates.TerrainContactFix(true, true, true));
+            Assert.True(FeatureGates.ArmorShielding(true, true, true));
+            Assert.False(FeatureGates.PushApart(true, true, false));
+            Assert.False(FeatureGates.TerrainContactFix(true, true, false));
+            Assert.False(FeatureGates.ArmorShielding(true, true, false));
+        }
+    }
 }

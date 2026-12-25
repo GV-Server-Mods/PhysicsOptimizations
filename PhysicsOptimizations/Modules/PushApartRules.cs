@@ -61,4 +61,15 @@ namespace PhysicsOptimizer.Modules
         /// <summary>The terrain contact fix treats a grid as sunk into terrain only when its centre is in undug rock.</summary>
         public static bool IsSubmergedForContactFix(TerrainBurial burial) => burial == TerrainBurial.Buried;
     }
+
+    /// <summary>
+    /// Which switches stop which Grid Defender feature (GVK-Settings#916). The master switch and the Grid Defender
+    /// switch stop every feature under them, each feature's own switch stops only that feature.
+    /// </summary>
+    public static class FeatureGates
+    {
+        public static bool PushApart(bool master, bool defender, bool pushApart) => master && defender && pushApart;
+        public static bool TerrainContactFix(bool master, bool defender, bool arbitrator) => master && defender && arbitrator;
+        public static bool ArmorShielding(bool master, bool defender, bool armor) => master && defender && armor;
+    }
 }

@@ -304,6 +304,11 @@ namespace PhysicsOptimizer.Modules
         public void UpdateConfig(PhysicsOptimizerConfig config)
         {
             SyncVoxelFakes();
+            // The queue only drains while the master switch is on: drop pushes queued before it went off
+            if (config != null && !config.Enabled)
+            {
+                while (_pushQueue.TryDequeue(out _)) { }
+            }
         }
 
         public void OnEntityAdded(MyEntity entity)
@@ -2585,6 +2590,9 @@ namespace PhysicsOptimizer.Modules
 
                     if (grid.MarkedForClose || grid.Closed) continue;
 
+                    // Push-apart switched off (master, Grid Defender or its own switch) since queueing: drop it; rescues keep running
+                    if (!action.IsRescue && (config == null || !FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart))) continue;
+
                     // Re-check at execution: a construct may have joined a station since the push was queued
                     if (!PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), action.IsRescue)) continue;
 
@@ -3115,9 +3123,12 @@ namespace PhysicsOptimizer.Modules
                     UpdateCollisionContext(gridLocal.EntityId, __instance.ClusterToWorld(value.ContactPoint.Position));
                 }
 
-                bool arbitratorEnabled = config != null && config.EnableVoxelNormalArbitrator;
-                if (config == null)
+                // Master switch off: nothing below runs (GVK-Settings#916)
+                if (config == null || !config.Enabled)
                     return true;
+
+                bool arbitratorEnabled = FeatureGates.TerrainContactFix(config.Enabled, config.EnableGridDefender, config.EnableVoxelNormalArbitrator);
+                bool pushApartEnabled = FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart);
 
                 if (__instance.Entity is not MyCubeGrid grid || grid.MarkedForClose || grid.Closed)
                     return true;
@@ -3400,7 +3411,7 @@ namespace PhysicsOptimizer.Modules
                         }
                     }
 
-                    if (currentFrame > 0 && config.EnablePushApart && !grid.IsStatic)
+                    if (currentFrame > 0 && pushApartEnabled && !grid.IsStatic)
                     {
                         MyVoxelBase voxel = (otherRb.Entity as MyVoxelBase) ?? (rb.Entity as MyVoxelBase);
                         if (voxel != null)
@@ -3413,7 +3424,7 @@ namespace PhysicsOptimizer.Modules
                 else if (otherEnt is MyCubeGrid otherGrid && !otherGrid.IsStatic && !grid.IsStatic)
                 {
                     ulong currentFrame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
-                    if (currentFrame > 0 && config.EnablePushApart)
+                    if (currentFrame > 0 && pushApartEnabled)
                     {
                         PhysicsOptimizerPlugin.Instance?.GridDefender?.RecordGridContactFrame(grid, otherGrid, config);
                     }
@@ -3475,7 +3486,7 @@ namespace PhysicsOptimizer.Modules
             if (info.Amount <= 0f || info.Type != MyDamageType.Deformation) return;
 
             PhysicsOptimizerConfig config = PhysicsOptimizerPlugin.Instance?.Config;
-            if (config == null || !config.EnableLayeredArmorOcclusion) return;
+            if (config == null || !FeatureGates.ArmorShielding(config.Enabled, config.EnableGridDefender, config.EnableLayeredArmorOcclusion)) return;
 
             if (target is MySlimBlock slimBlock && slimBlock.CubeGrid != null)
             {

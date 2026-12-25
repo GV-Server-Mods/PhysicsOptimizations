@@ -356,7 +356,7 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 
 | Token | Toggles |
 | :--- | :--- |
-| `all` | Master plugin toggle (`Enabled`). |
+| `all` | Master plugin toggle (`Enabled`). Off stops every feature except the Keen fixes, Trigger Now limit and server conversion rights, which have their own switches. |
 | `wheels` | Wheel & Suspension Optimizer. |
 | `mask` | Symmetrical wheel broadphase masking. |
 | `parkedsleep` | Parked rover suspension sleep. |
@@ -368,6 +368,7 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `speedthresholds` (`speedtoi`) | Dynamic speed-based quality thresholds. |
 | `discretelarge` (`largediscrete`) | Forced discrete collision for qualifying large grids. |
 | `discretesmall` (`smalldiscrete`) | Forced discrete collision for qualifying small grids. |
+| `defender` (`griddefender`) | Grid Defender (`EnableGridDefender`). Off stops collision damage defense, push-apart, the voxel normal arbitrator and layered armor occlusion. |
 | `pmw` | PMW missile damage allowance. |
 | `armor` | Layered armor occlusion. |
 | `anticlang` | Anti-clang vibration arrest. |
@@ -397,7 +398,7 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 ### General & Logging
 | Setting | Type | Default | Description |
 | :--- | :---: | :---: | :--- |
-| `Enabled` | `bool` | `true` | Master plugin toggle. |
+| `Enabled` | `bool` | `true` | Master plugin toggle. Off stops every feature except the Keen fixes, Trigger Now limit and server conversion rights. |
 | `EnablePhysicsOptimizations` | `bool` | `true` | Master toggle gating all Tab-1 physics optimization modules (wheels, sleep, ore, subgrids, TOI, thrusters). |
 | `EnableDebugLogging` | `bool` | `false` | Enables verbose trace logging in the Torch console. |
 | `EnablePeriodicConsoleTelemetry` | `bool` | `true` | Periodically prints a telemetry heartbeat to the server log. |
@@ -469,7 +470,7 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 ### Module 6: Grid Defender
 | Setting | Type | Default | Description |
 | :--- | :---: | :---: | :--- |
-| `EnableGridDefender` | `bool` | `true` | Master toggle for the deformation defense engine pipeline. |
+| `EnableGridDefender` | `bool` | `true` | Master toggle for the deformation defense engine pipeline, push-apart, the voxel normal arbitrator and layered armor occlusion. |
 | `MaxDeformationVelocity` | `float` | `110.0` | Extreme-velocity ceiling (m/s): non-missile impacts **above** this speed are suppressed with damping (anti-freeze). |
 | `MinDrivingVelocity` | `float` | `10.0` | Low-speed floor (m/s) below which collisions are suppressed as docking bumps. |
 | `ProtectShipsAgainstRamming` | `bool` | `true` | Suppresses grid-on-grid ramming damage. |
