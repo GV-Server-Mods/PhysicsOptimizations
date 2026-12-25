@@ -58,8 +58,15 @@ namespace PhysicsOptimizer.Modules
         public static ulong StandDownReleaseFrames(int pushApartThreshold) =>
             (ulong)System.Math.Max(600, 4 * System.Math.Max(0, pushApartThreshold));
 
-        /// <summary>A construct with any static member (a station, a station's drill rig) is never pushed or converted.</summary>
+        /// <summary>A construct with any static member (a station, a drill rig on one, a ship docked to one) is never pushed or converted.</summary>
         public static bool MayPushConstruct(bool anyMemberStatic, bool isPlayerRescue) => isPlayerRescue || !anyMemberStatic;
+
+        /// <summary>
+        /// Terrain contact by a moving part (drill arm, rotor or piston rig) never moves or stations the build carrying it:
+        /// it works in rock on purpose. The build's own body still counts.
+        /// </summary>
+        public static bool MayPushForTerrainContact(bool anyMemberStatic, bool contactGridIsMovingPart) =>
+            !anyMemberStatic && !contactGridIsMovingPart;
 
         /// <summary>
         /// The terrain contact fix may skip its ceiling check only where no digging is known: none this session,

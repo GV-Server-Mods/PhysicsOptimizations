@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Sandbox.Game.Entities;
+using Sandbox.Game.Entities.Blocks;
 using VRage.Game;
 using VRage.Game.ModAPI;
 using VRageMath;
@@ -101,21 +102,41 @@ namespace PhysicsOptimizer.Utils
         }
 
         /// <summary>
-        /// True if the grid or any grid joined to it by pistons, rotors, hinges or wheels is static (a station,
-        /// or a drill rig on one). Allocation-free walk of the mechanical group.
+        /// True if the grid or any grid physically joined to it is static: a station, a drill rig on one (pistons, rotors,
+        /// hinges, wheels), or a ship or rig docked to one by connector. Allocation-free walk of the physical group,
+        /// which holds the mechanical links too.
         /// </summary>
         public static bool HasStaticMember(MyCubeGrid grid)
         {
             if (grid == null || grid.MarkedForClose || grid.Closed) return false;
             if (grid.IsStatic) return true;
 
-            var group = MyCubeGridGroups.Static?.Mechanical?.GetGroup(grid);
+            var group = MyCubeGridGroups.Static?.Physical?.GetGroup(grid);
             if (group?.Nodes == null) return false;
 
             foreach (var node in group.Nodes)
             {
                 var g = node?.NodeData;
                 if (g != null && !g.MarkedForClose && !g.Closed && g.IsStatic) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// True if the grid is the moving side of a piston, rotor or hinge (it carries the head block of a joint whose
+        /// base sits on another grid): a drill arm or other moving part. Suspension wheels are not counted.
+        /// </summary>
+        public static bool IsMovingPart(MyCubeGrid grid)
+        {
+            if (grid == null || grid.MarkedForClose || grid.Closed) return false;
+
+            foreach (MyCubeBlock block in grid.GetFatBlocks())
+            {
+                if (block is MyAttachableTopBlockBase top && !(block is MyWheel))
+                {
+                    var stator = top.Stator;
+                    if (stator != null && stator.CubeGrid != null && stator.CubeGrid != grid) return true;
+                }
             }
             return false;
         }

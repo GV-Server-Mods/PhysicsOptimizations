@@ -1671,8 +1671,9 @@ namespace PhysicsOptimizer.Modules
 
             if (pushApartAllowed && config.EnablePushApart && contactCount >= config.PushApartThreshold)
             {
-                // A station, or a drill rig on one, is never pushed: its grids touch voxels on purpose (GVK-Settings#916)
-                if (!PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), isPlayerRescue: false))
+                // A station, a rig on one or a ship docked to one is never pushed, and neither is a build whose moving part
+                // (drill arm, rotor or piston rig) is the grid in the rock: it works there on purpose (GVK-Settings#916)
+                if (!PushApartRules.MayPushForTerrainContact(GridUtils.HasStaticMember(grid), GridUtils.IsMovingPart(grid)))
                 {
                     _consecutiveVoxelContactFrames[gridEntityId] = 0;
                     return;

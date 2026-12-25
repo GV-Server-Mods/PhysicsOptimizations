@@ -88,6 +88,26 @@ namespace PhysicsOptimizer.Tests
         }
 
         [Fact]
+        public void Drill_arm_on_a_rover_working_in_rock_never_moves_or_stations_the_rover()
+        {
+            // No station anywhere, but the grid in the rock is the moving side of a piston or rotor.
+            Assert.False(PushApartRules.MayPushForTerrainContact(anyMemberStatic: false, contactGridIsMovingPart: true));
+        }
+
+        [Fact]
+        public void Rig_docked_to_a_station_by_connector_is_never_pushed()
+        {
+            // The connector puts the station in the rig's physical group, so it has a static member.
+            Assert.False(PushApartRules.MayPushForTerrainContact(anyMemberStatic: true, contactGridIsMovingPart: false));
+        }
+
+        [Fact]
+        public void Vehicle_body_in_the_rock_may_still_be_freed()
+        {
+            Assert.True(PushApartRules.MayPushForTerrainContact(anyMemberStatic: false, contactGridIsMovingPart: false));
+        }
+
+        [Fact]
         public void Player_rescue_keeps_its_own_station_rules()
         {
             Assert.True(PushApartRules.MayPushConstruct(anyMemberStatic: true, isPlayerRescue: true));
