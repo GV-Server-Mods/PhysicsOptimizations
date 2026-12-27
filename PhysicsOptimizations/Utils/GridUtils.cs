@@ -149,40 +149,18 @@ namespace PhysicsOptimizer.Utils
 
         /// <summary>True if any landing gear of this build is locked, to the ground included.</summary>
         public static bool HasLockedLandingGear(MyCubeGrid grid) =>
-            AnyMember(grid, g => g.GridSystems?.LandingSystem is { TotalGearCount: > 0 } gears && gears.GetAttachedEntities().Count > 0);
+            AnyMember(grid, g => g.GridSystems?.LandingSystem?.Locked is VRage.MyMultipleEnabledEnum.AllEnabled or VRage.MyMultipleEnabledEnum.Mixed);
 
         /// <summary>
-        /// True if a player flies this build or sits in any seat, bed or cryo chamber of it. The control system alone
-        /// misses passengers and everybody who logged off in a seat. NPC pilots do not count.
+        /// The player who owns most of the main grid, 0 for an NPC or nobody, or <see cref="PushApartRules.UnclearOwner"/>.
+        /// A turret or wheel of somebody else on the ship never decides.
         /// </summary>
-        public static bool HasPlayerAboard(MyCubeGrid grid) => AnyMember(grid, IsPlayerAboard);
-
-        private static bool IsPlayerAboard(MyCubeGrid grid)
+        public static long AnchorOwnerOf(MyCubeGrid grid)
         {
-            if (grid.GridSystems?.ControlSystem?.IsControlled ?? false) return true;
-            foreach (MyCockpit seat in grid.OccupiedBlocks)
-            {
-                if (IsPlayerIdentity(seat?.Pilot?.GetPlayerIdentityId() ?? 0L)) return true;
-            }
-            return false;
-        }
-
-        /// <summary>The player who owns most of this build, or 0 if that is an NPC or nobody.</summary>
-        public static long PlayerOwnerOf(MyCubeGrid grid)
-        {
-            long owner = 0L;
-            AnyMember(grid, g =>
-            {
-                List<long> owners = g.BigOwners;
-                for (int i = 0; owners != null && i < owners.Count; i++)
-                {
-                    if (!IsPlayerIdentity(owners[i])) continue;
-                    owner = owners[i];
-                    return true;
-                }
-                return false;
-            });
-            return owner;
+            List<long> owners = GetMainDynamicGrid(grid)?.BigOwners;
+            if (owners != null && owners.Count > 0) return PushApartRules.AnchorOwner(owners, IsPlayerIdentity);
+            // A bare armor hull has no owner of its own
+            return AnyMember(grid, g => PushApartRules.AnchorOwner(g.BigOwners, IsPlayerIdentity) != 0L) ? PushApartRules.UnclearOwner : 0L;
         }
 
         private static bool IsPlayerIdentity(long identityId) =>

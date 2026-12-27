@@ -135,9 +135,7 @@ namespace PhysicsOptimizer.Tests
         [InlineData(PairHold.Joined)]
         [InlineData(PairHold.Station)]
         [InlineData(PairHold.Docked)]
-        [InlineData(PairHold.LandingGear)]
-        [InlineData(PairHold.Crewed)]
-        public void Docked_locked_and_crewed_ships_are_left_alone_and_the_log_says_why(PairHold hold)
+        public void Docked_ships_are_left_alone_and_the_log_says_why(PairHold hold)
         {
             var sim = new Sim();
             sim.World.Hold = hold;
@@ -149,18 +147,71 @@ namespace PhysicsOptimizer.Tests
         }
 
         [Fact]
-        public void Leaving_the_cockpit_does_not_get_anyone_pushed_or_anchored_at_once()
+        public void Undocking_gives_a_stuck_pair_its_pushes()
         {
             var sim = new Sim();
-            sim.World.Hold = PairHold.Crewed;
+            sim.World.Hold = PairHold.Docked;
             sim.Run(300, 100);
             sim.World.Hold = PairHold.None;
-            sim.Run(3500, 100);
-            Assert.Equal(sim.All.Count, sim.Count(PairAction.Hold));
-            Assert.Equal(PairHold.CrewLeft, sim.All.Last().Hold);
-
-            sim.Run(400, 100);
+            sim.Run(300, 100);
             Assert.Equal(3, sim.Count(PairAction.Push));
+            Assert.Equal(PairAction.Anchor, sim.All.Last().Action);
+        }
+
+        /// <summary>Owner, 2026-12-27: a player in a seat must not stop the push or the anchor.</summary>
+        [Fact]
+        public void Players_aboard_do_not_stop_a_push_or_an_anchor()
+        {
+            Assert.Equal(new[] { "None", "Joined", "Station", "Docked" }, Enum.GetNames(typeof(PairHold)));
+            foreach (string file in new[] { "StuckShipWorld.cs", "ShipPairTracker.cs" })
+            {
+                string source = Source("Modules", file);
+                Assert.DoesNotContain("Crew", source);
+                Assert.DoesNotContain("Aboard", source);
+            }
+        }
+
+        [Fact]
+        public void Only_the_ship_with_locked_landing_gear_stays_put()
+        {
+            string push = Method(Source("Modules", "GridDefender.cs"), "private bool TryPushOffShip(");
+            Assert.Contains("HasLockedLandingGear(grid)", push);
+            Assert.DoesNotContain("HasLockedLandingGear(other)", push);
+            Assert.DoesNotContain("LandingGear", Method(Source("Modules", "StuckShipWorld.cs"), "public PairHold HoldFor("));
+        }
+
+        [Fact]
+        public void The_owner_is_the_main_grids_and_a_tie_with_a_player_anchors_nothing()
+        {
+            const long npc = 100, alice = 7, bob = 8;
+            Func<long, bool> isPlayer = id => id < npc;
+            Assert.Equal(alice, PushApartRules.AnchorOwner(new[] { alice }, isPlayer));
+            Assert.Equal(0, PushApartRules.AnchorOwner(new[] { npc }, isPlayer));
+            Assert.Equal(0, PushApartRules.AnchorOwner(new[] { npc, npc + 1 }, isPlayer));
+            Assert.Equal(0, PushApartRules.AnchorOwner(new long[0], isPlayer));
+            Assert.Equal(0, PushApartRules.AnchorOwner(null, isPlayer));
+            Assert.Equal(PushApartRules.UnclearOwner, PushApartRules.AnchorOwner(new[] { alice, bob }, isPlayer));
+            Assert.Equal(PushApartRules.UnclearOwner, PushApartRules.AnchorOwner(new[] { npc, alice }, isPlayer));
+            Assert.False(PushApartRules.MayAnchorPair(PushApartRules.UnclearOwner, PushApartRules.UnclearOwner));
+
+            string owner = Method(Source("Utils", "GridUtils.cs"), "public static long AnchorOwnerOf(");
+            Assert.True(owner.IndexOf("GetMainDynamicGrid(grid)?.BigOwners", StringComparison.Ordinal) < owner.IndexOf("AnyMember(", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public void Wheels_count_as_part_of_their_ship()
+        {
+            string build = Method(Source("Modules", "StuckShipWorld.cs"), "public long BuildOf(");
+            Assert.DoesNotContain("IsWheelSubgrid", build);
+            Assert.Contains("GetMainDynamicGrid(grid)", build);
+        }
+
+        [Fact]
+        public void The_free_space_check_has_a_limit_and_then_finds_no_room()
+        {
+            string source = Source("Modules", "StuckShipWorld.cs");
+            Assert.Contains("_cellTests = 0;", Method(source, "public bool HasRoom("));
+            Assert.Contains("if (++_cellTests > MaxCellTests) return true;", Method(source, "private bool EntersGrid("));
         }
 
         [Fact]
@@ -231,7 +282,7 @@ namespace PhysicsOptimizer.Tests
         public void Grids_that_do_not_count_are_ignored()
         {
             var sim = new Sim();
-            sim.World.Builds[ShipB] = 0; // gone, a station by now, or an excluded wheel
+            sim.World.Builds[ShipB] = 0; // gone, or a station by now
             sim.Run(600, 100);
             Assert.Empty(sim.All);
         }
@@ -369,7 +420,7 @@ namespace PhysicsOptimizer.Tests
         {
             Assert.Contains("HasRoom(grid, other, direction * meters)", Method(Source("Modules", "GridDefender.cs"), "private bool TryPushOffShip("));
             string holds = Method(Source("Modules", "StuckShipWorld.cs"), "public PairHold HoldFor(");
-            foreach (string check in new[] { "AreHeldTogether", "HasStaticMember", "IsHeldByAnotherShip", "HasLockedLandingGear", "HasPlayerAboard" })
+            foreach (string check in new[] { "AreHeldTogether", "HasStaticMember", "IsHeldByAnotherShip" })
             {
                 Assert.Contains(check, holds);
             }

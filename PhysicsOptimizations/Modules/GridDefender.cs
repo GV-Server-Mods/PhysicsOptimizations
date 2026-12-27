@@ -2320,7 +2320,6 @@ namespace PhysicsOptimizer.Modules
             PhysicsOptimizerConfig config = _plugin?.Config;
             if (config == null || currentFrame == 0 || !FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart)) return;
 
-            _stuckShipWorld.Config = config;
             var settings = new PairSettings
             {
                 ContactFrames = config.PushApartThreshold,
@@ -2355,20 +2354,20 @@ namespace PhysicsOptimizer.Modules
                     // With a high or no attempt limit this repeats for as long as they stay stuck
                     if (decision.Attempt <= 5 || decision.Attempt % 100 == 0)
                     {
-                        string who = pushedA && pushedB ? "both" : pushedA ? "the first" : pushedB ? "the second" : "neither, no free space around them";
+                        string who = pushedA && pushedB ? "both" : pushedA ? "the first" : pushedB ? "the second" : "neither, no free space around them or landing gear locked";
                         Log.Info(LogSource, string.Format(CultureInfo.InvariantCulture, "[PUSH-APART PAIR] {0}: push {1}/{2}, {3:F1} m: {4}.", pair, decision.Attempt, config.PushApartMaxAttempts, meters, who));
                     }
                     break;
 
                 case PairAction.Anchor:
-                    Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] {pair}: still stuck after {decision.Attempt} pushes; anchoring both.");
+                    if (decision.IsNew) Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] {pair}: still stuck after {decision.Attempt} pushes; anchoring both.");
                     NotePairVerdict(decision, "stuck in another ship, gave up pushing, anchoring both");
                     _pushQueue.Enqueue(new PushApartAction { GridId = a.EntityId, ConvertToStatic = true, OffShip = true });
                     _pushQueue.Enqueue(new PushApartAction { GridId = b.EntityId, ConvertToStatic = true, OffShip = true });
                     break;
 
                 case PairAction.GiveUp:
-                    string reason = config.ConvertToStaticOnPushApartGiveUp ? "they belong to different owners" : "anchoring is switched off";
+                    string reason = config.ConvertToStaticOnPushApartGiveUp ? "they do not clearly belong to the same owner" : "anchoring is switched off";
                     if (decision.IsNew) Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] {pair}: still stuck after {decision.Attempt} pushes; not anchored because {reason}.");
                     NotePairVerdict(decision, "stuck in another ship, gave up pushing, not anchored because " + reason);
                     break;
@@ -2390,6 +2389,13 @@ namespace PhysicsOptimizer.Modules
         /// <summary>Queues a push of the whole build away from the ship it is stuck in, if there is free space that way.</summary>
         private bool TryPushOffShip(MyCubeGrid grid, MyCubeGrid other, double meters, bool first, int attempt)
         {
+            // The gear would pull it back or tear off. The other ship can still be moved.
+            if (GridUtils.HasLockedLandingGear(grid))
+            {
+                NotePushVerdict(grid.EntityId, "stuck in another ship, its landing gear is locked, only the other one is pushed");
+                return false;
+            }
+
             Vector3D offset = grid.PositionComp.WorldVolume.Center - other.PositionComp.WorldVolume.Center;
             Vector3 gravity = grid.Physics?.Gravity ?? Vector3.Zero;
             bool hasGravity = gravity.LengthSquared() > 0.1f;

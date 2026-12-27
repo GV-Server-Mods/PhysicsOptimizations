@@ -30,11 +30,7 @@ namespace PhysicsOptimizer.Modules
         Joined,
         Station,
         /// <summary>One of them is held by a third ship.</summary>
-        Docked,
-        /// <summary>One of them has its landing gear locked.</summary>
-        LandingGear,
-        Crewed,
-        CrewLeft
+        Docked
     }
 
     public enum PairAction
@@ -67,7 +63,7 @@ namespace PhysicsOptimizer.Modules
     /// <summary>What the tracker asks the game about, on the game thread.</summary>
     public interface IShipPairWorld
     {
-        /// <summary>The build this grid belongs to, or 0 if its contacts do not count (gone, static, an excluded wheel).</summary>
+        /// <summary>The build this grid belongs to, or 0 if its contacts do not count (gone or static).</summary>
         long BuildOf(long gridId);
         PairHold HoldFor(ShipPair pair);
         /// <summary>False when anchoring would let one player's ship station another player's.</summary>
@@ -80,8 +76,6 @@ namespace PhysicsOptimizer.Modules
     /// </summary>
     public sealed class ShipPairTracker
     {
-        /// <summary>No push or anchor for a minute after the last player left a seat of either ship.</summary>
-        public const ulong CrewGraceFrames = 3600;
         private const ulong IdleFrames = 600;
 
         private sealed class ClangCount
@@ -97,8 +91,6 @@ namespace PhysicsOptimizer.Modules
             public int Streak;
             public int Attempts;
             public ulong LastClang;
-            public bool CrewSeen;
-            public ulong LastCrew;
             public PairAction? LastAction;
             public PairHold LastHold;
         }
@@ -213,21 +205,12 @@ namespace PhysicsOptimizer.Modules
                 state.LastAction = null;
             }
             state.LastClang = now;
+            // Held pairs too: clangs with a ship never say anything about the terrain
             _stuck[pair.Low] = now;
             _stuck[pair.High] = now;
 
             var decision = new PairDecision { Pair = pair, ClangRate = rate };
             decision.Hold = world.HoldFor(pair);
-            if (decision.Hold == PairHold.Crewed)
-            {
-                state.CrewSeen = true;
-                state.LastCrew = now;
-            }
-            else if (decision.Hold == PairHold.None && state.CrewSeen && now - state.LastCrew < CrewGraceFrames)
-            {
-                decision.Hold = PairHold.CrewLeft;
-            }
-
             if (decision.Hold != PairHold.None)
             {
                 state.Streak = 0;
@@ -259,7 +242,7 @@ namespace PhysicsOptimizer.Modules
 
         private void Trim(ulong now, ulong window)
         {
-            ulong keep = Math.Max(CrewGraceFrames, 4 * window);
+            ulong keep = Math.Max(IdleFrames, 4 * window);
             foreach (KeyValuePair<ShipPair, PairState> kvp in _states)
             {
                 if (now - kvp.Value.LastClang > keep) _states.TryRemove(kvp.Key, out _);

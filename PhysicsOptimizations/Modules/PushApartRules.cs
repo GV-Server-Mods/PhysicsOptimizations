@@ -189,7 +189,21 @@ namespace PhysicsOptimizer.Modules
         /// Both ships of a stuck pair may become stations only if they belong to the same player, or neither belongs to a
         /// player (0 = NPC or nobody). Otherwise ramming could station somebody else's ship.
         /// </summary>
-        public static bool MayAnchorPair(long playerOwnerA, long playerOwnerB) => playerOwnerA == playerOwnerB;
+        public static bool MayAnchorPair(long playerOwnerA, long playerOwnerB) => playerOwnerA == playerOwnerB && playerOwnerA != UnclearOwner;
+
+        /// <summary>No single owner: such a ship is never anchored together with another one.</summary>
+        public const long UnclearOwner = -1;
+
+        /// <summary>Who a grid belongs to, from its biggest owners (more than one on a tie): a player, 0 for NPCs or nobody, or unclear.</summary>
+        public static long AnchorOwner(System.Collections.Generic.IReadOnlyList<long> biggestOwners, System.Func<long, bool> isPlayer)
+        {
+            if (biggestOwners == null) return 0L;
+            foreach (long owner in biggestOwners)
+            {
+                if (isPlayer(owner)) return biggestOwners.Count == 1 ? owner : UnclearOwner;
+            }
+            return 0L;
+        }
 
         /// <summary>
         /// A ship may slide along the ground and over small bumps, but not dig in: of the sampled blocks, those entering
@@ -236,9 +250,6 @@ namespace PhysicsOptimizer.Modules
                 case PairHold.Joined: return "the two ships are docked or locked to each other";
                 case PairHold.Station: return "one of them is joined to a station";
                 case PairHold.Docked: return "one of them is docked or locked to a third ship";
-                case PairHold.LandingGear: return "one of them has its landing gear locked";
-                case PairHold.Crewed: return "a player is aboard one of them";
-                case PairHold.CrewLeft: return "a player left one of them less than a minute ago";
                 default: return "";
             }
         }
