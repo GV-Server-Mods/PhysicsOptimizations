@@ -552,6 +552,21 @@ Comprehensive defense controls: collision speed floor/ceiling, structural protec
 Master toggle, a live status line (components skipped at the last world load, encounter density forcing, entities not tracked, turret searches and ammo pulls skipped), per-component session trims, the procedural generator trims, the live WC turret logic trim, and the Keen fixes and Trigger Now limit from DePatch.
 
 ### Tab 4: Live Telemetry
+The status line above the tab states only what the plugin measures, never why a server is slow:
+
+| Line | Colour | When |
+|---|---|---|
+| `PAUSED` | grey | The world is not being stepped (an empty server with *Pause game when empty*). |
+| `RESUMING` | amber | The first moments after a start or a pause, while sim speed is still being counted. |
+| `CRITICAL CLANG` | red | A clanging ship, with sim speed under 0.90 or 20 or more clangs a second. |
+| `LOW SIM SPEED` | red | Sim speed under 0.80 with no clanging ship. The cause is unknown. |
+| `CLANG ADVISORY` | yellow | A clanging ship while sim speed holds up. |
+| `SIM SPEED DIP` | yellow | Sim speed under 0.95. The cause is unknown. |
+| `HIGH CONTACT LOAD` | yellow | More than 50,000 physics contacts a second. The limit is built in, not a setting. |
+| `OPTIMAL` | green | None of the above. |
+
+The contact rate is measured by the console telemetry heartbeat, so it updates once per `ConsoleTelemetryIntervalSeconds`.
+
 A diagnostics strip (debug logging, console telemetry heartbeat, push-apart diagnostics, push-apart/voxel-arbitrator debug GPS markers, and player chat alert toggles) sits above real-time gauges updating at a configurable UI rate (default 500ms) across 4 operational cards:
 - **Card A (Havok Simulation Health)**: Sim speed, active/sleeping bodies, sleeping dynamic grids, ore merge stats, and real-time hot-path rates (Havok contacts/s, arbitrator raycasts/s, push actions/s, GC delta counts & heap memory).
 - **Card B (Rover & Subgrid Status)**: Tracked rovers, parked rovers asleep, sleeping wheels, stabilized subgrid joints, and Discrete/Continuous TOI distribution.

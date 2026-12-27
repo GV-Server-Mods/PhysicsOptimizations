@@ -562,6 +562,25 @@ namespace PhysicsOptimizer.Services
         public int ActiveClangersCount => PhysicsOptimizerPlugin.IsServerOnline ? (SessionTopClangers?.Count(c => c.IsActive) ?? 0) : 0;
         public bool HasMultipleClangers => ActiveClangersCount > 1;
 
+        // The wording, limits and pause handling live in StatusLineRules, which the tests cover
+        private StatusLine CurrentStatus()
+        {
+            var top = TopOffender;
+            string clanger = null;
+            if (top != null)
+            {
+                string multi = HasMultipleClangers ? $" (1 of {ActiveClangersCount} active)" : "";
+                clanger = $"'{top.DisplayName}' ({top.CurrentRate}/s at {top.LocationDisplay}){multi}";
+            }
+
+            return StatusLineRules.Evaluate(
+                PhysicsOptimizerPlugin.GetSimRunState(),
+                Sandbox.Game.Multiplayer.Sync.ServerSimulationRatio,
+                ContactCallbacksPerSecond,
+                top?.CurrentRate ?? 0,
+                clanger);
+        }
+
         public string AlertStatusText
         {
             get
@@ -580,34 +599,7 @@ namespace PhysicsOptimizer.Services
                     return "SERVER STOPPING — Unloading session and halting physics...";
                 }
 
-                float simSpeed = Sandbox.Game.Multiplayer.Sync.ServerSimulationRatio;
-                var top = TopOffender;
-                string multi = HasMultipleClangers ? $" (1 of {ActiveClangersCount} active)" : "";
-
-                // 1. RED CRITICAL: Sim speed severely compromised (<0.80), or clanger causing lag (<0.90), or runaway explosion (>=20/s)
-                if (top != null && (simSpeed < 0.90f || top.CurrentRate >= 20))
-                {
-                    return $"CRITICAL CLANG ({simSpeed:F2} TPS) — Culprit: '{top.DisplayName}' ({top.CurrentRate}/s at {top.LocationDisplay}){multi}";
-                }
-
-                if (simSpeed < 0.80f)
-                {
-                    return $"CRITICAL LAG ({simSpeed:F2} TPS) — Severe solver slowdown detected!";
-                }
-
-                // 2. YELLOW ADVISORY: Active clanger (>=5/s) while TPS is still healthy, or elevated solver contacts
-                if (top != null)
-                {
-                    return $"CLANG ADVISORY ({simSpeed:F2} TPS) — Construct '{top.DisplayName}' ({top.CurrentRate}/s at {top.LocationDisplay}){multi}";
-                }
-
-                if (simSpeed < 0.95f || ContactCallbacksPerSecond > 2500)
-                {
-                    return $"SOLVER STRESS ({simSpeed:F2} TPS) — High contact callbacks ({ContactCallbacksPerSecond:F0}/s)";
-                }
-
-                // 3. GREEN OPTIMAL: Solvers running nominal and no active clangers
-                return $"OPTIMAL ({simSpeed:F2} TPS) — Physics solvers quiet, all constructs nominal";
+                return CurrentStatus().Text;
             }
         }
 
@@ -619,11 +611,14 @@ namespace PhysicsOptimizer.Services
                 if (serverState == ServerLifecycleState.Offline) return "#202026";
                 if (serverState == ServerLifecycleState.Starting || serverState == ServerLifecycleState.Stopping) return "#2B2618";
 
-                float simSpeed = Sandbox.Game.Multiplayer.Sync.ServerSimulationRatio;
-                var top = TopOffender;
-                if (simSpeed < 0.80f || (top != null && (simSpeed < 0.90f || top.CurrentRate >= 20))) return "#451212";
-                if (top != null || simSpeed < 0.95f || ContactCallbacksPerSecond > 2500) return "#3D2D12";
-                return "#1B382B";
+                switch (CurrentStatus().Level)
+                {
+                    case AlertLevel.Critical: return "#451212";
+                    case AlertLevel.Warning: return "#3D2D12";
+                    case AlertLevel.Paused: return "#202026";
+                    case AlertLevel.Resuming: return "#2B2618";
+                    default: return "#1B382B";
+                }
             }
         }
 
@@ -635,11 +630,14 @@ namespace PhysicsOptimizer.Services
                 if (serverState == ServerLifecycleState.Offline) return "#4B5563";
                 if (serverState == ServerLifecycleState.Starting || serverState == ServerLifecycleState.Stopping) return "#D97706";
 
-                float simSpeed = Sandbox.Game.Multiplayer.Sync.ServerSimulationRatio;
-                var top = TopOffender;
-                if (simSpeed < 0.80f || (top != null && (simSpeed < 0.90f || top.CurrentRate >= 20))) return "#EF4444";
-                if (top != null || simSpeed < 0.95f || ContactCallbacksPerSecond > 2500) return "#F59E0B";
-                return "#2E7D32";
+                switch (CurrentStatus().Level)
+                {
+                    case AlertLevel.Critical: return "#EF4444";
+                    case AlertLevel.Warning: return "#F59E0B";
+                    case AlertLevel.Paused: return "#4B5563";
+                    case AlertLevel.Resuming: return "#D97706";
+                    default: return "#2E7D32";
+                }
             }
         }
 
@@ -651,11 +649,14 @@ namespace PhysicsOptimizer.Services
                 if (serverState == ServerLifecycleState.Offline) return "⚪";
                 if (serverState == ServerLifecycleState.Starting || serverState == ServerLifecycleState.Stopping) return "⏳";
 
-                float simSpeed = Sandbox.Game.Multiplayer.Sync.ServerSimulationRatio;
-                var top = TopOffender;
-                if (simSpeed < 0.80f || (top != null && (simSpeed < 0.90f || top.CurrentRate >= 20))) return "🔴";
-                if (top != null || simSpeed < 0.95f || ContactCallbacksPerSecond > 2500) return "🟡";
-                return "🟢";
+                switch (CurrentStatus().Level)
+                {
+                    case AlertLevel.Critical: return "🔴";
+                    case AlertLevel.Warning: return "🟡";
+                    case AlertLevel.Paused: return "⏸";
+                    case AlertLevel.Resuming: return "⏳";
+                    default: return "🟢";
+                }
             }
         }
 
@@ -666,9 +667,11 @@ namespace PhysicsOptimizer.Services
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("```markdown");
             sb.AppendLine($"# Physics Incident Report ({DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC) [{serverState.ToString().ToUpperInvariant()}]");
-            sb.AppendLine(PhysicsOptimizerPlugin.IsServerOnline
-                ? $"* Server Sim Speed: {speed:F2} TPS"
-                : $"* Server State: {serverState} (Simulation suspended)");
+            sb.AppendLine(!PhysicsOptimizerPlugin.IsServerOnline
+                ? $"* Server State: {serverState} (Simulation suspended)"
+                : PhysicsOptimizerPlugin.GetSimRunState() == SimRunState.Running
+                    ? $"* Server Sim Speed: {speed:F2} TPS"
+                    : $"* Server Sim Speed: not measured ({PhysicsOptimizerPlugin.GetSimRunState()})");
             sb.AppendLine($"* Evaluated Collisions: {TotalEvaluated:N0} (Blocked: {TotalBlocked:N0})");
             sb.AppendLine($"* Grids Nudged Apart: {GridsSeparated:N0} | Inverted Normals: {VoxelNormalsInverted:N0}");
             sb.AppendLine($"* Vehicle Rescues: {TotalRescuesExecuted:N0} ({PlayerRescuesExecuted:N0} player, {AdminRescuesExecuted:N0} admin)");
