@@ -240,7 +240,9 @@ The `PerformDeformation` prefix routes every grid collision deformation through 
 * **Registration**: A priority-100 `RegisterBeforeDamageHandler` is attached via a suffix on `MyDamageSystem.LoadData` (fallback `Init`), with a direct-registration fallback if the session damage system already exists at patch time.
 * **Impact Context**: The contact callback (target 7) records the last global impact position per grid; the handler transforms it into local grid coordinates.
 * **$O(1)$ Directional Occlusion**: For `Deformation` damage only, the handler computes the direction from the impact point to the target block's center, rounds it to a single grid-space step, and inspects exactly one neighbor block:
-  * If that neighbor is a true structural armor block (`FatBlock == null`) - plus, with `ArmorOnlyOcclusion` relaxed, any other intact block with physics (functional blocks have no deformation skeleton, so their `DeformationRatio` is always 0) - and it is not destroyed, it absorbs the blow: `info.Amount = 0f`. Physics-less fat blocks (interior lights, decorative) never occlude.
+  * **Strict mode** (`ArmorOnlyOcclusion`, default): the neighbor shields only if it is cube armor with no fat block (`FatBlock == null`: light and heavy armor blocks, slopes, corners, round armor, on both grid sizes) and still has at least 50% of its integrity. Collision dents cost integrity (`MyGridPhysics.DeformBones`), so a shot-up or crushed plate stops shielding until it is welded back above half. Armor panels, blast doors and modded armor with its own model are fat blocks and never shield. Dents are not read directly: `MySlimBlock.MaxDeformation` is a cache a dedicated server never refreshes.
+  * **Relaxed mode**: any neighbor shields, whatever its health, unless it is a fat block without its own physics (interior lights, decorative blocks; most fat blocks share the grid's physics, so few qualify).
+  * A destroyed neighbor never shields. A shielded hit sets `info.Amount = 0f`.
   * No impact context (e.g. deformation from a source that never produced a contact point) passes through untouched.
 * **Counter**: Occlusions increment `ArmorHitsOccluded` for telemetry.
 
@@ -502,7 +504,7 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `LargeGridMissileMaxBlocks` | `int` | `50` | Maximum blocks to qualify as a large grid PMW. |
 | `MissileMinVelocity` | `float` | `20.0` | Minimum velocity (m/s) for a PMW to deliver kinetic damage. |
 | `EnableLayeredArmorOcclusion` | `bool` | `true` | Enables $O(1)$ directional structural armor shielding against deformation. |
-| `ArmorOnlyOcclusion` | `bool` | `true` | Strict mode: ONLY pure armor blocks occlude, and only while less than 50% deformed. Off = any intact neighbor block with physics counts as armor. Physics-less blocks never occlude. |
+| `ArmorOnlyOcclusion` | `bool` | `true` | Strict mode: ONLY cube armor blocks (no fat block; not armor panels, blast doors or model armor) occlude, and only while at least 50% intact. Off = any neighbor block counts as armor, with no health check, except physics-less fat blocks. |
 | `EnableVoxelNormalArbitrator` | `bool` | `true` | Corrects phantom downward contact normals to eliminate Voxel-Vice terrain trapping. |
 | `EnableThrusterClearance` | `bool` | `true` | Replaces volumetric Havok shape casts with tiered 1/5/9-ray nozzle raycasts. |
 | `ThrusterDamageMode` | `enum` | `Optimized` | `Optimized` (anti-exploit: a working thruster, idle included, vaporizes its own ship's blocks anywhere in its full-thrust flame; landing pads immune) or `VanillaLike` (gradual thermal damage on own construct and external grids). |

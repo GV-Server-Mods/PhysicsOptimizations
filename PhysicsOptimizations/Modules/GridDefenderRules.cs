@@ -110,5 +110,29 @@ namespace PhysicsOptimizer.Modules
             otherQualifies = otherInMissile ||
                 (config.AllowMissileDamage && IsMissile(in target, (float)Math.Sqrt(target.SpeedSquared), in config, out otherPilotedSave));
         }
+
+        /// <summary>Share of its full integrity an armor block must keep to shield the block behind it.</summary>
+        public const float OccluderMinIntegrityRatio = 0.5f;
+
+        /// <summary>
+        /// Layered armor occlusion: an armor block shields only while it keeps at least half its integrity.
+        /// Health alone: MySlimBlock.MaxDeformation is a cache a dedicated server never refreshes, and collision
+        /// dents already cost integrity (MyGridPhysics.DeformBones).
+        /// </summary>
+        public static bool IsSoundOccluder(float integrity, float maxIntegrity)
+        {
+            return maxIntegrity > 0f && integrity >= maxIntegrity * OccluderMinIntegrityRatio;
+        }
+
+        /// <summary>
+        /// Whether the neighbour block absorbs the hit. Strict mode: only blocks with no fat block (cube armor), at
+        /// half health or more. Relaxed mode: any block whose fat block, if it has one, has its own physics; no health check.
+        /// </summary>
+        public static bool QualifiesAsOccluder(bool armorOnly, bool hasFatBlock, bool fatBlockHasPhysics, bool destroyed, float integrity, float maxIntegrity)
+        {
+            if (destroyed || (hasFatBlock && !fatBlockHasPhysics))
+                return false;
+            return !armorOnly || (!hasFatBlock && IsSoundOccluder(integrity, maxIntegrity));
+        }
     }
 }
