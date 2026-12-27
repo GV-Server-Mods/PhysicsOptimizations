@@ -199,7 +199,7 @@ namespace PhysicsOptimizer.Modules
                             state.WakeSamples = 0;
                             _sleepingGridIds[grid.EntityId] = 1;
                             HasAnySleepingRovers = true;
-                            GridDefender.RecordIncident("💤", $"Rover '{grid.DisplayName}' parked: {wheelSystem.WheelCount} suspensions put to sleep.");
+                            GridDefender.RecordIncident("💤", $"Rover '{grid.DisplayName}' (id {grid.EntityId}) parked: {wheelSystem.WheelCount} suspensions put to sleep.");
 
                             if (_plugin.Config.EnableDebugLogging)
                             {
@@ -278,7 +278,7 @@ namespace PhysicsOptimizer.Modules
                 state.WakeSamples = 0;
                 _sleepingGridIds.TryRemove(grid.EntityId, out _);
                 HasAnySleepingRovers = !_sleepingGridIds.IsEmpty;
-                GridDefender.RecordIncident("🛞", $"Rover '{grid.DisplayName}' suspension awakened ({reason}).");
+                GridDefender.RecordIncident("🛞", $"Rover '{grid.DisplayName}' (id {grid.EntityId}) suspension awakened ({reason}).");
 
                 if (_plugin?.Config != null && _plugin.Config.EnableDebugLogging)
                 {

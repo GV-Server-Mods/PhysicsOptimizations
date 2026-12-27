@@ -6,6 +6,7 @@ using Sandbox.Game.Entities;
 using Sandbox.Game.Entities.Blocks;
 using VRage.Game;
 using VRage.Game.ModAPI;
+using VRage.Groups;
 using VRageMath;
 
 namespace PhysicsOptimizer.Utils
@@ -81,12 +82,19 @@ namespace PhysicsOptimizer.Utils
         /// Fills results with every grid in the grid's mechanical group (wheels, rotor subgrids),
         /// including the grid itself. Reuses the caller's list to avoid cold-path allocations.
         /// </summary>
-        public static void GetMechanicalGroupMembers(MyCubeGrid grid, List<MyCubeGrid> results)
+        public static void GetMechanicalGroupMembers(MyCubeGrid grid, List<MyCubeGrid> results) =>
+            GetMembers(MyCubeGridGroups.Static?.Mechanical?.GetGroup(grid), grid, results);
+
+        /// <summary>As above for the physical group, which adds grids held by a connector or landing gear.</summary>
+        public static void GetPhysicalGroupMembers(MyCubeGrid grid, List<MyCubeGrid> results) =>
+            GetMembers(MyCubeGridGroups.Static?.Physical?.GetGroup(grid), grid, results);
+
+        private static void GetMembers<TData>(MyGroups<MyCubeGrid, TData>.Group group, MyCubeGrid grid, List<MyCubeGrid> results)
+            where TData : IGroupData<MyCubeGrid>, new()
         {
             results.Clear();
             if (grid == null || grid.MarkedForClose || grid.Closed) return;
 
-            var group = MyCubeGridGroups.Static?.Mechanical?.GetGroup(grid);
             if (group?.Nodes == null)
             {
                 results.Add(grid);
