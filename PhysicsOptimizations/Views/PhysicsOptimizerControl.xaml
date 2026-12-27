@@ -1000,7 +1000,7 @@
                                                                                 <CheckBox Content="Armor-Only Occlusion (Strict)"
                                                                                           IsChecked="{Binding Config.ArmorOnlyOcclusion}"
                                                                                           Margin="16,2,0,2"
-                                                                                          ToolTip="Strict mode: ONLY pure armor blocks occlude damage, and only while less than 50% deformed - machinery and physics-less blocks (interior lights, decorative) never shield anything behind them. Off = any intact neighbor block counts as armor, however crushed."/>
+                                                                                          ToolTip="Strict mode: ONLY cube armor blocks (not armor panels, blast doors or model armor) occlude damage, and only while at least 50% intact - machinery and physics-less blocks never shield anything behind them. Off = any neighbor block counts as armor, with no health check, except physics-less blocks (interior lights, decorative)."/>
                                                                         </StackPanel>
                                                                 </StackPanel>
                                                         </GroupBox>
