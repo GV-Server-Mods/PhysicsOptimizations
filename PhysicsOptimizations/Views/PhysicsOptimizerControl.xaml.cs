@@ -108,7 +108,7 @@ namespace PhysicsOptimizer.Views
         /// </summary>
         private void RunOnGameThread(string title, Func<string> gameThreadWork)
         {
-            if (Sandbox.MySandboxGame.Static == null)
+            if (PhysicsOptimizerPlugin.GameThreadRouteHere() == GameThreadRoute.Inline)
             {
                 MessageBox.Show("No game session is loaded.", title, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
@@ -149,7 +149,7 @@ namespace PhysicsOptimizer.Views
         /// </summary>
         private void RunOnGameThreadSilent(string title, Action gameThreadWork)
         {
-            if (Sandbox.MySandboxGame.Static == null) return;
+            if (PhysicsOptimizerPlugin.GameThreadRouteHere() == GameThreadRoute.Inline) return;
 
             var dispatcher = Dispatcher;
             Sandbox.MySandboxGame.Static.Invoke(() =>
@@ -458,8 +458,9 @@ namespace PhysicsOptimizer.Views
 
         private void ClearWallOfClang_OnClick(object sender, RoutedEventArgs e)
         {
-            // On the game thread, so a snapshot rebuild already under way can't put the cleared rows back
-            if (Sandbox.MySandboxGame.Static == null)
+            // On the game thread, so a snapshot rebuild already under way can't put the cleared rows back. With the
+            // server stopped no rebuild runs, and queued work would never run, so clear here.
+            if (PhysicsOptimizerPlugin.GameThreadRouteHere() == GameThreadRoute.Inline)
             {
                 Modules.GridDefender.ClearClangRecords();
                 Plugin?.DefenseStats?.NotifyAll();

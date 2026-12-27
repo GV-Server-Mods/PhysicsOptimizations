@@ -17,6 +17,25 @@ namespace PhysicsOptimizer.Utils
             now >= deadline ? 0 : (int)((deadline - now + FramesPerSecond - 1) / FramesPerSecond);
     }
 
+    /// <summary>Where work that touches the world runs (audit C2, H10).</summary>
+    public enum GameThreadRoute
+    {
+        /// <summary>Run it here and now: no world loop is running, or this already is the game thread.</summary>
+        Inline,
+        /// <summary>Queue it for the game thread's next tick.</summary>
+        Queue,
+    }
+
+    public static class GameThreadRules
+    {
+        /// <summary>
+        /// Torch keeps the game object after a server stop, but its loop never runs queued work again, so a stopped
+        /// loop counts as none: work queued there would silently never happen.
+        /// </summary>
+        public static GameThreadRoute Route(bool gameExists, bool loopStopped, bool onGameThread) =>
+            !gameExists || loopStopped || onGameThread ? GameThreadRoute.Inline : GameThreadRoute.Queue;
+    }
+
     /// <summary>
     /// What the Torch UI shows, built on the game thread and handed over whole (audit C2). The UI thread only reads the
     /// last copy handed over, never the live game collections behind it; the game thread never changes a copy once given.

@@ -1248,6 +1248,7 @@ namespace PhysicsOptimizer.Modules
             var group = new List<MyCubeGrid>();
             GridUtils.GetMechanicalGroupMembers(grid, group);
             int shutOffCount = 0;
+            var touched = new HashSet<Sandbox.Game.EntityComponents.MyResourceDistributorComponent>();
 
             foreach (var member in group)
             {
@@ -1258,7 +1259,24 @@ namespace PhysicsOptimizer.Modules
                     {
                         power.Enabled = false;
                         shutOffCount++;
+                        var dist = member.GridSystems?.ResourceDistributor;
+                        if (dist != null) touched.Add(dist);
                     }
+                }
+            }
+
+            // With two or more sources the game only marks power for a recompute on its next update, so the UI copy
+            // rebuilt right after this would still read "powered" and flip the Depower button back. These
+            // distributors just lost a producer, so they carry electricity and the recompute is safe.
+            foreach (var dist in touched)
+            {
+                try
+                {
+                    dist.ResourceStateByType(Sandbox.Game.EntityComponents.MyResourceDistributorComponent.ElectricityId);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn(LogSource, $"Could not recompute power after depowering '{grid.DisplayName}': {ex.Message}");
                 }
             }
 

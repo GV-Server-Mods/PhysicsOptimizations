@@ -583,9 +583,11 @@ namespace PhysicsOptimizer.Services
         public static void CancelPending(string message)
         {
             if (_pendingRescues.IsEmpty) return;
+            // The HUD message needs a loaded world (it reads the player list without a null check)
+            bool canNotify = MySession.Static?.Players != null;
             foreach (var kvp in _pendingRescues)
             {
-                if (_pendingRescues.TryRemove(kvp.Key, out PendingRescue pending))
+                if (_pendingRescues.TryRemove(kvp.Key, out PendingRescue pending) && canNotify)
                 {
                     MyVisualScriptLogicProvider.ShowNotification(message, 4000, "Red", pending.IdentityId);
                 }

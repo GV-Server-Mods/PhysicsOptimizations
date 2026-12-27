@@ -75,6 +75,35 @@ namespace PhysicsOptimizer.Tests
         }
     }
 
+    /// <summary>Where Torch UI and settings work runs (audit C2, H10; PR #7 second check).</summary>
+    public class GameThreadRouteTests
+    {
+        [Fact]
+        public void Running_server_queues_UI_work_for_the_game_thread()
+        {
+            Assert.Equal(GameThreadRoute.Queue, GameThreadRules.Route(gameExists: true, loopStopped: false, onGameThread: false));
+        }
+
+        [Fact]
+        public void Work_already_on_the_game_thread_runs_at_once()
+        {
+            Assert.Equal(GameThreadRoute.Inline, GameThreadRules.Route(gameExists: true, loopStopped: false, onGameThread: true));
+        }
+
+        [Fact]
+        public void Stopped_server_runs_work_here_because_a_queue_would_never_run()
+        {
+            // Torch keeps the game object after Stop: Clear Wall of Clang and Save must still take effect
+            Assert.Equal(GameThreadRoute.Inline, GameThreadRules.Route(gameExists: true, loopStopped: true, onGameThread: false));
+        }
+
+        [Fact]
+        public void No_game_yet_runs_work_here()
+        {
+            Assert.Equal(GameThreadRoute.Inline, GameThreadRules.Route(gameExists: false, loopStopped: false, onGameThread: false));
+        }
+    }
+
     /// <summary>Audit C2: the Torch UI reads a copy built on the game thread, never the live lists.</summary>
     public class GameThreadSnapshotTests
     {

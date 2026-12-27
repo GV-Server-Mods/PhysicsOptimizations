@@ -590,13 +590,22 @@ namespace PhysicsOptimizer
         /// </summary>
         private void ApplyConfigToOptimizers()
         {
-            var game = MySandboxGame.Static;
-            if (game?.UpdateThread == null || Thread.CurrentThread == game.UpdateThread)
+            if (GameThreadRouteHere() == GameThreadRoute.Inline)
             {
                 ApplyConfigNow();
                 return;
             }
-            game.Invoke(ApplyConfigNow, "PhysicsOptimizer.ApplyConfig");
+            MySandboxGame.Static.Invoke(ApplyConfigNow, "PhysicsOptimizer.ApplyConfig");
+        }
+
+        /// <summary>Whether work from this thread must be queued for the game thread or can run here.</summary>
+        public static GameThreadRoute GameThreadRouteHere()
+        {
+            var game = MySandboxGame.Static;
+            return GameThreadRules.Route(
+                gameExists: game?.UpdateThread != null,
+                loopStopped: game != null && game.Exiting,
+                onGameThread: game != null && Thread.CurrentThread == game.UpdateThread);
         }
 
         private void ApplyConfigNow()
