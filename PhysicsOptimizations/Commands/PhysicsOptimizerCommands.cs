@@ -105,7 +105,7 @@ namespace PhysicsOptimizer.Commands
             var t = Plugin.Telemetry;
             var sb = new StringBuilder();
             sb.AppendLine("=== [Physics Optimizer Live Telemetry v2.1.0] ===");
-            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Server Sim Speed: {0:F2}", t.ServerSimulationSpeed));
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Server Sim Speed: {0}", PhysicsOptimizerPlugin.DescribeSimSpeed(t.ServerSimulationSpeed)));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Active Rigid Bodies: {0:N0}", t.ActiveRigidBodies));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Sleeping Rigid Bodies: {0:N0}", t.SleepingRigidBodies));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Parked Rovers Asleep: {0:N0} / {1:N0} ({2:N0} / {3:N0} wheels)", t.ParkedRoversAsleep, t.TrackedRoversCount, t.SleepingWheelsCount, t.TotalRoverWheelsCount));

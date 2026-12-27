@@ -46,6 +46,9 @@ namespace PhysicsOptimizer.Views
 
                 if (PhysicsOptimizerPlugin.IsServerOnline)
                 {
+                    // Paused or just unpaused: the sim speed is a leftover, so the graph holds instead of drawing lag
+                    if (PhysicsOptimizerPlugin.GetSimRunState() != Services.SimRunState.Running) return;
+
                     float speed = Plugin?.Telemetry?.ServerSimulationSpeed ?? 1.0f;
                     double contactRate = Plugin?.DefenseStats?.ContactCallbacksPerSecond ?? 0.0;
                     int topRate = Plugin?.DefenseStats?.TopOffender?.CurrentRate ?? 0;
