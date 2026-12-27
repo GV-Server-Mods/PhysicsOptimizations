@@ -59,6 +59,7 @@ namespace PhysicsOptimizer.Modules
 
         private readonly ConcurrentDictionary<long, GridIdleTracker> _trackers = new();
         private readonly List<long> _cleanupBuffer = [];
+        private readonly SleepSupport _support = new();
         private bool _wasEnabled;
 
         public void Init(PhysicsOptimizerPlugin plugin)
@@ -194,7 +195,7 @@ namespace PhysicsOptimizer.Modules
                                 {
                                     tracker.FailedSleepAttempts = 0;
                                     tracker.RetryAfterFrame = frameCounter + (ulong)(BackoffSeconds * 60);
-                                    GridDefender.RecordIncident("⏸", $"Grid '{grid.DisplayName}' keeps waking in Havok; sleep paused {BackoffSeconds}s.");
+                                    GridDefender.RecordIncident("⏸", $"Grid '{grid.DisplayName}' (id {grid.EntityId}) keeps waking in Havok; sleep paused {BackoffSeconds}s.");
 
                                     if (config.EnableDebugLogging)
                                     {
@@ -224,7 +225,13 @@ namespace PhysicsOptimizer.Modules
                         if (!isPiloted && isSupported && linOk && angOk && !voxelGrinding && !handbrakeReleased)
                         {
                             tracker.IdleSeconds++;
-                            if (tracker.IdleSeconds >= requiredSeconds && isActive && frameCounter >= tracker.RetryAfterFrame)
+                            bool readyToSleep = tracker.IdleSeconds >= requiredSeconds && isActive && frameCounter >= tracker.RetryAfterFrame;
+                            if (readyToSleep && !_support.IsHeldUp(grid))
+                            {
+                                // Hanging or falling, not parked: the wait starts over (GVK-Settings#950)
+                                tracker.IdleSeconds = 0;
+                            }
+                            else if (readyToSleep)
                             {
                                 // Deactivate Havok rigid body into sleep mode
                                 ForceDeactivate(grid);
@@ -237,7 +244,7 @@ namespace PhysicsOptimizer.Modules
                                     AttachWakeProbe(grid, tracker);
                                 }
                                 _plugin.Telemetry?.IncrementForcedSleepEvents();
-                                GridDefender.RecordIncident("💤", $"Grid '{grid.DisplayName}' put to Havok sleep (idle {requiredSeconds}s).");
+                                GridDefender.RecordIncident("💤", $"Grid '{grid.DisplayName}' (id {grid.EntityId}) put to Havok sleep (idle {requiredSeconds}s).");
 
                                 if (config.EnableDebugLogging)
                                 {
@@ -257,7 +264,7 @@ namespace PhysicsOptimizer.Modules
                             if (wasForcedSleep)
                             {
                                 rb.Activate();
-                                GridDefender.RecordIncident("⚡", $"Grid '{grid.DisplayName}' awakened ({(handbrakeReleased ? "handbrake released" : "pilot/movement")}).");
+                                GridDefender.RecordIncident("⚡", $"Grid '{grid.DisplayName}' (id {grid.EntityId}) awakened ({(handbrakeReleased ? "handbrake released" : "pilot/movement")}).");
                             }
                         }
                     }
@@ -333,7 +340,7 @@ namespace PhysicsOptimizer.Modules
             var wheelSystem = grid.GridSystems?.WheelSystem;
             if (wheelSystem != null && wheelSystem.WheelCount > 0 && wheelSystem.HandBrake)
             {
-                return true; // Parked rover on ground
+                return true; // SleepSupport checks for ground under it before it sleeps
             }
 
             var landingSystem = grid.GridSystems?.LandingSystem;
@@ -354,7 +361,7 @@ namespace PhysicsOptimizer.Modules
                 }
             }
 
-            // If no thrusters fighting gravity and stationary, it's a wreck, debris, or landed grid at rest on voxels
+            // No thrusters fighting gravity: a wreck, debris or landed grid, once SleepSupport finds what it rests on
             return true;
         }
 
@@ -527,7 +534,7 @@ namespace PhysicsOptimizer.Modules
 
             if (wasForcedSleep)
             {
-                GridDefender.RecordIncident("⚡", $"Grid '{grid.DisplayName}' awakened ({reason}).");
+                GridDefender.RecordIncident("⚡", $"Grid '{grid.DisplayName}' (id {grid.EntityId}) awakened ({reason}).");
             }
 
             if (tracker != null)
@@ -552,8 +559,8 @@ namespace PhysicsOptimizer.Modules
                     if (entity is MyCubeGrid grid && !grid.IsStatic && !grid.MarkedForClose && grid.Physics?.RigidBody != null)
                     {
                         if (!IsGridPiloted(grid) && !GridDefender.HadRecentVoxelContact(grid.EntityId) && grid.Physics.RigidBody.IsActive
-                            && !GridDefender.IsWheelSubgrid(grid, out _)) // wheels follow the chassis island
-
+                            && !GridDefender.IsWheelSubgrid(grid, out _) // wheels follow the chassis island
+                            && IsGridSafelySupportedOrNotInGravity(grid) && _support.IsHeldUp(grid))
                         {
                             ForceDeactivate(grid);
                             sleptCount++;

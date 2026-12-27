@@ -22,6 +22,7 @@
     <Compile Include="..\PhysicsOptimizations\Modules\PushApartRules.cs" Link="Linked\PushApartRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Config\ConfigLoadRules.cs" Link="Linked\ConfigLoadRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\VanillaTrimRules.cs" Link="Linked\VanillaTrimRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\SleepSupportRules.cs" Link="Linked\SleepSupportRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Utils\SimClockRules.cs" Link="Linked\SimClockRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Services\StatusLineRules.cs" Link="Linked\StatusLineRules.cs" />
   </ItemGroup>
