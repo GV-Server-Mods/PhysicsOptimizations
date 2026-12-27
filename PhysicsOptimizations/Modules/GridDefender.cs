@@ -3070,7 +3070,7 @@ namespace PhysicsOptimizer.Modules
 
                 foreach (KeyValuePair<long, MissileEngagement> kvp in _activeMissiles)
                 {
-                    if (currentFrame > kvp.Value.ExpireFrame + 300)
+                    if (SimClockRules.IsOlderThan(kvp.Value.ExpireFrame, currentFrame, 300))
                     {
                         if (_activeMissiles.TryRemove(kvp.Key, out _) && MyEntities.TryGetEntityById(kvp.Key, out MyEntity ent) && ent is MyCubeGrid g)
                         {

@@ -130,10 +130,16 @@ namespace PhysicsOptimizer.Views
                     icon = MessageBoxImage.Error;
                 }
 
+                // Rebuild the UI's clanger copy here, so the banner shows the result, not the state before it
+                Modules.GridDefender.RefreshUiSnapshot();
+
                 var msg = message;
                 var img = icon;
                 dispatcher.BeginInvoke(new Action(() =>
-                    MessageBox.Show(msg, title, MessageBoxButton.OK, img)));
+                {
+                    Plugin?.DefenseStats?.NotifyAll();
+                    MessageBox.Show(msg, title, MessageBoxButton.OK, img);
+                }));
             }, "PhysicsOptimizer." + title);
         }
 
@@ -158,6 +164,8 @@ namespace PhysicsOptimizer.Views
                 }
                 finally
                 {
+                    // Rebuild the UI's clanger copy first, or the refresh below shows the state before the action
+                    Modules.GridDefender.RefreshUiSnapshot();
                     dispatcher.BeginInvoke(new Action(() =>
                     {
                         Plugin?.DefenseStats?.NotifyAll();
@@ -450,8 +458,14 @@ namespace PhysicsOptimizer.Views
 
         private void ClearWallOfClang_OnClick(object sender, RoutedEventArgs e)
         {
-            Modules.GridDefender.ClearClangRecords();
-            Plugin?.DefenseStats?.NotifyAll();
+            // On the game thread, so a snapshot rebuild already under way can't put the cleared rows back
+            if (Sandbox.MySandboxGame.Static == null)
+            {
+                Modules.GridDefender.ClearClangRecords();
+                Plugin?.DefenseStats?.NotifyAll();
+                return;
+            }
+            RunOnGameThreadSilent("Clear Wall of Clang", Modules.GridDefender.ClearClangRecords);
         }
 
         private void CopyDiscordReport_OnClick(object sender, RoutedEventArgs e)

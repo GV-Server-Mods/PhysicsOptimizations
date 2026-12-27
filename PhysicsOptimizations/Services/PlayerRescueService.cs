@@ -579,6 +579,19 @@ namespace PhysicsOptimizer.Services
             }
         }
 
+        /// <summary>Drops every pending warm-up and tells each player why. Game thread.</summary>
+        public static void CancelPending(string message)
+        {
+            if (_pendingRescues.IsEmpty) return;
+            foreach (var kvp in _pendingRescues)
+            {
+                if (_pendingRescues.TryRemove(kvp.Key, out PendingRescue pending))
+                {
+                    MyVisualScriptLogicProvider.ShowNotification(message, 4000, "Red", pending.IdentityId);
+                }
+            }
+        }
+
         /// <summary>
         /// Simulation frame step called from Plugin.Update.
         /// Evaluates pending rescue warm-up countdowns and checks abort conditions.
@@ -673,7 +686,7 @@ namespace PhysicsOptimizer.Services
                 int secondsRemaining = SimClockRules.SecondsLeft(pending.FinishFrame, simFrame);
                 if (secondsRemaining > 0)
                 {
-                    if (secondsRemaining != pending.LastSecondReported && secondsRemaining > 0)
+                    if (secondsRemaining != pending.LastSecondReported)
                     {
                         pending.LastSecondReported = secondsRemaining;
                         _pendingRescues[steamId] = pending;

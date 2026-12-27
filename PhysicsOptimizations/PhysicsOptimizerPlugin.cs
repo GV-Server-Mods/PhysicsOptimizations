@@ -91,6 +91,8 @@ namespace PhysicsOptimizer
         public VanillaTrim VanillaTrim { get; private set; }
 
         private readonly List<IPhysicsOptimizer> _optimizers = [];
+        // Set first in Dispose: a settings apply queued on the game thread may still run while Torch shuts down
+        private volatile bool _disposed;
 
         public static ServerLifecycleState GetServerLifecycleState()
         {
@@ -261,7 +263,13 @@ namespace PhysicsOptimizer
             RigidBodySleep?.Update(_frameCounter);
             AdaptiveCollision?.Update(_frameCounter);
 
-            if (Config == null || !Config.Enabled) return;
+            if (Config == null || !Config.Enabled)
+            {
+                // Warm-up deadlines run on the game's clock, which keeps going while the plugin is off: a rescue left
+                // pending would fire the moment it came back on, wherever the vehicle had got to
+                PlayerRescueService.CancelPending("[Rescue] Rescue aborted: the physics plugin was turned off.");
+                return;
+            }
 
             _frameCounter++;
 
@@ -357,6 +365,7 @@ namespace PhysicsOptimizer
 
         public override void Dispose()
         {
+            _disposed = true;
             if (Torch?.Managers?.GetManager(typeof(ITorchSessionManager)) is ITorchSessionManager sessionMgr)
             {
                 sessionMgr.SessionStateChanged -= OnSessionStateChanged;
@@ -366,11 +375,16 @@ namespace PhysicsOptimizer
             MyEntities.OnEntityRemove -= OnEntityRemoved;
             Log.FlushRepeats();
 
-            foreach (var optimizer in _optimizers)
+            IPhysicsOptimizer[] optimizers;
+            lock (_optimizers)
+            {
+                optimizers = _optimizers.ToArray();
+                _optimizers.Clear();
+            }
+            foreach (var optimizer in optimizers)
             {
                 optimizer.Dispose();
             }
-            _optimizers.Clear();
 
             base.Dispose();
             Instance = null;
@@ -587,8 +601,15 @@ namespace PhysicsOptimizer
 
         private void ApplyConfigNow()
         {
-            foreach (var optimizer in _optimizers)
+            IPhysicsOptimizer[] optimizers;
+            lock (_optimizers)
             {
+                if (_disposed) return;
+                optimizers = _optimizers.ToArray();
+            }
+            foreach (var optimizer in optimizers)
+            {
+                if (_disposed) return;
                 try
                 {
                     optimizer.UpdateConfig(Config);
