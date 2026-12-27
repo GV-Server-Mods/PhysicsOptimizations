@@ -47,6 +47,44 @@ namespace PhysicsOptimizer.Modules
             return a != null && b != null && PushApartRules.MayAnchorPair(GridUtils.AnchorOwnerOf(a), GridUtils.AnchorOwnerOf(b));
         }
 
+        /// <summary>The ways apart for two builds, shortest first, from the boxes around all their grids.</summary>
+        public static void FindExits(MyCubeGrid a, MyCubeGrid b, Vector3D up, double meters, List<PairExit> exits)
+        {
+            var first = new List<MyCubeGrid>();
+            var second = new List<MyCubeGrid>();
+            GridUtils.GetMechanicalGroupMembers(a, first);
+            GridUtils.GetMechanicalGroupMembers(b, second);
+            Vector3D origin = a.PositionComp.WorldVolume.Center;
+            var axes = new List<(double, double, double)>(6);
+            foreach (MatrixD m in new[] { a.WorldMatrix, b.WorldMatrix })
+            {
+                foreach (Vector3D axis in new[] { m.Right, m.Up, m.Backward }) axes.Add((axis.X, axis.Y, axis.Z));
+            }
+            PairExitRules.Find(axes, (up.X, up.Y, up.Z), way =>
+            {
+                var line = new Vector3D(way.X, way.Y, way.Z);
+                Reach(first, origin, line, out double firstMin, out double firstMax);
+                Reach(second, origin, line, out double secondMin, out double secondMax);
+                return new PairSpan(firstMin, firstMax, secondMin, secondMax);
+            }, meters, exits);
+        }
+
+        private static void Reach(List<MyCubeGrid> build, Vector3D origin, Vector3D line, out double min, out double max)
+        {
+            min = double.MaxValue;
+            max = double.MinValue;
+            foreach (MyCubeGrid grid in build)
+            {
+                MatrixD m = grid.WorldMatrix;
+                BoundingBox box = grid.PositionComp.LocalAABB;
+                Vector3 half = box.HalfExtents;
+                double centre = Vector3D.Dot(Vector3D.Transform((Vector3D)box.Center, m) - origin, line);
+                double reach = Math.Abs(Vector3D.Dot(m.Right, line)) * half.X + Math.Abs(Vector3D.Dot(m.Up, line)) * half.Y + Math.Abs(Vector3D.Dot(m.Backward, line)) * half.Z;
+                min = Math.Min(min, centre - reach);
+                max = Math.Max(max, centre + reach);
+            }
+        }
+
         /// <summary>
         /// True if the whole build can move this far without a block entering a station, a third ship or rock it is not
         /// in already. <paramref name="partner"/> is the ship it is stuck in.

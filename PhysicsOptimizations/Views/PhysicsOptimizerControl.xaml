@@ -1015,7 +1015,7 @@
                                                                                   Margin="0,0,0,4"
                                                                                   ToolTip="Gently translates grids apart if they remain stuck or phased together in continuous contact. Default: Checked."/>
                                                                         <StackPanel IsEnabled="{Binding Config.EnablePushApart}">
-                                                                                <TextBlock Text="Gently nudges stuck or overlapping grids apart along the contact normal or gravity vector after continuous contact."
+                                                                                <TextBlock Text="Gently nudges grids out of terrain, and two ships stuck in each other apart the shortest way, after continuous contact."
                                                                                            Foreground="#9CA3AF"
                                                                                            FontSize="11"
                                                                                            Margin="16,0,0,8"

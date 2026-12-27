@@ -147,45 +147,6 @@ namespace PhysicsOptimizer.Modules
         public static T OtherBody<T>(T self, T bodyA, T bodyB) where T : class => ReferenceEquals(bodyA, self) ? bodyB : bodyA;
 
         /// <summary>
-        /// Which way a ship leaves the ship it is stuck in, from the offset between their centres (other to self). In
-        /// gravity the lower one only moves sideways, never into the ground; straight underneath it stays put. Ships on
-        /// the very same spot would both go the same way, so there the <paramref name="first"/> one goes up and the
-        /// other stays (gravity) or goes down (space). Returns false for a ship that stays.
-        /// </summary>
-        public static bool SeparationDirection(double dx, double dy, double dz, bool hasGravity, double upX, double upY, double upZ, bool first,
-            out double x, out double y, out double z)
-        {
-            x = y = z = 0.0;
-            double length = System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            if (length < 0.03)
-            {
-                if (hasGravity)
-                {
-                    if (!first) return false;
-                    x = upX; y = upY; z = upZ;
-                    return true;
-                }
-                y = first ? 1.0 : -1.0;
-                return true;
-            }
-
-            x = dx / length; y = dy / length; z = dz / length;
-            if (!hasGravity) return true;
-            double rise = x * upX + y * upY + z * upZ;
-            if (rise >= -0.1) return true;
-
-            x -= upX * rise; y -= upY * rise; z -= upZ * rise;
-            double level = System.Math.Sqrt(x * x + y * y + z * z);
-            if (level <= 0.1)
-            {
-                x = y = z = 0.0;
-                return false;
-            }
-            x /= level; y /= level; z /= level;
-            return true;
-        }
-
-        /// <summary>
         /// Both ships of a stuck pair may become stations only if they belong to the same player, or neither belongs to a
         /// player (0 = NPC or nobody). Otherwise ramming could station somebody else's ship.
         /// </summary>

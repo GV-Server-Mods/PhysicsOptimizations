@@ -329,31 +329,99 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal(240 * 60, sim.All.Last().ClangRate);
         }
 
-        [Fact]
-        public void The_upper_ship_goes_up_and_the_lower_one_sideways()
+        private static readonly (double X, double Y, double Z)[] Upright = { (1, 0, 0), (0, 1, 0), (0, 0, 1) };
+
+        /// <summary>Two level boxes of one size; the first one's centre is at the offset from the second's.</summary>
+        private static List<PairExit> Exits(double length, double height, double width, double dx, double dy, double dz, double push, bool gravity = true)
         {
-            Assert.True(PushApartRules.SeparationDirection(3, 4, 0, true, 0, 1, 0, true, out double x, out double y, out _));
-            Assert.Equal(0.6, x, 6);
-            Assert.Equal(0.8, y, 6);
-            Assert.True(PushApartRules.SeparationDirection(-3, -4, 0, true, 0, 1, 0, false, out x, out y, out _));
-            Assert.Equal(-1.0, x, 6);
-            Assert.Equal(0.0, y, 6);
-            // Straight underneath: only the upper one moves
-            Assert.False(PushApartRules.SeparationDirection(0, -5, 0, true, 0, 1, 0, false, out _, out _, out _));
-            Assert.True(PushApartRules.SeparationDirection(0, 5, 0, true, 0, 1, 0, true, out _, out _, out _));
+            var exits = new List<PairExit>();
+            PairExitRules.Find(Upright.Concat(Upright).ToList(), gravity ? (0.0, 1.0, 0.0) : (0.0, 0.0, 0.0), w =>
+            {
+                double half = (Math.Abs(w.X) * length + Math.Abs(w.Y) * height + Math.Abs(w.Z) * width) / 2;
+                double at = w.X * dx + w.Y * dy + w.Z * dz;
+                return new PairSpan(at - half, at + half, -half, half);
+            }, push, exits);
+            return exits;
+        }
+
+        [Fact]
+        public void Long_rovers_nose_to_tail_go_sideways_not_forward()
+        {
+            // '[AKI] Babylon 2', 135 x 35 x 60 m, seen in game 2026-12-27: pushed 52 m lengthwise and still stuck
+            PairExit best = Exits(135, 35, 60, dx: 0.5, dy: 0, dz: 0, push: 4)[0];
+            Assert.Equal(60, best.Clearance, 6);
+            Assert.Equal(1.0, Math.Abs(best.Z), 6);
+            Assert.True(best.MovesFirst && best.MovesSecond);
+            Assert.Equal(4.0, best.PushMeters(4));
+        }
+
+        [Fact]
+        public void Each_push_goes_on_the_way_the_last_one_went()
+        {
+            double z = 0;
+            for (int push = 1; push <= 10; push++)
+            {
+                double meters = PushApartRules.PairPushMeters(0.5, 4, push);
+                PairExit best = Exits(135, 35, 60, 0, 0, z, meters)[0];
+                Assert.Equal(z > 0 ? 1.0 : Math.Abs(best.Z), best.Z > 0 ? best.Z : -best.Z, 6);
+                double before = Math.Abs(z);
+                z += 2 * meters * best.Z;
+                Assert.Equal(before + 2 * meters, Math.Abs(z), 6);
+            }
+            Assert.Equal(52, Math.Abs(z), 6);
+        }
+
+        [Fact]
+        public void Up_counts_only_when_one_push_clears_it_and_moves_the_upper_ship_alone()
+        {
+            PairExit lift = Exits(40, 10, 20, 0, dy: 9, 0, push: 1.5)[0];
+            Assert.True(lift.IsLift && lift.MovesFirst && lift.Y > 0);
+            Assert.Equal(1.1, lift.PushMeters(1.5), 6);
+
+            PairExit secondIsUpper = Exits(40, 10, 20, 0, dy: -9, 0, push: 1.5)[0];
+            Assert.True(secondIsUpper.IsLift && secondIsUpper.MovesSecond && !secondIsUpper.MovesFirst);
+            Assert.Equal(-1.0, secondIsUpper.Y, 6); // the second goes the opposite way: up
+
+            Assert.DoesNotContain(Exits(40, 10, 20, 0, 9, 0, push: 1.0), e => e.IsLift);
+            Assert.DoesNotContain(Exits(40, 10, 20, 0, 9, 0, push: 1.0), e => Math.Abs(e.Y) > 0.35);
+        }
+
+        [Fact]
+        public void In_space_any_side_will_do_and_both_ships_move()
+        {
+            PairExit best = Exits(40, 10, 20, 1, 0, 0, push: 0.5, gravity: false)[0];
+            Assert.Equal(1.0, Math.Abs(best.Y), 6);
+            Assert.True(best.MovesFirst && best.MovesSecond);
+        }
+
+        [Fact]
+        public void Blocked_ways_leave_a_few_others_to_try_shortest_first()
+        {
+            List<PairExit> exits = Exits(40, 10, 20, 3, 0, 2, push: 0.5);
+            Assert.Equal(PairExitRules.MaxExits, exits.Count);
+            Assert.Equal(new[] { 18.0, 22.0, 37.0 }, exits.Select(e => Math.Round(e.Clearance, 6)));
         }
 
         [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public void Ships_on_the_very_same_spot_do_not_go_the_same_way(bool gravity)
+        [InlineData(10, 1)] // standing on a slope: along it
+        [InlineData(45, 2)] // tipped over: level
+        public void Ships_on_a_slope_go_along_it(double degrees, int kind)
         {
-            // World +Y points down here, as on the far side of a planet
-            Assert.True(PushApartRules.SeparationDirection(0, 0, 0, gravity, 0, -1, 0, true, out _, out double y, out _));
-            bool secondMoves = PushApartRules.SeparationDirection(0, 0, 0, gravity, 0, -1, 0, false, out _, out double other, out _);
-            Assert.Equal(!gravity, secondMoves);
-            Assert.Equal(gravity ? -1.0 : 1.0, y);
-            if (secondMoves) Assert.Equal(-y, other);
+            double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
+            var exits = new List<PairExit>();
+            PairExitRules.Find(new[] { (c, s, 0.0) }, (0.0, 1.0, 0.0), w => new PairSpan(-5, 5, -5, 5), 0.5, exits);
+            Assert.Equal(kind == 1 ? s : 0.0, Math.Abs(exits[0].Y), 6);
+            Assert.Equal(1.0, exits[0].X * exits[0].X + exits[0].Y * exits[0].Y, 6);
+        }
+
+        [Fact]
+        public void A_push_is_counted_and_listed_once()
+        {
+            string source = Source("Modules", "GridDefender.cs");
+            string queue = Method(source, "private void EnqueuePush(");
+            Assert.DoesNotContain("IncrementGridsSeparated", queue);
+            Assert.DoesNotContain("RecordIncident", queue);
+            Assert.DoesNotContain("GPS:GPS:", Source("Services", "DefenseStatistics.cs"));
         }
 
         [Fact]

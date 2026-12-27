@@ -253,6 +253,7 @@ namespace PhysicsOptimizer.Modules
         private readonly ShipPairTracker _shipPairs = new();
         private readonly StuckShipWorld _stuckShipWorld = new();
         private readonly List<PairDecision> _pairDecisions = new();
+        private readonly List<PairExit> _pairExits = new();
 
         // Wheel subgrid cache: key=wheel subgrid id, value=base grid id (negative sentinel = not a wheel).
         private static readonly ConcurrentDictionary<long, long> _wheelBaseGridIds = new();
@@ -950,14 +951,6 @@ namespace PhysicsOptimizer.Modules
                 record.PeakRate = record.CurrentSecondClangs;
             }
 
-            if (record.CurrentSecondClangs == 10)
-                if (record.CurrentSecondClangs >= 10 && currentFrame >= record.LastClangSurgeIncidentFrame + 600)
-                {
-                    record.LastClangSurgeIncidentFrame = currentFrame;
-                    string loc = GetUniversalLocation(record.LastPosition);
-                    RecordIncident("🚨", $"Clang surge on '{record.DisplayName}' (10/s at {loc}).");
-                    RecordIncident("🚨", $"Clang surge on '{record.DisplayName}' ({record.CurrentSecondClangs}/s at {loc}).", $"clang:{constructId}");
-                }
             if (record.CurrentSecondClangs >= 10 && currentFrame >= record.LastClangSurgeIncidentFrame + 600)
             {
                 record.LastClangSurgeIncidentFrame = currentFrame;
@@ -2349,13 +2342,11 @@ namespace PhysicsOptimizer.Modules
             {
                 case PairAction.Push:
                     double meters = PushApartRules.PairPushMeters(config.PushApartDistance, config.PushApartMaxNudgeDistance, decision.Attempt);
-                    bool pushedA = TryPushOffShip(a, b, meters, first: true, decision.Attempt);
-                    bool pushedB = TryPushOffShip(b, a, meters, first: false, decision.Attempt);
+                    string result = PushShipsApart(a, b, meters, decision.Attempt);
                     // With a high or no attempt limit this repeats for as long as they stay stuck
                     if (decision.Attempt <= 5 || decision.Attempt % 100 == 0)
                     {
-                        string who = pushedA && pushedB ? "both" : pushedA ? "the first" : pushedB ? "the second" : "neither, no free space around them or landing gear locked";
-                        Log.Info(LogSource, string.Format(CultureInfo.InvariantCulture, "[PUSH-APART PAIR] {0}: push {1}/{2}, {3:F1} m: {4}.", pair, decision.Attempt, config.PushApartMaxAttempts, meters, who));
+                        Log.Info(LogSource, $"[PUSH-APART PAIR] {pair}: push {decision.Attempt}/{config.PushApartMaxAttempts}: {result}.");
                     }
                     break;
 
@@ -2386,8 +2377,27 @@ namespace PhysicsOptimizer.Modules
             NotePushVerdict(decision.Pair.High, verdict);
         }
 
-        /// <summary>Queues a push of the whole build away from the ship it is stuck in, if there is free space that way.</summary>
-        private bool TryPushOffShip(MyCubeGrid grid, MyCubeGrid other, double meters, bool first, int attempt)
+        /// <summary>Pushes the two apart the shortest way that has free space, both of them where they can move.</summary>
+        private string PushShipsApart(MyCubeGrid a, MyCubeGrid b, double meters, int attempt)
+        {
+            Vector3 gravity = a.Physics?.Gravity ?? Vector3.Zero;
+            Vector3D up = gravity.LengthSquared() > 0.1f ? -Vector3D.Normalize(gravity) : Vector3D.Zero;
+            StuckShipWorld.FindExits(a, b, up, meters, _pairExits);
+            foreach (PairExit exit in _pairExits)
+            {
+                var direction = new Vector3D(exit.X, exit.Y, exit.Z);
+                double step = exit.PushMeters(meters);
+                bool pushedA = exit.MovesFirst && TryPushOffShip(a, b, direction, step, attempt);
+                bool pushedB = exit.MovesSecond && TryPushOffShip(b, a, -direction, step, attempt);
+                if (!pushedA && !pushedB) continue;
+                string who = pushedA && pushedB ? "both" : pushedA ? "the first" : "the second";
+                return string.Format(CultureInfo.InvariantCulture, "{0} {1:F1} m {2}, {3:F0} m to clear that way", who, step, exit.IsLift ? "up" : "sideways or lengthwise", exit.Clearance);
+            }
+            return "neither, no free space around them or landing gear locked";
+        }
+
+        /// <summary>Queues a push of the whole build off the ship it is stuck in, if there is free space that way.</summary>
+        private bool TryPushOffShip(MyCubeGrid grid, MyCubeGrid other, Vector3D direction, double meters, int attempt)
         {
             // The gear would pull it back or tear off. The other ship can still be moved.
             if (GridUtils.HasLockedLandingGear(grid))
@@ -2395,28 +2405,10 @@ namespace PhysicsOptimizer.Modules
                 NotePushVerdict(grid.EntityId, "stuck in another ship, its landing gear is locked, only the other one is pushed");
                 return false;
             }
-
-            Vector3D offset = grid.PositionComp.WorldVolume.Center - other.PositionComp.WorldVolume.Center;
-            Vector3 gravity = grid.Physics?.Gravity ?? Vector3.Zero;
-            bool hasGravity = gravity.LengthSquared() > 0.1f;
-            Vector3D up = hasGravity ? -Vector3D.Normalize(gravity) : Vector3D.Zero;
-            if (meters <= 0.0 || !PushApartRules.SeparationDirection(offset.X, offset.Y, offset.Z, hasGravity, up.X, up.Y, up.Z, first, out double x, out double y, out double z))
-            {
-                NotePushVerdict(grid.EntityId, "right under another ship, only the upper one is pushed");
-                return false;
-            }
-
-            var direction = new Vector3D(x, y, z);
             if (!_stuckShipWorld.HasRoom(grid, other, direction * meters))
             {
-                // The upper ship can still go straight up where the way sideways is blocked
-                bool upper = hasGravity && (Vector3D.Dot(offset, up) > 0.0 || first && offset.LengthSquared() < 0.001);
-                if (!upper || !_stuckShipWorld.HasRoom(grid, other, up * meters))
-                {
-                    NotePushVerdict(grid.EntityId, "stuck in another ship, no free space to push it");
-                    return false;
-                }
-                direction = up;
+                NotePushVerdict(grid.EntityId, "stuck in another ship, no free space to push it");
+                return false;
             }
 
             NotePushVerdict(grid.EntityId, string.Format(CultureInfo.InvariantCulture, "pushed {0:F1} m off another ship (attempt {1})", meters, attempt));
@@ -2456,9 +2448,6 @@ namespace PhysicsOptimizer.Modules
                 IsRescue = false,
                 IsAdminRescue = false
             });
-
-            _plugin?.DefenseStats?.IncrementGridsSeparated();
-            RecordIncident("🚨", $"Push-Apart nudged '{grid.DisplayName}' +{distance:F1}m {(voxelPush ? "out of voxels" : "off another ship")}.");
 
             // Clear cached contact context for the pushed grid so old coordinates cannot poison future frames
             _lastImpactPositions.TryRemove(grid.EntityId, out _);
