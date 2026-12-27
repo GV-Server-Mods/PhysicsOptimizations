@@ -582,12 +582,14 @@ namespace PhysicsOptimizer.Services
         /// <summary>
         /// Simulation frame step called from Plugin.Update.
         /// Evaluates pending rescue warm-up countdowns and checks abort conditions.
+        /// <paramref name="tick"/> only paces the cooldown prune; the warm-up deadline was stamped with the game's frame,
+        /// so it is compared with <paramref name="simFrame"/> (audit C3).
         /// </summary>
-        public static void Update(ulong frameCounter)
+        public static void Update(ulong tick, ulong simFrame)
         {
             if (_pendingRescues.IsEmpty)
             {
-                if (frameCounter % 600UL == 0)
+                if (tick % 600UL == 0)
                 {
                     PruneExpiredCooldowns();
                 }
@@ -628,7 +630,7 @@ namespace PhysicsOptimizer.Services
 
                 // Abort check 2: Movement / speed
                 float speed = grid.Physics?.LinearVelocity.Length() ?? 0f;
-                bool isClanging = GridDefender.IsConstructClangingOrJittering(grid.EntityId, frameCounter);
+                bool isClanging = GridDefender.IsConstructClangingOrJittering(grid.EntityId, simFrame);
 
                 if (pending.IsOnFoot)
                 {
@@ -668,9 +670,9 @@ namespace PhysicsOptimizer.Services
                 }
 
                 // Countdown HUD tick
-                if (frameCounter < pending.FinishFrame)
+                int secondsRemaining = SimClockRules.SecondsLeft(pending.FinishFrame, simFrame);
+                if (secondsRemaining > 0)
                 {
-                    int secondsRemaining = (int)Math.Ceiling((pending.FinishFrame - frameCounter) / 60.0);
                     if (secondsRemaining != pending.LastSecondReported && secondsRemaining > 0)
                     {
                         pending.LastSecondReported = secondsRemaining;

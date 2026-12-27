@@ -540,7 +540,8 @@ namespace PhysicsOptimizer.Services
             OnPropertyChanged(nameof(VoxelRaycastsColor));
         }
 
-        public List<Modules.GridDefender.ClangOffender> SessionTopClangers => Modules.GridDefender.GetSessionTopClangers(20);
+        // The copy the game thread rebuilds twice a second: these getters run on the Torch UI thread (audit C2)
+        public List<Modules.GridDefender.ClangOffender> SessionTopClangers => Modules.GridDefender.UiTopClangers;
         public List<Modules.GridDefender.PhysicsIncident> RecentIncidents => Modules.GridDefender.GetRecentIncidents(10);
 
         public Modules.GridDefender.ClangOffender TopOffender

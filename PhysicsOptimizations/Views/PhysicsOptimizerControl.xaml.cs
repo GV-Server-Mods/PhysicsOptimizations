@@ -254,34 +254,27 @@ namespace PhysicsOptimizer.Views
 
         private void CopyClangersGpsButton_OnClick(object sender, RoutedEventArgs e)
         {
-            var clangers = Modules.GridDefender.GetActiveClangers(minRate: 1, maxResults: 5);
-            if (clangers == null || clangers.Count == 0)
+            // Positions come from the game thread's copy: the UI thread never reads live grids (audit C2)
+            var sb = new System.Text.StringBuilder();
+            int found = 0;
+            foreach (var c in Modules.GridDefender.UiTopClangers)
+            {
+                if (c.CurrentRate < 1) continue;
+                if (++found > 5) break;
+                var pos = c.CurrentPosition;
+                sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "GPS:CLANG_{0}_{1}s:{2:F2}:{3:F2}:{4:F2}:#FF5252:",
+                    (c.DisplayName ?? "Clanger").Replace(":", "_"), c.CurrentRate, pos.X, pos.Y, pos.Z));
+            }
+
+            if (found == 0)
             {
                 MessageBox.Show("No active clangers detected.", "Clangers GPS", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
-            var sb = new System.Text.StringBuilder();
-            foreach (var c in clangers)
-            {
-                if (Sandbox.Game.Entities.MyEntities.TryGetEntityById(c.Id, out VRage.Game.Entity.MyEntity ent) && ent != null)
-                {
-                    var pos = ent.PositionComp.GetPosition();
-                    sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "GPS:CLANG_{0}_{1}s:{2:F2}:{3:F2}:{4:F2}:#FF5252:",
-                        c.Name.Replace(":", "_"), c.Rate, pos.X, pos.Y, pos.Z));
-                }
-            }
-
-            if (sb.Length > 0)
-            {
-                Clipboard.SetText(sb.ToString());
-                MessageBox.Show("Clanger GPS marker(s) copied to clipboard!\n\n" + sb.ToString(), "Clangers GPS", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            else
-            {
-                MessageBox.Show("Could not resolve world positions for active clangers.", "Clangers GPS", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
+            Clipboard.SetText(sb.ToString());
+            MessageBox.Show("Clanger GPS marker(s) copied to clipboard!\n\n" + sb.ToString(), "Clangers GPS", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         #region 60-Second Real-Time Graph
@@ -518,11 +511,7 @@ namespace PhysicsOptimizer.Views
         {
             try
             {
-                var pos = offender.LastPosition;
-                if (Sandbox.Game.Entities.MyEntities.TryGetEntityById(offender.ConstructId, out VRage.Game.Entity.MyEntity ent) && ent != null)
-                {
-                    pos = ent.PositionComp.GetPosition();
-                }
+                var pos = offender.CurrentPosition;
 
                 string safeName = (offender.DisplayName ?? "Clanger").Replace(":", "_");
                 string gps = string.Format(System.Globalization.CultureInfo.InvariantCulture,

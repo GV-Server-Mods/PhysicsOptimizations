@@ -165,12 +165,13 @@ namespace PhysicsOptimizer.Services
 
         /// <summary>
         /// Cleans up expired cooldown timestamps to prevent unbounded memory growth.
+        /// The stamps are game frames, so <paramref name="simFrame"/> must be the game's frame too (audit C3).
         /// </summary>
-        public static void PruneExpiredCooldowns(ulong currentFrame)
+        public static void PruneExpiredCooldowns(ulong simFrame)
         {
             foreach (var kvp in _pushApartToastCooldowns)
             {
-                if (currentFrame > kvp.Value + 7200UL) // Evict after ~2 minutes of inactivity
+                if (SimClockRules.IsOlderThan(kvp.Value, simFrame, 7200UL)) // Evict after ~2 minutes of inactivity
                 {
                     _pushApartToastCooldowns.TryRemove(kvp.Key, out _);
                 }

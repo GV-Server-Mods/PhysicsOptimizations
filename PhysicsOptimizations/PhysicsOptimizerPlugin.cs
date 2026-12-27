@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using System.Windows.Controls;
 using System.Xml.Serialization;
+using Sandbox;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Multiplayer;
 using Torch;
@@ -249,6 +251,9 @@ namespace PhysicsOptimizer
             _logTickCounter++;
             if (_logTickCounter % 600UL == 0UL) Log.FlushRepeats();
 
+            // The Torch UI reads the clanger list from this copy, rebuilt here twice a second (audit C2)
+            if (_logTickCounter % 30UL == 0UL) GridDefender.RefreshUiSnapshot();
+
             // The physics modules run every tick whatever the switches say: each checks its own switch (master and
             // physics optimizations included) and, when it goes off, wakes the rovers and grids it put to sleep and
             // restores collision quality. Skipped here, they stayed frozen until a restart (GVK-Settings#916).
@@ -271,8 +276,10 @@ namespace PhysicsOptimizer
                 SubgridStabilizer?.Update(_frameCounter);
             }
 
-            GridDefender?.Update(_frameCounter);
-            PlayerRescueService.Update(_frameCounter);
+            // _frameCounter only paces work; stamps and deadlines use the game's frame (audit C3)
+            ulong simFrame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
+            GridDefender?.Update(_frameCounter, simFrame);
+            PlayerRescueService.Update(_frameCounter, simFrame);
 
             int intervalTicks = Math.Max(1, Config.ConsoleTelemetryIntervalSeconds) * 60;
             if (Config.EnablePeriodicConsoleTelemetry && _frameCounter % (ulong)intervalTicks == 0)
@@ -290,7 +297,7 @@ namespace PhysicsOptimizer
             // Prune expired cooldowns periodically (every 10s)
             if (_frameCounter % 600UL == 0)
             {
-                ChatNotificationService.PruneExpiredCooldowns(_frameCounter);
+                ChatNotificationService.PruneExpiredCooldowns(simFrame);
             }
         }
 
@@ -444,18 +451,12 @@ namespace PhysicsOptimizer
                     _unsavedConfig = CreateAllOffConfig();
                     _configFileBroken = ConfigLoadRules.LocksFile(outcome);
                     RaiseConfigChanged();
-                    foreach (var optimizer in _optimizers)
-                    {
-                        optimizer.UpdateConfig(Config);
-                    }
+                    ApplyConfigToOptimizers();
                     Log.Error(parseError, LogSource, $"Config file {configPath} is broken; EVERY FEATURE IS OFF until it is fixed and nothing is saved to it. Copy saved as {copy ?? "(copy failed)"}. Fix the file, then run !phys reload.");
                     return false;
             }
 
-            foreach (var optimizer in _optimizers)
-            {
-                optimizer.UpdateConfig(Config);
-            }
+            ApplyConfigToOptimizers();
             return true;
         }
 
@@ -569,15 +570,42 @@ namespace PhysicsOptimizer
             }
         }
 
+        /// <summary>
+        /// Hands the settings to every module on the game thread. Some act on the world at once (tree physics off, the
+        /// voxel cutout switch), which the Torch UI's thread must never do: Save there raced Havok (audit H10).
+        /// </summary>
+        private void ApplyConfigToOptimizers()
+        {
+            var game = MySandboxGame.Static;
+            if (game?.UpdateThread == null || Thread.CurrentThread == game.UpdateThread)
+            {
+                ApplyConfigNow();
+                return;
+            }
+            game.Invoke(ApplyConfigNow, "PhysicsOptimizer.ApplyConfig");
+        }
+
+        private void ApplyConfigNow()
+        {
+            foreach (var optimizer in _optimizers)
+            {
+                try
+                {
+                    optimizer.UpdateConfig(Config);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, LogSource, $"Could not apply settings to {optimizer.GetType().Name}.");
+                }
+            }
+        }
+
         /// <summary>Saves the config file and applies it. Returns false if nothing was written (broken file or error).</summary>
         public bool SaveConfig()
         {
             if (ConfigFileBroken)
             {
-                foreach (var optimizer in _optimizers)
-                {
-                    optimizer.UpdateConfig(Config);
-                }
+                ApplyConfigToOptimizers();
                 Log.Warn(LogSource, "Config file is broken: nothing is saved. Fix the file, then run !phys reload.");
                 return false;
             }
@@ -589,10 +617,7 @@ namespace PhysicsOptimizer
                     _config.Save();
                 }
 
-                foreach (var optimizer in _optimizers)
-                {
-                    optimizer.UpdateConfig(Config);
-                }
+                ApplyConfigToOptimizers();
 
                 Log.Info(LogSource, "Configuration saved successfully.");
                 return true;

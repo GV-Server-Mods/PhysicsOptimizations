@@ -92,6 +92,8 @@ namespace PhysicsOptimizer.Modules
             public int CurrentRate { get; set; }
             public DateTime LastClangUtc { get; set; }
             public Vector3D LastPosition { get; set; }
+            /// <summary>Where the construct was when the list was built (its last clang spot if it is gone).</summary>
+            public Vector3D CurrentPosition { get; set; }
             public string LocationDisplay { get; set; }
 
             private bool _isAnchored;
@@ -332,10 +334,13 @@ namespace PhysicsOptimizer.Modules
             Log.Info(LogSource, "Initialized successfully.");
         }
 
-        public void Update(ulong frameCounter)
+        /// <summary>Game thread, master switch on. <paramref name="tick"/> paces the sweep; stamps compare with <paramref name="simFrame"/> (audit C3).</summary>
+        public void Update(ulong tick, ulong simFrame)
         {
-            SweepCaches(frameCounter);
+            SweepCaches(tick, simFrame);
         }
+
+        public void Update(ulong tick) => Update(tick, MySandboxGame.Static?.SimulationFrameCounter ?? 0);
 
         public void UpdateConfig(PhysicsOptimizerConfig config)
         {
@@ -664,6 +669,7 @@ namespace PhysicsOptimizer.Modules
             _voxelContactStartPositions.Clear();
             _lastPushApartGateLogFrames.Clear();
             _constructClangRecords.Clear();
+            _uiClangers.Clear();
             _lastVoxelArbitratorLogFrames.Clear();
             _pendingVoxelArbDebugGps.Clear();
 
@@ -975,10 +981,28 @@ namespace PhysicsOptimizer.Modules
             return results;
         }
 
-        /// <summary>
-        /// Instantly dampens linear and angular velocity and deactivates physics across an entire mechanical construct.
-        /// Must be invoked on the game simulation thread.
-        /// </summary>
+        public const int UiClangerCount = 20;
+
+        // The Torch UI's clanger list. Built on the game thread; the UI thread reads only this copy (audit C2).
+        private static readonly GameThreadSnapshot<List<ClangOffender>> _uiClangers = new(new List<ClangOffender>(0));
+
+        /// <summary>The clanger list as of the last game-thread refresh (at most half a second old). Safe from any thread; never change it.</summary>
+        public static List<ClangOffender> UiTopClangers => _uiClangers.Latest;
+
+        /// <summary>Rebuilds the Torch UI's clanger list. Game thread only.</summary>
+        public static void RefreshUiSnapshot()
+        {
+            try
+            {
+                _uiClangers.Publish(GetSessionTopClangers(UiClangerCount));
+            }
+            catch (Exception ex)
+            {
+                Log.Warn(LogSource, $"Could not refresh the UI clanger list: {ex.Message}");
+            }
+        }
+
+        /// <summary>Reads live grids, power and planets: game thread only. The UI uses <see cref="UiTopClangers"/>.</summary>
         public static List<ClangOffender> GetSessionTopClangers(int maxResults = 20)
         {
             if (_constructClangRecords.IsEmpty) return new List<ClangOffender>(0);
@@ -993,9 +1017,11 @@ namespace PhysicsOptimizer.Modules
                 int currentRate = GetConstructClangRate(kvp.Key, currentFrame);
                 bool isAnchored = false;
                 bool isDepowered = false;
+                Vector3D currentPosition = rec.LastPosition;
                 if (MyEntities.TryGetEntityById(rec.ConstructId, out MyEntity ent) && ent is MyCubeGrid grid && !grid.MarkedForClose && !grid.Closed)
                 {
                     MyCubeGrid topGrid = GridUtils.GetMainDynamicGrid(grid) ?? grid;
+                    currentPosition = grid.PositionComp.GetPosition();
                     isAnchored = topGrid.IsStatic;
                     var dist = topGrid.GridSystems?.ResourceDistributor;
                     if (dist != null)
@@ -1013,6 +1039,7 @@ namespace PhysicsOptimizer.Modules
                     CurrentRate = currentRate,
                     LastClangUtc = rec.LastClangUtc,
                     LastPosition = rec.LastPosition,
+                    CurrentPosition = currentPosition,
                     LocationDisplay = GetUniversalLocation(rec.LastPosition),
                     IsAnchored = isAnchored,
                     IsDepowered = isDepowered
@@ -1039,6 +1066,7 @@ namespace PhysicsOptimizer.Modules
         public static void ClearClangRecords()
         {
             _constructClangRecords.Clear();
+            _uiClangers.Clear();
         }
 
         public static bool DampenConstruct(long constructId)
@@ -2652,7 +2680,7 @@ namespace PhysicsOptimizer.Modules
         {
             foreach (KeyValuePair<long, ulong> kvp in dict)
             {
-                if (currentFrame > kvp.Value && (currentFrame - kvp.Value) > maxAge)
+                if (SimClockRules.IsOlderThan(kvp.Value, currentFrame, maxAge))
                 {
                     if (dict.TryRemove(kvp.Key, out _) && secondaryDict != null)
                     {
@@ -2665,14 +2693,11 @@ namespace PhysicsOptimizer.Modules
         /// <summary>
         /// Cold-path periodic cache sweep. Evicts expired missile engagements and frame trackers.
         /// </summary>
-        public void SweepCaches(ulong? frame = null)
+        public void SweepCaches(ulong tick, ulong simFrame)
         {
-            ulong currentFrame = frame ?? MySandboxGame.Static?.SimulationFrameCounter ?? 0;
-            if (currentFrame == 0) return;
-
-            if (currentFrame % 600 == 0)
+            if (simFrame != 0 && tick % 600 == 0)
             {
-                TrimOldFrames(currentFrame);
+                TrimOldFrames(simFrame);
             }
 
             ProcessPendingVoxelArbDebugGps();
@@ -3076,7 +3101,7 @@ namespace PhysicsOptimizer.Modules
                 ulong standDownFrames = PushApartRules.StandDownReleaseFrames(_plugin?.Config?.PushApartThreshold ?? 25);
                 foreach (var kvp in _pushApartStoodDown)
                 {
-                    if (currentFrame > kvp.Value && currentFrame - kvp.Value > standDownFrames) _pushApartStoodDown.TryRemove(kvp.Key, out _);
+                    if (SimClockRules.IsOlderThan(kvp.Value, currentFrame, standDownFrames)) _pushApartStoodDown.TryRemove(kvp.Key, out _);
                 }
                 foreach (var trackedId in _contactStartPositions.Keys)
                 {
