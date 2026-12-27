@@ -3677,19 +3677,10 @@ namespace PhysicsOptimizer.Modules
 
                 if (occluder == null || ReferenceEquals(occluder, slimBlock)) return;
 
-                // Enforced mode: ONLY pure armor blocks occlude, and only while at least half intact and less than half crushed.
                 // DeformationRatio is the definition's damage multiplier, not the block's state, so it is not used here.
-                bool isValidOccluder = !config.ArmorOnlyOcclusion ||
-                    (occluder.FatBlock == null &&
-                     GridDefenderRules.IsSoundOccluder(occluder.Integrity, occluder.MaxIntegrity, occluder.MaxDeformation, grid.GridSize));
-
-                // Physics-less fat blocks (interior lights, decorative blocks) are not structural and never occlude
-                if (occluder.FatBlock != null && occluder.FatBlock.Physics == null)
-                {
-                    isValidOccluder = false;
-                }
-
-                if (isValidOccluder && !occluder.IsDestroyed)
+                bool hasFatBlock = occluder.FatBlock != null;
+                if (GridDefenderRules.QualifiesAsOccluder(config.ArmorOnlyOcclusion, hasFatBlock, hasFatBlock && occluder.FatBlock.Physics != null,
+                        occluder.IsDestroyed, occluder.Integrity, occluder.MaxIntegrity))
                 {
                     info.Amount = 0f; // Shielded!
                     PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementArmorHitsOccluded();

@@ -115,22 +115,24 @@ namespace PhysicsOptimizer.Modules
         public const float OccluderMinIntegrityRatio = 0.5f;
 
         /// <summary>
-        /// Deepest bone dent, as a share of the grid size, an armor block may carry and still shield.
-        /// A skeleton bone can travel about half a grid cell (MyGridSkeleton.FixBone), so a quarter cell is half crushed.
+        /// Layered armor occlusion: an armor block shields only while it keeps at least half its integrity.
+        /// Health alone: MySlimBlock.MaxDeformation is a cache a dedicated server never refreshes, and collision
+        /// dents already cost integrity (MyGridPhysics.DeformBones).
         /// </summary>
-        public const float OccluderMaxDeformationRatio = 0.25f;
+        public static bool IsSoundOccluder(float integrity, float maxIntegrity)
+        {
+            return maxIntegrity > 0f && integrity >= maxIntegrity * OccluderMinIntegrityRatio;
+        }
 
         /// <summary>
-        /// Layered armor occlusion: an armor block shields only while it is at least half intact and less than half crushed.
-        /// Reads the block's current state (MySlimBlock.Integrity, MaxIntegrity, MaxDeformation), never its definition.
+        /// Whether the neighbour block absorbs the hit. Strict mode: only blocks with no fat block (cube armor), at
+        /// half health or more. Relaxed mode: any block whose fat block, if it has one, has its own physics; no health check.
         /// </summary>
-        public static bool IsSoundOccluder(float integrity, float maxIntegrity, float maxDeformation, float gridSize)
+        public static bool QualifiesAsOccluder(bool armorOnly, bool hasFatBlock, bool fatBlockHasPhysics, bool destroyed, float integrity, float maxIntegrity)
         {
-            if (maxIntegrity <= 0f || gridSize <= 0f)
+            if (destroyed || (hasFatBlock && !fatBlockHasPhysics))
                 return false;
-
-            return integrity >= maxIntegrity * OccluderMinIntegrityRatio
-                && maxDeformation < gridSize * OccluderMaxDeformationRatio;
+            return !armorOnly || (!hasFatBlock && IsSoundOccluder(integrity, maxIntegrity));
         }
     }
 }
