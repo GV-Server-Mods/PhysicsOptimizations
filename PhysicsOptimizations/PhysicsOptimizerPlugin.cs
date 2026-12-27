@@ -46,6 +46,7 @@ namespace PhysicsOptimizer
         private PhysicsOptimizerControl _control;
         private ulong _frameCounter;
         private ulong _logTickCounter;
+        private readonly SimPauseTracker _pauseTracker = new();
         private readonly object _configLock = new();
 
         // Heartbeat rate-trackers (deltas between telemetry lines) and GC baselines.
@@ -136,6 +137,18 @@ namespace PhysicsOptimizer
         }
 
         public static bool IsServerOnline => GetServerLifecycleState() == ServerLifecycleState.Online;
+
+        /// <summary>Whether the world is being stepped, so that the sim speed number means something.</summary>
+        public static SimRunState GetSimRunState() => Instance?._pauseTracker.State ?? SimRunState.Running;
+
+        /// <summary>The sim speed for logs and chat replies: "paused" rather than the number left over from before.</summary>
+        public static string DescribeSimSpeed(float speed)
+        {
+            SimRunState state = GetSimRunState();
+            return state == SimRunState.Running
+                ? speed.ToString("F2", CultureInfo.InvariantCulture)
+                : state.ToString().ToLowerInvariant();
+        }
 
         public override void Init(ITorchBase torch)
         {
@@ -249,6 +262,11 @@ namespace PhysicsOptimizer
             base.Update();
             PatchConflictAudit.RunOnce();
 
+            // Ahead of the master switch: the status line must tell paused from slow while the plugin is off too
+            var session = Sandbox.Game.World.MySession.Static;
+            if (session == null) _pauseTracker.Reset();
+            else _pauseTracker.Observe(session.GameplayFrameCounter);
+
             // Flush coalesced repeat summaries every 10s, even when optimizations are disabled.
             _logTickCounter++;
             if (_logTickCounter % 600UL == 0UL) Log.FlushRepeats();
@@ -313,7 +331,7 @@ namespace PhysicsOptimizer
         {
             if (Telemetry == null) return;
 
-            float speed = Telemetry.ServerSimulationSpeed;
+            string speed = DescribeSimSpeed(Telemetry.ServerSimulationSpeed);
             int act = Telemetry.ActiveRigidBodies;
             int slp = Telemetry.SleepingRigidBodies;
             int parked = Telemetry.ParkedRoversAsleep;
@@ -359,7 +377,7 @@ namespace PhysicsOptimizer
             }
 
             Log.Info(LogSource, string.Format(CultureInfo.InvariantCulture,
-                "[PhysOpt Heartbeat] Sim: {0:F2} | Bodies: {1} Act, {2} Slp | Rovers: {3}/{4} Slp ({5} whl) | TOI: {6} Disc, {7} Cont | Def: {8} Blk ({9} PMW) | Fixes: {10} Invert, {11} Nudge | Hot: {12:F0} cb/s, {13:F1} ar/s, {14:F2} push/s | GC: {15} ({16:F0} MB){17}",
+                "[PhysOpt Heartbeat] Sim: {0} | Bodies: {1} Act, {2} Slp | Rovers: {3}/{4} Slp ({5} whl) | TOI: {6} Disc, {7} Cont | Def: {8} Blk ({9} PMW) | Fixes: {10} Invert, {11} Nudge | Hot: {12:F0} cb/s, {13:F1} ar/s, {14:F2} push/s | GC: {15} ({16:F0} MB){17}",
                 speed, act, slp, parked, rovers, whl, disc, cont, blk, pmw, inv, sep, cbRate, arRate, psRate, gcStr, managedMb, offendersStr));
         }
 

@@ -131,6 +131,9 @@ namespace PhysicsOptimizer.Services
                 if (state == ServerLifecycleState.Offline) return "Offline";
                 if (state == ServerLifecycleState.Starting) return "Starting...";
                 if (state == ServerLifecycleState.Stopping) return "Stopping...";
+                var run = PhysicsOptimizerPlugin.GetSimRunState();
+                if (run == SimRunState.Paused) return "Paused";
+                if (run == SimRunState.Resuming) return "Resuming...";
                 return $"{ServerSimulationSpeed:F2} TPS";
             }
         }
@@ -142,6 +145,7 @@ namespace PhysicsOptimizer.Services
                 var state = PhysicsOptimizerPlugin.GetServerLifecycleState();
                 if (state == ServerLifecycleState.Offline) return "#9CA3AF";
                 if (state == ServerLifecycleState.Starting || state == ServerLifecycleState.Stopping) return "#F59E0B";
+                if (PhysicsOptimizerPlugin.GetSimRunState() != SimRunState.Running) return "#9CA3AF";
                 if (ServerSimulationSpeed < 0.80f) return "#EF4444";
                 if (ServerSimulationSpeed < 0.95f) return "#F59E0B";
                 return "#4CAF50";
@@ -320,7 +324,9 @@ namespace PhysicsOptimizer.Services
             }
             else
             {
-                sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture, "Sim Speed: {0:F2} TPS", ServerSimulationSpeed));
+                sb.AppendLine(PhysicsOptimizerPlugin.GetSimRunState() == SimRunState.Running
+                    ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "Sim Speed: {0:F2} TPS", ServerSimulationSpeed)
+                    : "Sim Speed: not measured (" + PhysicsOptimizerPlugin.GetSimRunState() + ")");
             }
 
             sb.AppendLine(IsRigidBodySleepEnabled
