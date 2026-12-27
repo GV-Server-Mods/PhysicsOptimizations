@@ -1015,7 +1015,7 @@
                                                                                   Margin="0,0,0,4"
                                                                                   ToolTip="Gently translates grids apart if they remain stuck or phased together in continuous contact. Default: Checked."/>
                                                                         <StackPanel IsEnabled="{Binding Config.EnablePushApart}">
-                                                                                <TextBlock Text="Gently nudges stuck or overlapping grids apart along the contact normal or gravity vector after continuous contact."
+                                                                                <TextBlock Text="Gently nudges grids out of terrain, and two ships stuck in each other apart the shortest way, after continuous contact."
                                                                                            Foreground="#9CA3AF"
                                                                                            FontSize="11"
                                                                                            Margin="16,0,0,8"
@@ -1087,7 +1087,7 @@
                                                                                                  HorizontalContentAlignment="Center"
                                                                                                  Margin="0,0,5,0"
                                                                                                  VerticalAlignment="Center"
-                                                                                                 ToolTip="Consecutive separation pushes allowed while a grid remains stuck in voxels (0 = never give up, up to 1000). Prevents grids from endlessly staircasing up cliff faces when pushes cannot free them. When giving up, the grid can optionally be converted to a static station to kill Havok solver saturation. Default: 3."/>
+                                                                                                 ToolTip="Consecutive separation pushes allowed while a grid remains stuck in voxels or in another ship (0 = never give up, up to 1000). Prevents grids from endlessly staircasing up cliff faces when pushes cannot free them. When giving up, the grid can optionally be converted to a static station to kill Havok solver saturation. Default: 3."/>
                                                                                         <TextBlock Text="failed push attempts (0 = never give up)."
                                                                                                    Foreground="#FFFFFF"
                                                                                                    VerticalAlignment="Center"/>
@@ -1096,7 +1096,7 @@
                                                                                 <CheckBox Content="Convert to Static Station when Give-Up Limit is Reached"
                                                                                           IsChecked="{Binding Config.ConvertToStaticOnPushApartGiveUp}"
                                                                                           Margin="16,2,0,4"
-                                                                                          ToolTip="Nuclear anti-solver-saturation option: when PushApartMaxAttempts is reached and the grid is still stuck, converts the grid to a static station on the game thread to halt Havok physics vibrations and save server sim-speed. If unchecked, stops pushing without stationing. Default: Checked."/>
+                                                                                          ToolTip="Nuclear anti-solver-saturation option: when PushApartMaxAttempts is reached and the grid is still stuck, converts the grid to a static station on the game thread to halt Havok physics vibrations and save server sim-speed. Two ships stuck in each other are both converted, with or without a player aboard, but never while docked or if they belong to different players. If unchecked, stops pushing without stationing. Default: Checked."/>
 
                                                                                 <WrapPanel Margin="16,2,0,2"
                                                                                            VerticalAlignment="Center">

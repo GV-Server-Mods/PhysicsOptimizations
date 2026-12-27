@@ -25,7 +25,7 @@ namespace PhysicsOptimizer.Services
         /// Sends a clean 3-second cyan HUD toast to the pilots/controllers of a nudged grid, or its owner if unpiloted.
         /// Strictly rate-limited per grid to prevent notification spam during repeated nudge attempts.
         /// </summary>
-        public static void SendPushApartNotification(MyCubeGrid grid, double distance, bool convertedToStatic, PhysicsOptimizerConfig config, ulong currentFrame, bool isRescue = false)
+        public static void SendPushApartNotification(MyCubeGrid grid, double distance, bool convertedToStatic, PhysicsOptimizerConfig config, ulong currentFrame, bool isRescue = false, bool offShip = false)
         {
             if (grid == null || config == null || !config.EnablePushApartPlayerNotification) return;
 
@@ -46,9 +46,10 @@ namespace PhysicsOptimizer.Services
             }
             else
             {
-                toastMsg = convertedToStatic
-                    ? string.Format(CultureInfo.InvariantCulture, "[Physics] '{0}' anchored to terrain to prevent Clang", gridName)
-                    : string.Format(CultureInfo.InvariantCulture, "[Physics] Nudged '{0}' to surface", gridName);
+                string text = convertedToStatic
+                    ? offShip ? "[Physics] '{0}' anchored: it was stuck in another ship" : "[Physics] '{0}' anchored to terrain to prevent Clang"
+                    : offShip ? "[Physics] Nudged '{0}' off another ship" : "[Physics] Nudged '{0}' to surface";
+                toastMsg = string.Format(CultureInfo.InvariantCulture, text, gridName);
             }
 
             MySandboxGame.Static.Invoke(() =>

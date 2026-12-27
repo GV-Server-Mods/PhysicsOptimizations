@@ -133,6 +133,61 @@ namespace PhysicsOptimizer.Utils
         }
 
         /// <summary>
+        /// True if anything holds the two grids together. Landing gear and trading connectors make a physical link only
+        /// (MyLandingGear, MyShipConnector.WeldInternal), so the logical group alone misses them.
+        /// </summary>
+        public static bool AreHeldTogether(MyCubeGrid gridA, MyCubeGrid gridB)
+        {
+            return AreInSameLogicalGroup(gridA, gridB) || AreInSameMechanicalGroup(gridA, gridB) ||
+                   (MyCubeGridGroups.Static?.Physical?.HasSameGroup(gridA, gridB) ?? false);
+        }
+
+        /// <summary>True if a connector or landing gear holds this build to another ship.</summary>
+        public static bool IsHeldByAnotherShip(MyCubeGrid grid)
+        {
+            var group = MyCubeGridGroups.Static?.Physical?.GetGroup(grid);
+            if (group?.Nodes == null) return false;
+            foreach (var node in group.Nodes)
+            {
+                var g = node?.NodeData;
+                if (g != null && !g.MarkedForClose && !g.Closed && !AreInSameMechanicalGroup(grid, g)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>True if any landing gear of this build is locked, to the ground included.</summary>
+        public static bool HasLockedLandingGear(MyCubeGrid grid) =>
+            AnyMember(grid, g => g.GridSystems?.LandingSystem?.Locked is VRage.MyMultipleEnabledEnum.AllEnabled or VRage.MyMultipleEnabledEnum.Mixed);
+
+        /// <summary>
+        /// The player who owns most of the main grid, 0 for an NPC or nobody, or <see cref="PushApartRules.UnclearOwner"/>.
+        /// A turret or wheel of somebody else on the ship never decides.
+        /// </summary>
+        public static long AnchorOwnerOf(MyCubeGrid grid)
+        {
+            List<long> owners = GetMainDynamicGrid(grid)?.BigOwners;
+            if (owners != null && owners.Count > 0) return PushApartRules.AnchorOwner(owners, IsPlayerIdentity);
+            // A bare armor hull has no owner of its own
+            return AnyMember(grid, g => PushApartRules.AnchorOwner(g.BigOwners, IsPlayerIdentity) != 0L) ? PushApartRules.UnclearOwner : 0L;
+        }
+
+        private static bool IsPlayerIdentity(long identityId) =>
+            identityId != 0L && !(Sandbox.Game.World.MySession.Static?.Players?.IdentityIsNpc(identityId) ?? false);
+
+        private static bool AnyMember(MyCubeGrid grid, Func<MyCubeGrid, bool> test)
+        {
+            if (grid == null || grid.MarkedForClose || grid.Closed) return false;
+            var group = MyCubeGridGroups.Static?.Mechanical?.GetGroup(grid);
+            if (group?.Nodes == null) return test(grid);
+            foreach (var node in group.Nodes)
+            {
+                var g = node?.NodeData;
+                if (g != null && !g.MarkedForClose && !g.Closed && test(g)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// True if the grid is a moving part that works with a tool: a grid joined by a piston, rotor or hinge (either
         /// end of the joint: reversed joints count) whose branch carries a drill, grinder or welder. The branch is every
         /// grid reached through joints without passing through the build's main grid, so a drill head two joints out,

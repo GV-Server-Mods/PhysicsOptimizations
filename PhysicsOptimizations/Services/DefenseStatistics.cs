@@ -685,7 +685,7 @@ namespace PhysicsOptimizer.Services
                     var c = topClangers[i];
                     string status = c.IsActive ? $"ACTIVE ({c.CurrentRate}/s)" : "IDLE";
                     sb.AppendLine($"{i + 1}. '{c.DisplayName}' (ID: {c.ConstructId}) - {c.TotalClangs:N0} clangs | {c.LocationDisplay} [{status}]");
-                    sb.AppendLine($"   GPS:GPS:{c.DisplayName}:{c.LastPosition.X:F1}:{c.LastPosition.Y:F1}:{c.LastPosition.Z:F1}:#FFFF0000:");
+                    sb.AppendLine($"   GPS:{(c.DisplayName ?? "Clanger").Replace(":", "_")}:{c.LastPosition.X:F1}:{c.LastPosition.Y:F1}:{c.LastPosition.Z:F1}:#FFFF0000:");
                 }
             }
             else

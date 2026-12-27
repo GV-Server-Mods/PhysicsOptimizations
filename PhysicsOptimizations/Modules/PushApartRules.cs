@@ -13,6 +13,18 @@ namespace PhysicsOptimizer.Modules
         InDugSpace
     }
 
+    /// <summary>What a blocked clang came from, for the log.</summary>
+    public enum ClangCause
+    {
+        Unknown,
+        /// <summary>The ship's own moving parts, or a ship docked to it.</summary>
+        OwnPart,
+        Ship,
+        Station,
+        Terrain,
+        LooseObject
+    }
+
     /// <summary>
     /// Push-apart decisions, kept free of game types for unit testing (GVK-Settings#916).
     /// The planet heightmap ignores digging, so "under the surface" alone never means buried.
@@ -127,6 +139,81 @@ namespace PhysicsOptimizer.Modules
         /// </summary>
         public static bool MayPushForTerrainContact(bool anyMemberStatic, bool contactGridIsToolMovingPart) =>
             !anyMemberStatic && !contactGridIsToolMovingPart;
+
+        /// <summary>
+        /// The other body of a contact. Havok lists the two bodies in one fixed order and reports the contact to both
+        /// grids, so for one of them "body 1" is itself: always reading body 1 hid one ship of every clanging pair.
+        /// </summary>
+        public static T OtherBody<T>(T self, T bodyA, T bodyB) where T : class => ReferenceEquals(bodyA, self) ? bodyB : bodyA;
+
+        /// <summary>
+        /// Both ships of a stuck pair may become stations only if they belong to the same player, or neither belongs to a
+        /// player (0 = NPC or nobody). Otherwise ramming could station somebody else's ship.
+        /// </summary>
+        public static bool MayAnchorPair(long playerOwnerA, long playerOwnerB) => playerOwnerA == playerOwnerB && playerOwnerA != UnclearOwner;
+
+        /// <summary>No single owner: such a ship is never anchored together with another one.</summary>
+        public const long UnclearOwner = -1;
+
+        /// <summary>Who a grid belongs to, from its biggest owners (more than one on a tie): a player, 0 for NPCs or nobody, or unclear.</summary>
+        public static long AnchorOwner(System.Collections.Generic.IReadOnlyList<long> biggestOwners, System.Func<long, bool> isPlayer)
+        {
+            if (biggestOwners == null) return 0L;
+            foreach (long owner in biggestOwners)
+            {
+                if (isPlayer(owner)) return biggestOwners.Count == 1 ? owner : UnclearOwner;
+            }
+            return 0L;
+        }
+
+        /// <summary>
+        /// A ship may slide along the ground and over small bumps, but not dig in: of the sampled blocks, those entering
+        /// rock may outnumber those leaving it by one in fifty at most.
+        /// </summary>
+        public static bool MayMoveInRock(int samples, int entering, int leaving) => entering - leaving <= samples / 50;
+
+        /// <summary>Push length for an attempt (1 = first): one, two, three times the base, up to the cap (0 = no cap).</summary>
+        public static double PairPushMeters(double baseMeters, double maxMeters, int attempt)
+        {
+            double meters = baseMeters * System.Math.Max(1, attempt);
+            return maxMeters > 0.0 ? System.Math.Min(meters, maxMeters) : meters;
+        }
+
+        /// <summary>How long the heartbeat keeps showing a clanger's last push-apart decision: 30 s.</summary>
+        public const ulong VerdictFrames = 1800;
+
+        /// <summary>What the heartbeat says push-apart did about an active clanger. Never empty, so silence is a finding too.</summary>
+        public static string DescribeVerdict(bool pushApartOn, string verdict, ulong verdictFrame, ulong now, ClangCause lastCause)
+        {
+            if (!pushApartOn) return "switched off";
+            bool fresh = !string.IsNullOrEmpty(verdict) && now >= verdictFrame && now - verdictFrame <= VerdictFrames;
+            return fresh ? verdict : "nothing done, last clang was from " + DescribeCause(lastCause);
+        }
+
+        private static string DescribeCause(ClangCause cause)
+        {
+            switch (cause)
+            {
+                case ClangCause.OwnPart: return "its own moving parts or a docked ship, which are never pushed off";
+                case ClangCause.Ship: return "another ship, too little or too short to act on";
+                case ClangCause.Station: return "a station, which ships are never pushed off";
+                case ClangCause.Terrain: return "terrain, not stuck in it";
+                case ClangCause.LooseObject: return "a loose object";
+                default: return "an unknown object";
+            }
+        }
+
+        /// <summary>Why a stuck pair of ships is left alone, for the log.</summary>
+        public static string DescribeHold(PairHold hold)
+        {
+            switch (hold)
+            {
+                case PairHold.Joined: return "the two ships are docked or locked to each other";
+                case PairHold.Station: return "one of them is joined to a station";
+                case PairHold.Docked: return "one of them is docked or locked to a third ship";
+                default: return "";
+            }
+        }
 
         private static readonly string[] ToolNameParts = { "drill", "grinder", "welder", "multitool", "salvage" };
 
