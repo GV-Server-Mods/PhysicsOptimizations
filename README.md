@@ -674,6 +674,12 @@ Parallel ray fans (1/5/9 rays per flame) previously applied full damage per ray 
 
 Sleep All / Wake All / Merge Ore buttons dispatch through `MySandboxGame.Static.Invoke` and report back on the WPF dispatcher. `MyEntities`/Havok calls from the Torch UI thread race the simulation loop; console commands (`!phys ...`) already ran on the game thread.
 
+The clanger banner, Wall of Clang, alert strip and Discord report read a copy of the clanger list that the game thread rebuilds every 30 ticks (`GridDefender.UiTopClangers`); the UI thread never walks grid groups, power distributors or the planet tree. Copy GPS uses the position stored in that copy. Save hands the settings to the modules through `MySandboxGame.Static.Invoke`, since applying them can switch tree physics off at once.
+
+### One clock for stamps and deadlines
+
+Every stored frame stamp and deadline (`!unstuckit` warm-up, Push-Apart stand-down, cache ages, toast cooldowns) uses `MySandboxGame.Static.SimulationFrameCounter`. The plugin's own tick count starts at 0 and pauses while the master switch is off, so it only paces work (every N ticks) and is never compared with a stamp (`SimClockRules`).
+
 ---
 
 ### Havok contact-point coupling (engine version pinned)

@@ -108,7 +108,7 @@ namespace PhysicsOptimizer.Views
         /// </summary>
         private void RunOnGameThread(string title, Func<string> gameThreadWork)
         {
-            if (Sandbox.MySandboxGame.Static == null)
+            if (PhysicsOptimizerPlugin.GameThreadRouteHere() == GameThreadRoute.Inline)
             {
                 MessageBox.Show("No game session is loaded.", title, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
@@ -130,10 +130,16 @@ namespace PhysicsOptimizer.Views
                     icon = MessageBoxImage.Error;
                 }
 
+                // Rebuild the UI's clanger copy here, so the banner shows the result, not the state before it
+                Modules.GridDefender.RefreshUiSnapshot();
+
                 var msg = message;
                 var img = icon;
                 dispatcher.BeginInvoke(new Action(() =>
-                    MessageBox.Show(msg, title, MessageBoxButton.OK, img)));
+                {
+                    Plugin?.DefenseStats?.NotifyAll();
+                    MessageBox.Show(msg, title, MessageBoxButton.OK, img);
+                }));
             }, "PhysicsOptimizer." + title);
         }
 
@@ -143,7 +149,7 @@ namespace PhysicsOptimizer.Views
         /// </summary>
         private void RunOnGameThreadSilent(string title, Action gameThreadWork)
         {
-            if (Sandbox.MySandboxGame.Static == null) return;
+            if (PhysicsOptimizerPlugin.GameThreadRouteHere() == GameThreadRoute.Inline) return;
 
             var dispatcher = Dispatcher;
             Sandbox.MySandboxGame.Static.Invoke(() =>
@@ -158,6 +164,8 @@ namespace PhysicsOptimizer.Views
                 }
                 finally
                 {
+                    // Rebuild the UI's clanger copy first, or the refresh below shows the state before the action
+                    Modules.GridDefender.RefreshUiSnapshot();
                     dispatcher.BeginInvoke(new Action(() =>
                     {
                         Plugin?.DefenseStats?.NotifyAll();
@@ -254,34 +262,27 @@ namespace PhysicsOptimizer.Views
 
         private void CopyClangersGpsButton_OnClick(object sender, RoutedEventArgs e)
         {
-            var clangers = Modules.GridDefender.GetActiveClangers(minRate: 1, maxResults: 5);
-            if (clangers == null || clangers.Count == 0)
+            // Positions come from the game thread's copy: the UI thread never reads live grids (audit C2)
+            var sb = new System.Text.StringBuilder();
+            int found = 0;
+            foreach (var c in Modules.GridDefender.UiTopClangers)
+            {
+                if (c.CurrentRate < 1) continue;
+                if (++found > 5) break;
+                var pos = c.CurrentPosition;
+                sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "GPS:CLANG_{0}_{1}s:{2:F2}:{3:F2}:{4:F2}:#FF5252:",
+                    (c.DisplayName ?? "Clanger").Replace(":", "_"), c.CurrentRate, pos.X, pos.Y, pos.Z));
+            }
+
+            if (found == 0)
             {
                 MessageBox.Show("No active clangers detected.", "Clangers GPS", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
-            var sb = new System.Text.StringBuilder();
-            foreach (var c in clangers)
-            {
-                if (Sandbox.Game.Entities.MyEntities.TryGetEntityById(c.Id, out VRage.Game.Entity.MyEntity ent) && ent != null)
-                {
-                    var pos = ent.PositionComp.GetPosition();
-                    sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "GPS:CLANG_{0}_{1}s:{2:F2}:{3:F2}:{4:F2}:#FF5252:",
-                        c.Name.Replace(":", "_"), c.Rate, pos.X, pos.Y, pos.Z));
-                }
-            }
-
-            if (sb.Length > 0)
-            {
-                Clipboard.SetText(sb.ToString());
-                MessageBox.Show("Clanger GPS marker(s) copied to clipboard!\n\n" + sb.ToString(), "Clangers GPS", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            else
-            {
-                MessageBox.Show("Could not resolve world positions for active clangers.", "Clangers GPS", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
+            Clipboard.SetText(sb.ToString());
+            MessageBox.Show("Clanger GPS marker(s) copied to clipboard!\n\n" + sb.ToString(), "Clangers GPS", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         #region 60-Second Real-Time Graph
@@ -457,8 +458,15 @@ namespace PhysicsOptimizer.Views
 
         private void ClearWallOfClang_OnClick(object sender, RoutedEventArgs e)
         {
-            Modules.GridDefender.ClearClangRecords();
-            Plugin?.DefenseStats?.NotifyAll();
+            // On the game thread, so a snapshot rebuild already under way can't put the cleared rows back. With the
+            // server stopped no rebuild runs, and queued work would never run, so clear here.
+            if (PhysicsOptimizerPlugin.GameThreadRouteHere() == GameThreadRoute.Inline)
+            {
+                Modules.GridDefender.ClearClangRecords();
+                Plugin?.DefenseStats?.NotifyAll();
+                return;
+            }
+            RunOnGameThreadSilent("Clear Wall of Clang", Modules.GridDefender.ClearClangRecords);
         }
 
         private void CopyDiscordReport_OnClick(object sender, RoutedEventArgs e)
@@ -518,11 +526,7 @@ namespace PhysicsOptimizer.Views
         {
             try
             {
-                var pos = offender.LastPosition;
-                if (Sandbox.Game.Entities.MyEntities.TryGetEntityById(offender.ConstructId, out VRage.Game.Entity.MyEntity ent) && ent != null)
-                {
-                    pos = ent.PositionComp.GetPosition();
-                }
+                var pos = offender.CurrentPosition;
 
                 string safeName = (offender.DisplayName ?? "Clanger").Replace(":", "_");
                 string gps = string.Format(System.Globalization.CultureInfo.InvariantCulture,

@@ -579,15 +579,32 @@ namespace PhysicsOptimizer.Services
             }
         }
 
+        /// <summary>Drops every pending warm-up and tells each player why. Game thread.</summary>
+        public static void CancelPending(string message)
+        {
+            if (_pendingRescues.IsEmpty) return;
+            // The HUD message needs a loaded world (it reads the player list without a null check)
+            bool canNotify = MySession.Static?.Players != null;
+            foreach (var kvp in _pendingRescues)
+            {
+                if (_pendingRescues.TryRemove(kvp.Key, out PendingRescue pending) && canNotify)
+                {
+                    MyVisualScriptLogicProvider.ShowNotification(message, 4000, "Red", pending.IdentityId);
+                }
+            }
+        }
+
         /// <summary>
         /// Simulation frame step called from Plugin.Update.
         /// Evaluates pending rescue warm-up countdowns and checks abort conditions.
+        /// <paramref name="tick"/> only paces the cooldown prune; the warm-up deadline was stamped with the game's frame,
+        /// so it is compared with <paramref name="simFrame"/> (audit C3).
         /// </summary>
-        public static void Update(ulong frameCounter)
+        public static void Update(ulong tick, ulong simFrame)
         {
             if (_pendingRescues.IsEmpty)
             {
-                if (frameCounter % 600UL == 0)
+                if (tick % 600UL == 0)
                 {
                     PruneExpiredCooldowns();
                 }
@@ -628,7 +645,7 @@ namespace PhysicsOptimizer.Services
 
                 // Abort check 2: Movement / speed
                 float speed = grid.Physics?.LinearVelocity.Length() ?? 0f;
-                bool isClanging = GridDefender.IsConstructClangingOrJittering(grid.EntityId, frameCounter);
+                bool isClanging = GridDefender.IsConstructClangingOrJittering(grid.EntityId, simFrame);
 
                 if (pending.IsOnFoot)
                 {
@@ -668,10 +685,10 @@ namespace PhysicsOptimizer.Services
                 }
 
                 // Countdown HUD tick
-                if (frameCounter < pending.FinishFrame)
+                int secondsRemaining = SimClockRules.SecondsLeft(pending.FinishFrame, simFrame);
+                if (secondsRemaining > 0)
                 {
-                    int secondsRemaining = (int)Math.Ceiling((pending.FinishFrame - frameCounter) / 60.0);
-                    if (secondsRemaining != pending.LastSecondReported && secondsRemaining > 0)
+                    if (secondsRemaining != pending.LastSecondReported)
                     {
                         pending.LastSecondReported = secondsRemaining;
                         _pendingRescues[steamId] = pending;
