@@ -124,6 +124,21 @@ namespace PhysicsOptimizer.Utils
             return false;
         }
 
+        /// <summary>True if somebody is flying or driving any grid of this build.</summary>
+        public static bool HasPilotedMember(MyCubeGrid grid)
+        {
+            if (grid == null || grid.MarkedForClose || grid.Closed) return false;
+            if (grid.GridSystems?.ControlSystem?.IsControlled ?? false) return true;
+
+            var group = MyCubeGridGroups.Static?.Mechanical?.GetGroup(grid);
+            if (group?.Nodes == null) return false;
+            foreach (var node in group.Nodes)
+            {
+                if (node?.NodeData?.GridSystems?.ControlSystem?.IsControlled ?? false) return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// True if the grid is a moving part that works with a tool: a grid joined by a piston, rotor or hinge (either
         /// end of the joint: reversed joints count) whose branch carries a drill, grinder or welder. The branch is every

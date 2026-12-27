@@ -13,6 +13,19 @@ namespace PhysicsOptimizer.Modules
         InDugSpace
     }
 
+    /// <summary>What push-apart does next with a ship that keeps clanging against another ship.</summary>
+    public enum PairPushStep
+    {
+        /// <summary>The last push has not had time to work yet.</summary>
+        Wait,
+        /// <summary>Push it away from the other ship.</summary>
+        Push,
+        /// <summary>Pushing failed: anchor both ships.</summary>
+        Anchor,
+        /// <summary>Pushing failed and anchoring is off, or somebody is flying one of them: leave them alone.</summary>
+        StandDown
+    }
+
     /// <summary>
     /// Push-apart decisions, kept free of game types for unit testing (GVK-Settings#916).
     /// The planet heightmap ignores digging, so "under the surface" alone never means buried.
@@ -127,6 +140,55 @@ namespace PhysicsOptimizer.Modules
         /// </summary>
         public static bool MayPushForTerrainContact(bool anyMemberStatic, bool contactGridIsToolMovingPart) =>
             !anyMemberStatic && !contactGridIsToolMovingPart;
+
+        /// <summary>
+        /// The other body of a contact. Havok lists the two bodies in one fixed order and reports the contact to both
+        /// grids, so for one of them "body 1" is itself: always reading body 1 hid one ship of every clanging pair.
+        /// </summary>
+        public static T OtherBody<T>(T self, T bodyA, T bodyB) where T : class => ReferenceEquals(bodyA, self) ? bodyB : bodyA;
+
+        /// <summary>Consecutive frames in contact: the same frame changes nothing, the next one adds one, a gap starts over.</summary>
+        public static int NextContactCount(bool tracked, ulong lastFrame, int count, ulong now) =>
+            !tracked ? 1 : now == lastFrame ? count : now == lastFrame + 1 ? count + 1 : 1;
+
+        /// <summary>
+        /// Next step for a ship clanging against another ship. <paramref name="attempts"/> is updated: it starts over once
+        /// the ship has asked for nothing for <see cref="StandDownReleaseFrames"/>, long enough to fall back from a push.
+        /// Two ships are never anchored while somebody flies one of them, so ramming cannot anchor a player.
+        /// </summary>
+        public static PairPushStep NextPairStep(ulong now, ulong lastFrame, ref int attempts, int threshold, int maxAttempts, bool anchorOnGiveUp, bool anyPiloted)
+        {
+            if (attempts > 0)
+            {
+                if (now < lastFrame || now - lastFrame >= StandDownReleaseFrames(threshold)) attempts = 0;
+                else if (now - lastFrame < (ulong)System.Math.Max(10, threshold)) return PairPushStep.Wait;
+            }
+
+            if (maxAttempts <= 0 || attempts < maxAttempts)
+            {
+                attempts = System.Math.Min(attempts + 1, 1000);
+                return PairPushStep.Push;
+            }
+            return anchorOnGiveUp && !anyPiloted ? PairPushStep.Anchor : PairPushStep.StandDown;
+        }
+
+        /// <summary>Push length for an attempt (1 = first): one, two, three times the base, up to the cap (0 = no cap).</summary>
+        public static double PairPushMeters(double baseMeters, double maxMeters, int attempt)
+        {
+            double meters = baseMeters * System.Math.Max(1, attempt);
+            return maxMeters > 0.0 ? System.Math.Min(meters, maxMeters) : meters;
+        }
+
+        /// <summary>How long the heartbeat keeps showing a clanger's last push-apart decision: 30 s.</summary>
+        public const ulong VerdictFrames = 1800;
+
+        /// <summary>What the heartbeat says push-apart did about an active clanger. Never empty, so silence is a finding too.</summary>
+        public static string DescribeVerdict(bool pushApartOn, string verdict, ulong verdictFrame, ulong now)
+        {
+            if (!pushApartOn) return "switched off";
+            bool fresh = !string.IsNullOrEmpty(verdict) && now >= verdictFrame && now - verdictFrame <= VerdictFrames;
+            return fresh ? verdict : "no steady contact with another ship or terrain seen";
+        }
 
         private static readonly string[] ToolNameParts = { "drill", "grinder", "welder", "multitool", "salvage" };
 

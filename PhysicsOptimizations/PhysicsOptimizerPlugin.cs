@@ -355,7 +355,7 @@ namespace PhysicsOptimizer
             var offenders = Modules.GridDefender.GetActiveClangers(minRate: 10, maxResults: 2);
             if (offenders != null && offenders.Count > 0)
             {
-                offendersStr = " | Clangers: " + string.Join(", ", System.Linq.Enumerable.Select(offenders, o => $"'{o.Name}' ({o.Rate} clangs/s)"));
+                offendersStr = " | Clangers: " + string.Join(", ", System.Linq.Enumerable.Select(offenders, o => $"'{o.Name}' #{o.Id} ({o.Rate} clangs/s, push-apart: {Modules.GridDefender.DescribePushVerdict(o.Id, Config)})"));
             }
 
             Log.Info(LogSource, string.Format(CultureInfo.InvariantCulture,
