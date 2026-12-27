@@ -110,5 +110,27 @@ namespace PhysicsOptimizer.Modules
             otherQualifies = otherInMissile ||
                 (config.AllowMissileDamage && IsMissile(in target, (float)Math.Sqrt(target.SpeedSquared), in config, out otherPilotedSave));
         }
+
+        /// <summary>Share of its full integrity an armor block must keep to shield the block behind it.</summary>
+        public const float OccluderMinIntegrityRatio = 0.5f;
+
+        /// <summary>
+        /// Deepest bone dent, as a share of the grid size, an armor block may carry and still shield.
+        /// A skeleton bone can travel about half a grid cell (MyGridSkeleton.FixBone), so a quarter cell is half crushed.
+        /// </summary>
+        public const float OccluderMaxDeformationRatio = 0.25f;
+
+        /// <summary>
+        /// Layered armor occlusion: an armor block shields only while it is at least half intact and less than half crushed.
+        /// Reads the block's current state (MySlimBlock.Integrity, MaxIntegrity, MaxDeformation), never its definition.
+        /// </summary>
+        public static bool IsSoundOccluder(float integrity, float maxIntegrity, float maxDeformation, float gridSize)
+        {
+            if (maxIntegrity <= 0f || gridSize <= 0f)
+                return false;
+
+            return integrity >= maxIntegrity * OccluderMinIntegrityRatio
+                && maxDeformation < gridSize * OccluderMaxDeformationRatio;
+        }
     }
 }

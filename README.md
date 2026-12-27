@@ -240,7 +240,7 @@ The `PerformDeformation` prefix routes every grid collision deformation through 
 * **Registration**: A priority-100 `RegisterBeforeDamageHandler` is attached via a suffix on `MyDamageSystem.LoadData` (fallback `Init`), with a direct-registration fallback if the session damage system already exists at patch time.
 * **Impact Context**: The contact callback (target 7) records the last global impact position per grid; the handler transforms it into local grid coordinates.
 * **$O(1)$ Directional Occlusion**: For `Deformation` damage only, the handler computes the direction from the impact point to the target block's center, rounds it to a single grid-space step, and inspects exactly one neighbor block:
-  * If that neighbor is a true structural armor block (`FatBlock == null`) - plus, with `ArmorOnlyOcclusion` relaxed, any other intact block with physics (functional blocks have no deformation skeleton, so their `DeformationRatio` is always 0) - and it is not destroyed, it absorbs the blow: `info.Amount = 0f`. Physics-less fat blocks (interior lights, decorative) never occlude.
+  * If that neighbor is a true structural armor block (`FatBlock == null`) that still has at least 50% of its integrity and is dented less than a quarter of a grid cell (`MaxDeformation`) - or, with `ArmorOnlyOcclusion` relaxed, any other block with physics - and it is not destroyed, it absorbs the blow: `info.Amount = 0f`. Light and heavy armor on both grid sizes qualify alike; a shot-up or crushed plate stops shielding until it is welded back. Physics-less fat blocks (interior lights, decorative) never occlude.
   * No impact context (e.g. deformation from a source that never produced a contact point) passes through untouched.
 * **Counter**: Occlusions increment `ArmorHitsOccluded` for telemetry.
 
@@ -502,7 +502,7 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `LargeGridMissileMaxBlocks` | `int` | `50` | Maximum blocks to qualify as a large grid PMW. |
 | `MissileMinVelocity` | `float` | `20.0` | Minimum velocity (m/s) for a PMW to deliver kinetic damage. |
 | `EnableLayeredArmorOcclusion` | `bool` | `true` | Enables $O(1)$ directional structural armor shielding against deformation. |
-| `ArmorOnlyOcclusion` | `bool` | `true` | Strict mode: ONLY pure armor blocks occlude, and only while less than 50% deformed. Off = any intact neighbor block with physics counts as armor. Physics-less blocks never occlude. |
+| `ArmorOnlyOcclusion` | `bool` | `true` | Strict mode: ONLY pure armor blocks occlude, and only while at least 50% intact and less than half crushed. Off = any intact neighbor block with physics counts as armor. Physics-less blocks never occlude. |
 | `EnableVoxelNormalArbitrator` | `bool` | `true` | Corrects phantom downward contact normals to eliminate Voxel-Vice terrain trapping. |
 | `EnableThrusterClearance` | `bool` | `true` | Replaces volumetric Havok shape casts with tiered 1/5/9-ray nozzle raycasts. |
 | `ThrusterDamageMode` | `enum` | `Optimized` | `Optimized` (anti-exploit: a working thruster, idle included, vaporizes its own ship's blocks anywhere in its full-thrust flame; landing pads immune) or `VanillaLike` (gradual thermal damage on own construct and external grids). |

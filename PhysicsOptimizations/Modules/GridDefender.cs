@@ -3677,10 +3677,11 @@ namespace PhysicsOptimizer.Modules
 
                 if (occluder == null || ReferenceEquals(occluder, slimBlock)) return;
 
-                // Enforced mode: ONLY pure armor blocks occlude, and only while less than 50% deformed.
-                // Functional blocks have no deformation skeleton (DeformationRatio always 0) and never qualify.
+                // Enforced mode: ONLY pure armor blocks occlude, and only while at least half intact and less than half crushed.
+                // DeformationRatio is the definition's damage multiplier, not the block's state, so it is not used here.
                 bool isValidOccluder = !config.ArmorOnlyOcclusion ||
-                    (occluder.FatBlock == null && occluder.DeformationRatio < 0.5f);
+                    (occluder.FatBlock == null &&
+                     GridDefenderRules.IsSoundOccluder(occluder.Integrity, occluder.MaxIntegrity, occluder.MaxDeformation, grid.GridSize));
 
                 // Physics-less fat blocks (interior lights, decorative blocks) are not structural and never occlude
                 if (occluder.FatBlock != null && occluder.FatBlock.Physics == null)
