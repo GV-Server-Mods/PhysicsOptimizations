@@ -13,17 +13,16 @@ namespace PhysicsOptimizer.Modules
         InDugSpace
     }
 
-    /// <summary>What push-apart does next with a ship that keeps clanging against another ship.</summary>
-    public enum PairPushStep
+    /// <summary>What a blocked clang came from, for the log.</summary>
+    public enum ClangCause
     {
-        /// <summary>The last push has not had time to work yet.</summary>
-        Wait,
-        /// <summary>Push it away from the other ship.</summary>
-        Push,
-        /// <summary>Pushing failed: anchor both ships.</summary>
-        Anchor,
-        /// <summary>Pushing failed and anchoring is off, or somebody is flying one of them: leave them alone.</summary>
-        StandDown
+        Unknown,
+        /// <summary>The ship's own moving parts, or a ship docked to it.</summary>
+        OwnPart,
+        Ship,
+        Station,
+        Terrain,
+        LooseObject
     }
 
     /// <summary>
@@ -147,30 +146,56 @@ namespace PhysicsOptimizer.Modules
         /// </summary>
         public static T OtherBody<T>(T self, T bodyA, T bodyB) where T : class => ReferenceEquals(bodyA, self) ? bodyB : bodyA;
 
-        /// <summary>Consecutive frames in contact: the same frame changes nothing, the next one adds one, a gap starts over.</summary>
-        public static int NextContactCount(bool tracked, ulong lastFrame, int count, ulong now) =>
-            !tracked ? 1 : now == lastFrame ? count : now == lastFrame + 1 ? count + 1 : 1;
+        /// <summary>
+        /// Which way a ship leaves the ship it is stuck in, from the offset between their centres (other to self). In
+        /// gravity the lower one only moves sideways, never into the ground; straight underneath it stays put. Ships on
+        /// the very same spot would both go the same way, so there the <paramref name="first"/> one goes up and the
+        /// other stays (gravity) or goes down (space). Returns false for a ship that stays.
+        /// </summary>
+        public static bool SeparationDirection(double dx, double dy, double dz, bool hasGravity, double upX, double upY, double upZ, bool first,
+            out double x, out double y, out double z)
+        {
+            x = y = z = 0.0;
+            double length = System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (length < 0.03)
+            {
+                if (hasGravity)
+                {
+                    if (!first) return false;
+                    x = upX; y = upY; z = upZ;
+                    return true;
+                }
+                y = first ? 1.0 : -1.0;
+                return true;
+            }
+
+            x = dx / length; y = dy / length; z = dz / length;
+            if (!hasGravity) return true;
+            double rise = x * upX + y * upY + z * upZ;
+            if (rise >= -0.1) return true;
+
+            x -= upX * rise; y -= upY * rise; z -= upZ * rise;
+            double level = System.Math.Sqrt(x * x + y * y + z * z);
+            if (level <= 0.1)
+            {
+                x = y = z = 0.0;
+                return false;
+            }
+            x /= level; y /= level; z /= level;
+            return true;
+        }
 
         /// <summary>
-        /// Next step for a ship clanging against another ship. <paramref name="attempts"/> is updated: it starts over once
-        /// the ship has asked for nothing for <see cref="StandDownReleaseFrames"/>, long enough to fall back from a push.
-        /// Two ships are never anchored while somebody flies one of them, so ramming cannot anchor a player.
+        /// Both ships of a stuck pair may become stations only if they belong to the same player, or neither belongs to a
+        /// player (0 = NPC or nobody). Otherwise ramming could station somebody else's ship.
         /// </summary>
-        public static PairPushStep NextPairStep(ulong now, ulong lastFrame, ref int attempts, int threshold, int maxAttempts, bool anchorOnGiveUp, bool anyPiloted)
-        {
-            if (attempts > 0)
-            {
-                if (now < lastFrame || now - lastFrame >= StandDownReleaseFrames(threshold)) attempts = 0;
-                else if (now - lastFrame < (ulong)System.Math.Max(10, threshold)) return PairPushStep.Wait;
-            }
+        public static bool MayAnchorPair(long playerOwnerA, long playerOwnerB) => playerOwnerA == playerOwnerB;
 
-            if (maxAttempts <= 0 || attempts < maxAttempts)
-            {
-                attempts = System.Math.Min(attempts + 1, 1000);
-                return PairPushStep.Push;
-            }
-            return anchorOnGiveUp && !anyPiloted ? PairPushStep.Anchor : PairPushStep.StandDown;
-        }
+        /// <summary>
+        /// A ship may slide along the ground and over small bumps, but not dig in: of the sampled blocks, those entering
+        /// rock may outnumber those leaving it by one in fifty at most.
+        /// </summary>
+        public static bool MayMoveInRock(int samples, int entering, int leaving) => entering - leaving <= samples / 50;
 
         /// <summary>Push length for an attempt (1 = first): one, two, three times the base, up to the cap (0 = no cap).</summary>
         public static double PairPushMeters(double baseMeters, double maxMeters, int attempt)
@@ -183,11 +208,39 @@ namespace PhysicsOptimizer.Modules
         public const ulong VerdictFrames = 1800;
 
         /// <summary>What the heartbeat says push-apart did about an active clanger. Never empty, so silence is a finding too.</summary>
-        public static string DescribeVerdict(bool pushApartOn, string verdict, ulong verdictFrame, ulong now)
+        public static string DescribeVerdict(bool pushApartOn, string verdict, ulong verdictFrame, ulong now, ClangCause lastCause)
         {
             if (!pushApartOn) return "switched off";
             bool fresh = !string.IsNullOrEmpty(verdict) && now >= verdictFrame && now - verdictFrame <= VerdictFrames;
-            return fresh ? verdict : "no steady contact with another ship or terrain seen";
+            return fresh ? verdict : "nothing done, last clang was from " + DescribeCause(lastCause);
+        }
+
+        private static string DescribeCause(ClangCause cause)
+        {
+            switch (cause)
+            {
+                case ClangCause.OwnPart: return "its own moving parts or a docked ship, which are never pushed off";
+                case ClangCause.Ship: return "another ship, too little or too short to act on";
+                case ClangCause.Station: return "a station, which ships are never pushed off";
+                case ClangCause.Terrain: return "terrain, not stuck in it";
+                case ClangCause.LooseObject: return "a loose object";
+                default: return "an unknown object";
+            }
+        }
+
+        /// <summary>Why a stuck pair of ships is left alone, for the log.</summary>
+        public static string DescribeHold(PairHold hold)
+        {
+            switch (hold)
+            {
+                case PairHold.Joined: return "the two ships are docked or locked to each other";
+                case PairHold.Station: return "one of them is joined to a station";
+                case PairHold.Docked: return "one of them is docked or locked to a third ship";
+                case PairHold.LandingGear: return "one of them has its landing gear locked";
+                case PairHold.Crewed: return "a player is aboard one of them";
+                case PairHold.CrewLeft: return "a player left one of them less than a minute ago";
+                default: return "";
+            }
         }
 
         private static readonly string[] ToolNameParts = { "drill", "grinder", "welder", "multitool", "salvage" };

@@ -124,17 +124,79 @@ namespace PhysicsOptimizer.Utils
             return false;
         }
 
-        /// <summary>True if somebody is flying or driving any grid of this build.</summary>
-        public static bool HasPilotedMember(MyCubeGrid grid)
+        /// <summary>
+        /// True if anything holds the two grids together. Landing gear and trading connectors make a physical link only
+        /// (MyLandingGear, MyShipConnector.WeldInternal), so the logical group alone misses them.
+        /// </summary>
+        public static bool AreHeldTogether(MyCubeGrid gridA, MyCubeGrid gridB)
         {
-            if (grid == null || grid.MarkedForClose || grid.Closed) return false;
-            if (grid.GridSystems?.ControlSystem?.IsControlled ?? false) return true;
+            return AreInSameLogicalGroup(gridA, gridB) || AreInSameMechanicalGroup(gridA, gridB) ||
+                   (MyCubeGridGroups.Static?.Physical?.HasSameGroup(gridA, gridB) ?? false);
+        }
 
-            var group = MyCubeGridGroups.Static?.Mechanical?.GetGroup(grid);
+        /// <summary>True if a connector or landing gear holds this build to another ship.</summary>
+        public static bool IsHeldByAnotherShip(MyCubeGrid grid)
+        {
+            var group = MyCubeGridGroups.Static?.Physical?.GetGroup(grid);
             if (group?.Nodes == null) return false;
             foreach (var node in group.Nodes)
             {
-                if (node?.NodeData?.GridSystems?.ControlSystem?.IsControlled ?? false) return true;
+                var g = node?.NodeData;
+                if (g != null && !g.MarkedForClose && !g.Closed && !AreInSameMechanicalGroup(grid, g)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>True if any landing gear of this build is locked, to the ground included.</summary>
+        public static bool HasLockedLandingGear(MyCubeGrid grid) =>
+            AnyMember(grid, g => g.GridSystems?.LandingSystem is { TotalGearCount: > 0 } gears && gears.GetAttachedEntities().Count > 0);
+
+        /// <summary>
+        /// True if a player flies this build or sits in any seat, bed or cryo chamber of it. The control system alone
+        /// misses passengers and everybody who logged off in a seat. NPC pilots do not count.
+        /// </summary>
+        public static bool HasPlayerAboard(MyCubeGrid grid) => AnyMember(grid, IsPlayerAboard);
+
+        private static bool IsPlayerAboard(MyCubeGrid grid)
+        {
+            if (grid.GridSystems?.ControlSystem?.IsControlled ?? false) return true;
+            foreach (MyCockpit seat in grid.OccupiedBlocks)
+            {
+                if (IsPlayerIdentity(seat?.Pilot?.GetPlayerIdentityId() ?? 0L)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>The player who owns most of this build, or 0 if that is an NPC or nobody.</summary>
+        public static long PlayerOwnerOf(MyCubeGrid grid)
+        {
+            long owner = 0L;
+            AnyMember(grid, g =>
+            {
+                List<long> owners = g.BigOwners;
+                for (int i = 0; owners != null && i < owners.Count; i++)
+                {
+                    if (!IsPlayerIdentity(owners[i])) continue;
+                    owner = owners[i];
+                    return true;
+                }
+                return false;
+            });
+            return owner;
+        }
+
+        private static bool IsPlayerIdentity(long identityId) =>
+            identityId != 0L && !(Sandbox.Game.World.MySession.Static?.Players?.IdentityIsNpc(identityId) ?? false);
+
+        private static bool AnyMember(MyCubeGrid grid, Func<MyCubeGrid, bool> test)
+        {
+            if (grid == null || grid.MarkedForClose || grid.Closed) return false;
+            var group = MyCubeGridGroups.Static?.Mechanical?.GetGroup(grid);
+            if (group?.Nodes == null) return test(grid);
+            foreach (var node in group.Nodes)
+            {
+                var g = node?.NodeData;
+                if (g != null && !g.MarkedForClose && !g.Closed && test(g)) return true;
             }
             return false;
         }

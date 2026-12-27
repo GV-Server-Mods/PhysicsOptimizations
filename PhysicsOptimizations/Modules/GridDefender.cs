@@ -68,6 +68,8 @@ namespace PhysicsOptimizer.Modules
             public bool ConvertToDynamic;
             public bool IsRescue;
             public bool IsAdminRescue;
+            /// <summary>Made because of another ship, not terrain.</summary>
+            public bool OffShip;
         }
 
         private sealed class EscapeRecord
@@ -196,21 +198,21 @@ namespace PhysicsOptimizer.Modules
             public ulong LastClangSurgeIncidentFrame;
             public DateTime LastClangUtc;
             public Vector3D LastPosition;
-            // Last push-apart decision about this construct, for the heartbeat
-            public string PushVerdict;
-            public ulong PushVerdictFrame;
+            // Last push-apart decision about this construct, for the heartbeat: swapped whole, since both threads use it
+            public volatile PushVerdict Verdict;
+            public volatile ClangCause LastCause;
         }
 
-        private struct PairContact
+        private sealed class PushVerdict
         {
-            public ulong Frame;
-            public int Count;
-        }
+            public readonly string Text;
+            public readonly ulong Frame;
 
-        private struct PairPush
-        {
-            public ulong Frame;
-            public int Attempts;
+            public PushVerdict(string text, ulong frame)
+            {
+                Text = text;
+                Frame = frame;
+            }
         }
 
         private struct VoxelArbDebugMarker
@@ -247,11 +249,10 @@ namespace PhysicsOptimizer.Modules
         // Grids that gave up without being stationed: no more pushes until they stop asking for some time (value = last request frame).
         private readonly ConcurrentDictionary<long, ulong> _pushApartStoodDown = new();
         private readonly ConcurrentDictionary<long, EscapeRecord> _lastEscapes = new();
-        // Contact with other ships only (own subgrids and docked ships excluded), and pushes made because of it.
-        private readonly ConcurrentDictionary<long, PairContact> _pairContacts = new();
-        private readonly ConcurrentDictionary<long, PairPush> _pairPushes = new();
-        private readonly ConcurrentDictionary<long, ulong> _lastPairLogFrames = new();
-        private readonly object _pairPushLock = new();
+        // Ships stuck in each other: the physics threads count, UpdateStuckShips decides on the game thread.
+        private readonly ShipPairTracker _shipPairs = new();
+        private readonly StuckShipWorld _stuckShipWorld = new();
+        private readonly List<PairDecision> _pairDecisions = new();
 
         // Wheel subgrid cache: key=wheel subgrid id, value=base grid id (negative sentinel = not a wheel).
         private static readonly ConcurrentDictionary<long, long> _wheelBaseGridIds = new();
@@ -568,7 +569,7 @@ namespace PhysicsOptimizer.Modules
         /// MyVoxelBase.CountPointsInside, with a per-thread buffer because contact callbacks run off the game thread.
         /// A planet's collision piece is read through the whole planet, so points near the piece's edge are not taken for air.
         /// </summary>
-        private static bool IsPointInRock(MyVoxelBase voxel, Vector3D worldPoint)
+        internal static bool IsPointInRock(MyVoxelBase voxel, Vector3D worldPoint)
         {
             voxel = voxel?.RootVoxel ?? voxel;
             var storage = voxel?.Storage;
@@ -653,9 +654,7 @@ namespace PhysicsOptimizer.Modules
         {
             while (_pushQueue.TryDequeue(out _)) { }
             _pendingVoxelArbDebugGps.Clear();
-            _pairContacts.Clear();
-            _pairPushes.Clear();
-            _lastPairLogFrames.Clear();
+            _shipPairs.Clear();
             foreach (var id in _activeMissiles.Keys)
             {
                 if (MyEntities.TryGetEntityById(id, out MyEntity ent) && ent is MyCubeGrid g)
@@ -891,7 +890,7 @@ namespace PhysicsOptimizer.Modules
             }
         }
 
-        private static void RecordBlockedClang(MyCubeGrid grid, ulong currentFrame)
+        private static void RecordBlockedClang(MyCubeGrid grid, ulong currentFrame, ClangCause cause)
         {
             if (grid == null || currentFrame == 0 || grid.IsStatic) return;
             MyCubeGrid topGrid = GridUtils.GetMainDynamicGrid(grid) ?? grid;
@@ -918,6 +917,7 @@ namespace PhysicsOptimizer.Modules
             });
 
             record.DisplayName = topGrid.DisplayName;
+            record.LastCause = cause;
             record.LastClangFrame = currentFrame;
             record.LastClangUtc = DateTime.UtcNow;
             if (topGrid.PositionComp != null)
@@ -966,11 +966,30 @@ namespace PhysicsOptimizer.Modules
             }
         }
 
-        private bool BlockDeformation(MyCubeGrid grid, ulong currentFrame, DefenseStatistics stats, bool isRamming = false, bool isVoxel = false, bool isSubgrid = false, bool isCooldown = false, bool isLowSpeed = false, bool isStation = false, bool isDebris = false)
+        private bool BlockDeformation(MyCubeGrid grid, ulong currentFrame, DefenseStatistics stats, bool isRamming = false, bool isVoxel = false, bool isSubgrid = false, bool isCooldown = false, bool isLowSpeed = false, bool isStation = false, bool isDebris = false, MyEntity other = null)
         {
-            RecordBlockedClang(grid, currentFrame);
+            RecordBlockedClang(grid, currentFrame, CauseOf(grid, other, isSubgrid));
             stats?.IncrementBlocked(isRamming, isVoxel, isSubgrid, isCooldown, isLowSpeed, isStation, isDebris);
             return false;
+        }
+
+        private static ClangCause CauseOf(MyCubeGrid grid, MyEntity other, bool isSubgrid)
+        {
+            if (isSubgrid) return ClangCause.OwnPart;
+            if (other is MyCubeGrid otherGrid) return grid.IsStatic || otherGrid.IsStatic ? ClangCause.Station : ClangCause.Ship;
+            if (other is MyVoxelBase) return ClangCause.Terrain;
+            return other != null ? ClangCause.LooseObject : ClangCause.Unknown;
+        }
+
+        /// <summary>A blocked clang on <paramref name="grid"/>; from another moving ship it also counts toward push-apart.</summary>
+        private bool BlockShipClang(MyCubeGrid grid, MyEntity other, bool isConnected, ulong currentFrame, DefenseStatistics stats, PhysicsOptimizerConfig config, bool isRamming = false, bool isVoxel = false, bool isCooldown = false, bool isLowSpeed = false)
+        {
+            if (!isConnected && currentFrame > 0 && other is MyCubeGrid { IsStatic: false } otherGrid && !grid.IsStatic &&
+                FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart))
+            {
+                _shipPairs.RecordClang(grid.EntityId, otherGrid.EntityId, currentFrame);
+            }
+            return BlockDeformation(grid, currentFrame, stats, isRamming: isRamming, isVoxel: isVoxel, isCooldown: isCooldown, isLowSpeed: isLowSpeed, other: other);
         }
 
         public static List<(string Name, long Id, int Rate, int Total)> GetActiveClangers(int minRate = 1, int maxResults = 5)
@@ -1399,19 +1418,12 @@ namespace PhysicsOptimizer.Modules
                     }
                     return BlockDeformation(grid, currentFrame, stats, isSubgrid: true);
                 }
-
-                // The clang counter below runs on this hook, so push-apart listens here too. The contact hook alone is not
-                // enough: the game caps it at 10 contact points per body (MyGridPhysics.UpdateContactCallbackLimit).
-                if (!isConnectedSubgrid && currentFrame > 0 && FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart))
-                {
-                    RecordGridContactFrame(grid, otherGrid, config);
-                }
             }
 
             // 2. Floating Objects / Ores / Loose Debris Protection
             if (otherEntity is MyFloatingObject && config.ProtectAgainstFloatingObjects)
             {
-                return BlockDeformation(grid, currentFrame, stats, isDebris: true);
+                return BlockDeformation(grid, currentFrame, stats, isDebris: true, other: otherEntity);
             }
 
             // 3. Speed calculations (hoisted after subgrid/debris early exits; pre-squared to minimize sqrt calls)
@@ -1428,7 +1440,7 @@ namespace PhysicsOptimizer.Modules
                 // Friendly-fire shield: Suppress self-damage between splits of the same missile
                 if (gridInMissile && otherInMissile && gridEngage.GroupId == otherEngage.GroupId)
                 {
-                    return BlockDeformation(grid, currentFrame, stats);
+                    return BlockDeformation(grid, currentFrame, stats, other: otherEntity);
                 }
 
                 // Each grid is classified by its own speed, not the impact speed, so a parked
@@ -1518,7 +1530,7 @@ namespace PhysicsOptimizer.Modules
                         Log.Info(LogSource, $"[PARKING] Safe Touch: '{grid.DisplayName}' bumped '{otherEntity.DisplayName}' at {impactSpeed:F1} m/s (damage suppressed).");
                     }
                 }
-                return BlockDeformation(grid, currentFrame, stats, isLowSpeed: true);
+                return BlockShipClang(grid, otherEntity, isConnectedSubgrid, currentFrame, stats, config, isLowSpeed: true);
             }
 
             // 6. Max Deformation Velocity Cap (Supersonic collision protection)
@@ -1528,7 +1540,7 @@ namespace PhysicsOptimizer.Modules
                 {
                     Log.Warn(LogSource, $"[SPEED] Limit: Suppressed collision on '{grid.DisplayName}' ({impactSpeed:F1} m/s > {config.MaxDeformationVelocity:F1} m/s limit).");
                 }
-                return BlockDeformation(grid, currentFrame, stats, isRamming: otherEntity is MyCubeGrid, isVoxel: otherEntity is MyVoxelBase);
+                return BlockShipClang(grid, otherEntity, isConnectedSubgrid, currentFrame, stats, config, isRamming: otherEntity is MyCubeGrid, isVoxel: otherEntity is MyVoxelBase);
             }
 
             // 7. Non-Missile Collisions (Ships, Rovers, Stations, Voxels)
@@ -1543,7 +1555,7 @@ namespace PhysicsOptimizer.Modules
                     Log.Info(LogSource, $"[STATION] Protected: '{strikingName}' struck static station '{stationName}' at {impactSpeed:F1} m/s (damage suppressed).");
                 }
                 MyCubeGrid dynamicGrid = !grid.IsStatic ? grid : (otherEntity as MyCubeGrid);
-                return BlockDeformation(dynamicGrid ?? grid, currentFrame, stats, isStation: true);
+                return BlockDeformation(dynamicGrid ?? grid, currentFrame, stats, isStation: true, other: grid.IsStatic ? grid : otherEntity);
             }
 
             // B. Ship vs Voxel Protection (Asteroids, terrain, and off-target missiles hitting dirt)
@@ -1555,7 +1567,7 @@ namespace PhysicsOptimizer.Modules
                     {
                         Log.Info(LogSource, $"[VOXEL] Terrain Crash Blocked: '{grid.DisplayName}' ({grid.BlocksCount} blocks) hit voxels at {impactSpeed:F1} m/s (damage suppressed).");
                     }
-                    return BlockDeformation(grid, currentFrame, stats, isVoxel: true);
+                    return BlockDeformation(grid, currentFrame, stats, isVoxel: true, other: otherEntity);
                 }
                 return AllowOrScale(grid, ref separatingVelocity, isMissile: false);
             }
@@ -1567,7 +1579,7 @@ namespace PhysicsOptimizer.Modules
                 {
                     Log.Info(LogSource, $"[RAMMING] Blocked: '{grid.DisplayName}' ({grid.BlocksCount} blocks) hit '{otherEntity.DisplayName}' at {impactSpeed:F1} m/s (damage suppressed).");
                 }
-                return BlockDeformation(grid, currentFrame, stats, isRamming: true);
+                return BlockShipClang(grid, otherEntity, isConnectedSubgrid, currentFrame, stats, config, isRamming: true);
             }
 
             // 8. Rate Limiting / Cooldown for any unprotected continuous deformations
@@ -1577,7 +1589,7 @@ namespace PhysicsOptimizer.Modules
                 {
                     if (currentFrame >= lastFrame && (currentFrame - lastFrame) < (ulong)config.DeformationCooldownFrames)
                     {
-                        return BlockDeformation(grid, currentFrame, stats, isCooldown: true);
+                        return BlockShipClang(grid, otherEntity, isConnectedSubgrid, currentFrame, stats, config, isCooldown: true);
                     }
                 }
             }
@@ -1629,9 +1641,6 @@ namespace PhysicsOptimizer.Modules
             _lastVoxelContactFrameTracker.TryRemove(id, out _);
             _voxelContactStartPositions.TryRemove(id, out _);
             _lastPushApartGateLogFrames.TryRemove(id, out _);
-            _pairContacts.TryRemove(id, out _);
-            _pairPushes.TryRemove(id, out _);
-            _lastPairLogFrames.TryRemove(id, out _);
             _constructClangRecords.TryRemove(id, out _);
             _pendingVoxelArbDebugGps.TryRemove(id, out _);
         }
@@ -1715,20 +1724,19 @@ namespace PhysicsOptimizer.Modules
             }
         }
 
-        public void RecordGridContactFrame(MyCubeGrid grid, MyCubeGrid otherGrid, PhysicsOptimizerConfig config)
+        /// <summary>
+        /// Any grid contact, own subgrids included: tells the rescue command that the ship is touching something. Ships
+        /// stuck in each other are found from the clangs instead (<see cref="ShipPairTracker"/>), since the game reports
+        /// at most 10 contact points per body (MyGridPhysics.UpdateContactCallbackLimit).
+        /// </summary>
+        public void RecordGridContactFrame(MyCubeGrid grid)
         {
-            if (grid == null || grid.MarkedForClose || grid.Closed || grid.IsStatic || otherGrid == null || otherGrid.MarkedForClose || otherGrid.Closed) return;
-            if (otherGrid.IsStatic)
-            {
-                NotePushVerdict(grid.EntityId, "touching a station, never pushed off one", onlyIfNone: true);
-                return;
-            }
+            if (grid == null || grid.MarkedForClose || grid.Closed || grid.IsStatic) return;
 
             long gridEntityId = grid.EntityId;
             ulong currentFrame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
             if (currentFrame == 0) return;
 
-            // Any grid contact, own subgrids included: tells the rescue command that the ship is touching something
             if (_lastContactFrameTracker.TryGetValue(gridEntityId, out ulong lastFrame))
             {
                 if (currentFrame == lastFrame + 1)
@@ -1748,54 +1756,6 @@ namespace PhysicsOptimizer.Modules
                 _consecutiveContactFrames[gridEntityId] = 1;
                 _lastContactFrameTracker[gridEntityId] = currentFrame;
                 _contactStartPositions[gridEntityId] = grid.PositionComp.WorldVolume.Center;
-            }
-
-            if (GridUtils.AreInSameMechanicalGroup(grid, otherGrid)) return;
-            if (GridUtils.AreInSameLogicalGroup(grid, otherGrid))
-            {
-                NotePushVerdict(gridEntityId, "docked to the ship it touches, never pushed off it", onlyIfNone: true);
-                return;
-            }
-
-            bool tracked = _pairContacts.TryGetValue(gridEntityId, out PairContact pair);
-            int contactCount = PushApartRules.NextContactCount(tracked, pair.Frame, pair.Count, currentFrame);
-            _pairContacts[gridEntityId] = new PairContact { Frame = currentFrame, Count = contactCount };
-            if (contactCount < config.PushApartThreshold) return;
-
-            // Resolve construct top grid and dynamic drift radius
-            MyCubeGrid topGrid = GridUtils.GetMainGrid(grid) ?? grid;
-            double constructRadius = topGrid.PositionComp.WorldVolume.Radius;
-            double effectiveMaxDrift = Math.Max((double)config.PushApartMaxDrift, constructRadius * 0.10);
-
-            // Clang gate: resting or docking grids never arm pushes;
-            // only active Clang loops (>= ClangRateThreshold clangs/s) qualify
-            bool isClanging = config.PushApartClangRateThreshold > 0 && GetConstructClangRate(topGrid.EntityId, currentFrame) >= config.PushApartClangRateThreshold;
-            bool impactGateOpen = isClanging;
-            if (!isClanging) NotePushVerdict(topGrid.EntityId, "touching another ship, under the clang limit", onlyIfNone: true);
-
-            // Drift gate: a grid covering ground during the contact window is driving/flying, not stuck.
-            // Clanging grids bypass the drift gate.
-            bool driftGateOpen = config.PushApartMaxDrift <= 0f || isClanging;
-            if (!driftGateOpen && _contactStartPositions.TryGetValue(gridEntityId, out Vector3D startPos))
-            {
-                Vector3D drift = grid.PositionComp.WorldVolume.Center - startPos;
-                driftGateOpen = drift.LengthSquared() <= effectiveMaxDrift * effectiveMaxDrift;
-            }
-
-            bool isWheelGrid = IsWheelSubgrid(grid, out _);
-            bool pushApartAllowed = !isWheelGrid || !config.ExcludeWheelSubgridsFromPushApart;
-            if (pushApartAllowed && impactGateOpen && driftGateOpen && config.EnablePushApart)
-            {
-                // The station check walks the whole group: once per contact cycle, never per contact point
-                if (PushApartRules.MayPushConstruct(GridUtils.HasStaticMember(grid), isPlayerRescue: false))
-                {
-                    TryPushApart(grid, otherGrid);
-                }
-                else
-                {
-                    NotePushVerdict(topGrid.EntityId, "joined to a station, never pushed");
-                }
-                _pairContacts[gridEntityId] = new PairContact { Frame = currentFrame, Count = 0 };
             }
         }
 
@@ -1878,7 +1838,8 @@ namespace PhysicsOptimizer.Modules
                 float speed = grid.Physics?.LinearVelocity.Length() ?? 0f;
                 int clangTotal = GetConstructClangTotal(constructId);
                 int clangRate = GetConstructClangRate(constructId, currentFrame);
-                bool isClanging = config.PushApartClangRateThreshold > 0 && clangRate >= config.PushApartClangRateThreshold;
+                // While it is stuck in another ship the clangs are that ship's doing, not the terrain's
+                bool isClanging = config.PushApartClangRateThreshold > 0 && clangRate >= config.PushApartClangRateThreshold && !_shipPairs.IsStuckInShip(constructId, currentFrame);
 
                 // Drift gate: normal driving rovers move across the map (drift > max drift), preventing micro-teleports.
                 // However, submerged grids or grids actively clanging bypass the drift gate
@@ -1915,7 +1876,7 @@ namespace PhysicsOptimizer.Modules
                     }
                     else
                     {
-                        NotePushVerdict(constructId, "on terrain, but joined to a station or working with a tool arm: never pushed");
+                        NotePushVerdict(GridUtils.GetMainDynamicGrid(grid)?.EntityId ?? constructId, "on terrain, but joined to a station or working with a tool arm: never pushed");
                     }
                     _consecutiveVoxelContactFrames[gridEntityId] = 0;
                 }
@@ -2130,55 +2091,7 @@ namespace PhysicsOptimizer.Modules
 
             Vector3D separationDir;
 
-            if (otherEntity is MyCubeGrid otherGrid)
-            {
-                MyCubeGrid otherTopGrid = GridUtils.GetMainGrid(otherGrid) ?? otherGrid;
-                // If otherGrid belongs to the same mechanical construct, skip (anti-clang handles subgrids)
-                if (otherTopGrid == grid) return;
-
-                // Push along vector separating bounding centers; if co-located, fallback to recorded contact normal or up
-                Vector3D centerDiff = grid.PositionComp.WorldVolume.Center - otherTopGrid.PositionComp.WorldVolume.Center;
-                if (centerDiff.LengthSquared() > 0.001)
-                {
-                    separationDir = Vector3D.Normalize(centerDiff);
-                }
-                else if (_lastVoxelContactNormals.TryGetValue(grid.EntityId, out Vector3D normal) && normal.LengthSquared() > 0.001)
-                {
-                    separationDir = Vector3D.Normalize(normal);
-                }
-                else
-                {
-                    separationDir = Vector3D.Up;
-                }
-
-                // Prevent pushing lower grids downward into terrain:
-                // If this grid is the lower body (separationDir points downward against gravity) and voxels are nearby,
-                // deflect the push horizontally so the bottom grid slides sideways instead of getting shoved underground.
-                if (grid.Physics != null && grid.Physics.Gravity.LengthSquared() > 0.1f)
-                {
-                    Vector3D up = -Vector3D.Normalize(grid.Physics.Gravity);
-                    double downDot = Vector3D.Dot(separationDir, up);
-                    if (downDot < -0.1)
-                    {
-                        // Project separation vector onto horizontal plane (remove downward component)
-                        Vector3D horizontal = separationDir - (up * downDot);
-                        if (horizontal.LengthSquared() > 0.01)
-                        {
-                            separationDir = Vector3D.Normalize(horizontal);
-                        }
-                        else
-                        {
-                            // Exactly vertical stack - do not push lower grid down; let top grid take the upward push
-                            NotePushVerdict(grid.EntityId, "right under the other ship, the upper one is pushed");
-                            return;
-                        }
-                    }
-                }
-
-                PushOrAnchorPair(grid, otherTopGrid, separationDir, currentFrame, config);
-                return;
-            }
-            else if (otherEntity is MyVoxelBase contactVoxel)
+            if (otherEntity is MyVoxelBase contactVoxel)
             {
                 long trackingId = grid.EntityId;
 
@@ -2210,7 +2123,9 @@ namespace PhysicsOptimizer.Modules
                     // An asteroid has no heightmap to tell a dug tunnel from its outside: a centre in open air with rock on
                     // most sides is a cave or tunnel, never stationed (GVK-Settings#916)
                     bool asteroidDugSpace = planet == null && IsInAsteroidDugSpace(contactVoxel, grid);
-                    if (config.ConvertToStaticOnPushApartGiveUp && PushApartRules.AllowsStationOnGiveUp(burial, altDiff, asteroidDugSpace))
+                    // Stationing one of two ships stuck in each other leaves the other clanging against a station
+                    bool stuckInShip = _shipPairs.IsStuckInShip(trackingId, currentFrame);
+                    if (config.ConvertToStaticOnPushApartGiveUp && !stuckInShip && PushApartRules.AllowsStationOnGiveUp(burial, altDiff, asteroidDugSpace))
                     {
                         if (config.LogPushApartStationConversion || ShouldLog(_lastPushApartGiveUpLogFrames, trackingId, currentFrame, 300))
                         {
@@ -2227,7 +2142,7 @@ namespace PhysicsOptimizer.Modules
                     {
                         if (ShouldLog(_lastPushApartGiveUpLogFrames, trackingId, currentFrame, 300))
                         {
-                            Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] '{grid.DisplayName}' ({trackingId}) reached attempt limit ({attempts}/{config.PushApartMaxAttempts}); standing down until it leaves the terrain ({(config.ConvertToStaticOnPushApartGiveUp ? "in dug ground, not stationed" : "stationing disabled")}).");
+                            Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] '{grid.DisplayName}' ({trackingId}) reached attempt limit ({attempts}/{config.PushApartMaxAttempts}); standing down until it leaves the terrain ({(!config.ConvertToStaticOnPushApartGiveUp ? "stationing disabled" : stuckInShip ? "also stuck in another ship, not stationed" : "in dug ground, not stationed")}).");
                         }
                         _pushApartStoodDown[trackingId] = currentFrame;
                     }
@@ -2266,7 +2181,7 @@ namespace PhysicsOptimizer.Modules
 
                 int clangTotal = GetConstructClangTotal(trackingId);
                 int clangRate = GetConstructClangRate(trackingId, currentFrame);
-                bool isClanging = config.PushApartClangRateThreshold > 0 && clangRate >= config.PushApartClangRateThreshold;
+                bool isClanging = config.PushApartClangRateThreshold > 0 && clangRate >= config.PushApartClangRateThreshold && !_shipPairs.IsStuckInShip(trackingId, currentFrame);
                 string clangMin = config.PushApartClangRateThreshold > 0 ? string.Format(CultureInfo.InvariantCulture, "{0}/s", config.PushApartClangRateThreshold) : "Off";
 
                 // Peaceful resting guard:
@@ -2397,88 +2312,126 @@ namespace PhysicsOptimizer.Modules
                 EnqueuePush(grid, separationDir, true, distance);
                 return;
             }
-            else
-            {
-                separationDir = Vector3D.Up;
-            }
-
-            EnqueuePush(grid, separationDir, false, config.PushApartDistance);
         }
 
-        /// <summary>
-        /// Two ships stuck in each other: push this one away, a little further each time. If it still clangs after the
-        /// attempt limit, anchor both, since one anchored ship leaves the other clanging against a station.
-        /// </summary>
-        private void PushOrAnchorPair(MyCubeGrid grid, MyCubeGrid otherTopGrid, Vector3D separationDir, ulong currentFrame, PhysicsOptimizerConfig config)
+        /// <summary>Game thread, every tick, just before the push queue runs: acts on ships stuck in each other.</summary>
+        private void UpdateStuckShips(ulong currentFrame)
         {
-            bool piloted = GridUtils.HasPilotedMember(grid) || GridUtils.HasPilotedMember(otherTopGrid);
-            PairPushStep step;
-            int attempts;
-            lock (_pairPushLock)
-            {
-                _pairPushes.TryGetValue(grid.EntityId, out PairPush state);
-                attempts = state.Attempts;
-                step = PushApartRules.NextPairStep(currentFrame, state.Frame, ref attempts, config.PushApartThreshold,
-                    config.PushApartMaxAttempts, config.ConvertToStaticOnPushApartGiveUp, piloted);
-                if (step == PairPushStep.Wait) return;
-                _pairPushes[grid.EntityId] = new PairPush { Frame = currentFrame, Attempts = attempts };
-            }
+            PhysicsOptimizerConfig config = _plugin?.Config;
+            if (config == null || currentFrame == 0 || !FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart)) return;
 
-            string pair = $"'{grid.DisplayName}' ({grid.EntityId}) against '{otherTopGrid.DisplayName}' ({otherTopGrid.EntityId})";
-            int clangRate = GetConstructClangRate(grid.EntityId, currentFrame);
-            switch (step)
+            _stuckShipWorld.Config = config;
+            var settings = new PairSettings
             {
-                case PairPushStep.Push:
-                    double distance = PushApartRules.PairPushMeters(config.PushApartDistance, config.PushApartMaxNudgeDistance, attempts);
-                    // With no attempt limit this repeats for as long as they stay stuck
-                    if (config.PushApartMaxAttempts > 0 || ShouldLog(_lastPairLogFrames, grid.EntityId, currentFrame, 600))
+                ContactFrames = config.PushApartThreshold,
+                ClangsPerSecond = config.PushApartClangRateThreshold,
+                MaxAttempts = config.PushApartMaxAttempts,
+                AnchorOnGiveUp = config.ConvertToStaticOnPushApartGiveUp
+            };
+            try
+            {
+                _shipPairs.Update(currentFrame, settings, _stuckShipWorld, _pairDecisions);
+                foreach (PairDecision decision in _pairDecisions) ApplyPairDecision(decision, config);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, LogSource, "Error while handling ships stuck in each other!");
+            }
+        }
+
+        private void ApplyPairDecision(PairDecision decision, PhysicsOptimizerConfig config)
+        {
+            MyCubeGrid a = StuckShipWorld.Find(decision.Pair.Low);
+            MyCubeGrid b = StuckShipWorld.Find(decision.Pair.High);
+            if (a == null || b == null) return;
+            string pair = $"'{a.DisplayName}' ({a.EntityId}) and '{b.DisplayName}' ({b.EntityId}), {decision.ClangRate} clangs/s";
+
+            switch (decision.Action)
+            {
+                case PairAction.Push:
+                    double meters = PushApartRules.PairPushMeters(config.PushApartDistance, config.PushApartMaxNudgeDistance, decision.Attempt);
+                    bool pushedA = TryPushOffShip(a, b, meters, first: true, decision.Attempt);
+                    bool pushedB = TryPushOffShip(b, a, meters, first: false, decision.Attempt);
+                    // With a high or no attempt limit this repeats for as long as they stay stuck
+                    if (decision.Attempt <= 5 || decision.Attempt % 100 == 0)
                     {
-                        Log.Info(LogSource, string.Format(CultureInfo.InvariantCulture,
-                            "[PUSH-APART PAIR] {0}: push {1}/{2}, {3:F1} m, {4} clangs/s.", pair, attempts, config.PushApartMaxAttempts, distance, clangRate));
+                        string who = pushedA && pushedB ? "both" : pushedA ? "the first" : pushedB ? "the second" : "neither, no free space around them";
+                        Log.Info(LogSource, string.Format(CultureInfo.InvariantCulture, "[PUSH-APART PAIR] {0}: push {1}/{2}, {3:F1} m: {4}.", pair, decision.Attempt, config.PushApartMaxAttempts, meters, who));
                     }
-                    NotePushVerdict(grid.EntityId, string.Format(CultureInfo.InvariantCulture, "pushed {0:F1} m off another ship (attempt {1})", distance, attempts));
-                    ResetConstructClangTracking(grid.EntityId, currentFrame);
-                    EnqueuePush(grid, separationDir, false, distance);
                     break;
 
-                case PairPushStep.Anchor:
-                    Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] {pair}: still clanging ({clangRate}/s) after {attempts} pushes; anchoring both.");
-                    NotePushVerdict(grid.EntityId, "gave up pushing it off another ship, anchoring both");
-                    NotePushVerdict(otherTopGrid.EntityId, "gave up pushing it off another ship, anchoring both");
-                    _pushQueue.Enqueue(new PushApartAction { GridId = grid.EntityId, ConvertToStatic = true });
-                    _pushQueue.Enqueue(new PushApartAction { GridId = otherTopGrid.EntityId, ConvertToStatic = true });
+                case PairAction.Anchor:
+                    Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] {pair}: still stuck after {decision.Attempt} pushes; anchoring both.");
+                    NotePairVerdict(decision, "stuck in another ship, gave up pushing, anchoring both");
+                    _pushQueue.Enqueue(new PushApartAction { GridId = a.EntityId, ConvertToStatic = true, OffShip = true });
+                    _pushQueue.Enqueue(new PushApartAction { GridId = b.EntityId, ConvertToStatic = true, OffShip = true });
+                    break;
+
+                case PairAction.GiveUp:
+                    string reason = config.ConvertToStaticOnPushApartGiveUp ? "they belong to different owners" : "anchoring is switched off";
+                    if (decision.IsNew) Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] {pair}: still stuck after {decision.Attempt} pushes; not anchored because {reason}.");
+                    NotePairVerdict(decision, "stuck in another ship, gave up pushing, not anchored because " + reason);
                     break;
 
                 default:
-                    string reason = piloted ? "somebody is flying one of them" : "anchoring is switched off";
-                    if (ShouldLog(_lastPairLogFrames, grid.EntityId, currentFrame, 600))
-                    {
-                        Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] {pair}: still clanging ({clangRate}/s) after {attempts} pushes; not anchored because {reason}.");
-                    }
-                    NotePushVerdict(grid.EntityId, "gave up pushing it off another ship, not anchored because " + reason);
+                    string hold = PushApartRules.DescribeHold(decision.Hold);
+                    if (decision.IsNew) Log.Info(LogSource, $"[PUSH-APART PAIR] {pair}: left alone, {hold}.");
+                    NotePairVerdict(decision, "stuck in another ship, left alone because " + hold);
                     break;
             }
         }
 
-        /// <summary>
-        /// Keeps the last push-apart decision about a clanging construct for the heartbeat. A minor reason
-        /// (<paramref name="onlyIfNone"/>) never replaces another one that is still fresh.
-        /// </summary>
-        private static void NotePushVerdict(long constructId, string verdict, bool onlyIfNone = false)
+        private static void NotePairVerdict(PairDecision decision, string verdict)
+        {
+            NotePushVerdict(decision.Pair.Low, verdict);
+            NotePushVerdict(decision.Pair.High, verdict);
+        }
+
+        /// <summary>Queues a push of the whole build away from the ship it is stuck in, if there is free space that way.</summary>
+        private bool TryPushOffShip(MyCubeGrid grid, MyCubeGrid other, double meters, bool first, int attempt)
+        {
+            Vector3D offset = grid.PositionComp.WorldVolume.Center - other.PositionComp.WorldVolume.Center;
+            Vector3 gravity = grid.Physics?.Gravity ?? Vector3.Zero;
+            bool hasGravity = gravity.LengthSquared() > 0.1f;
+            Vector3D up = hasGravity ? -Vector3D.Normalize(gravity) : Vector3D.Zero;
+            if (meters <= 0.0 || !PushApartRules.SeparationDirection(offset.X, offset.Y, offset.Z, hasGravity, up.X, up.Y, up.Z, first, out double x, out double y, out double z))
+            {
+                NotePushVerdict(grid.EntityId, "right under another ship, only the upper one is pushed");
+                return false;
+            }
+
+            var direction = new Vector3D(x, y, z);
+            if (!_stuckShipWorld.HasRoom(grid, other, direction * meters))
+            {
+                // The upper ship can still go straight up where the way sideways is blocked
+                bool upper = hasGravity && (Vector3D.Dot(offset, up) > 0.0 || first && offset.LengthSquared() < 0.001);
+                if (!upper || !_stuckShipWorld.HasRoom(grid, other, up * meters))
+                {
+                    NotePushVerdict(grid.EntityId, "stuck in another ship, no free space to push it");
+                    return false;
+                }
+                direction = up;
+            }
+
+            NotePushVerdict(grid.EntityId, string.Format(CultureInfo.InvariantCulture, "pushed {0:F1} m off another ship (attempt {1})", meters, attempt));
+            EnqueuePush(grid, direction, false, meters);
+            return true;
+        }
+
+        /// <summary>Keeps the last push-apart decision about a clanging construct for the heartbeat.</summary>
+        private static void NotePushVerdict(long constructId, string verdict)
         {
             if (!_constructClangRecords.TryGetValue(constructId, out ConstructClangRecord record)) return;
-            ulong currentFrame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
-            if (onlyIfNone && record.PushVerdict != null && record.PushVerdict != verdict && currentFrame - record.PushVerdictFrame <= PushApartRules.VerdictFrames) return;
-            record.PushVerdict = verdict;
-            record.PushVerdictFrame = currentFrame;
+            record.Verdict = new PushVerdict(verdict, MySandboxGame.Static?.SimulationFrameCounter ?? 0);
         }
 
         /// <summary>What push-apart last decided about a clanging construct, in words for the log.</summary>
         public static string DescribePushVerdict(long constructId, PhysicsOptimizerConfig config)
         {
             _constructClangRecords.TryGetValue(constructId, out ConstructClangRecord record);
+            PushVerdict verdict = record?.Verdict;
             bool on = config != null && FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart);
-            return PushApartRules.DescribeVerdict(on, record?.PushVerdict, record?.PushVerdictFrame ?? 0, MySandboxGame.Static?.SimulationFrameCounter ?? 0);
+            return PushApartRules.DescribeVerdict(on, verdict?.Text, verdict?.Frame ?? 0, MySandboxGame.Static?.SimulationFrameCounter ?? 0, record?.LastCause ?? ClangCause.Unknown);
         }
 
         private void EnqueuePush(MyCubeGrid grid, Vector3D separationDir, bool voxelPush, double distance)
@@ -2493,6 +2446,7 @@ namespace PhysicsOptimizer.Modules
                 Distance = (float)distance,
                 StartPos = grid.PositionComp.WorldVolume.Center,
                 VoxelPush = voxelPush,
+                OffShip = !voxelPush,
                 IsRescue = false,
                 IsAdminRescue = false
             });
@@ -2682,8 +2636,7 @@ namespace PhysicsOptimizer.Modules
         public void ResetGridAttempts(long gridEntityId)
         {
             _pushApartAttempts.TryRemove(gridEntityId, out _);
-            _pairContacts.TryRemove(gridEntityId, out _);
-            _pairPushes.TryRemove(gridEntityId, out _);
+            _shipPairs.Forget(gridEntityId);
             _pushApartStoodDown.TryRemove(gridEntityId, out _);
             _consecutiveContactFrames.TryRemove(gridEntityId, out _);
             _consecutiveVoxelContactFrames.TryRemove(gridEntityId, out _);
@@ -2860,6 +2813,7 @@ namespace PhysicsOptimizer.Modules
             }
 
             ProcessPendingVoxelArbDebugGps();
+            UpdateStuckShips(simFrame);
             ProcessPushQueue();
         }
 
@@ -2984,12 +2938,10 @@ namespace PhysicsOptimizer.Modules
                                 _lastContactFrameTracker.TryRemove(member.EntityId, out _);
                                 _pushApartAttempts.TryRemove(member.EntityId, out _);
                                 _lastEscapes.TryRemove(member.EntityId, out _);
-                                _pairContacts.TryRemove(member.EntityId, out _);
-                                _pairPushes.TryRemove(member.EntityId, out _);
                                 _plugin?.AdaptiveCollision?.ResetGridQuality(member.EntityId);
                             }
 
-                            ChatNotificationService.SendPushApartNotification(grid, 0, true, config, MySandboxGame.Static?.SimulationFrameCounter ?? 0);
+                            ChatNotificationService.SendPushApartNotification(grid, 0, true, config, MySandboxGame.Static?.SimulationFrameCounter ?? 0, offShip: action.OffShip);
                         }
                         finally
                         {
@@ -3104,7 +3056,7 @@ namespace PhysicsOptimizer.Modules
 
                         PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementGridsSeparated();
                         PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementPushApartActionsExecuted();
-                        ChatNotificationService.SendPushApartNotification(grid, action.Distance, false, config, MySandboxGame.Static?.SimulationFrameCounter ?? 0, action.IsRescue);
+                        ChatNotificationService.SendPushApartNotification(grid, action.Distance, false, config, MySandboxGame.Static?.SimulationFrameCounter ?? 0, action.IsRescue, action.OffShip);
                     }
                     finally
                     {
@@ -3248,15 +3200,6 @@ namespace PhysicsOptimizer.Modules
                 TrimDictionary(_lastOwnVoxelContactFrames, currentFrame, 1800);
                 TrimDictionary(_lastPushApartGiveUpLogFrames, currentFrame, 1200);
                 TrimDictionary(_lastPushApartGateLogFrames, currentFrame, 1200);
-                TrimDictionary(_lastPairLogFrames, currentFrame, 1200);
-                foreach (var kvp in _pairContacts)
-                {
-                    if (SimClockRules.IsOlderThan(kvp.Value.Frame, currentFrame, 600)) _pairContacts.TryRemove(kvp.Key, out _);
-                }
-                foreach (var kvp in _pairPushes)
-                {
-                    if (SimClockRules.IsOlderThan(kvp.Value.Frame, currentFrame, PushApartRules.StandDownReleaseFrames(_plugin?.Config?.PushApartThreshold ?? 25))) _pairPushes.TryRemove(kvp.Key, out _);
-                }
 
                 // Only refund attempt budget and evict contact caches when grid has had no voxel contact for double the contact threshold
                 ulong resetFrames = (ulong)Math.Max(10, (_plugin?.Config?.PushApartThreshold ?? 25) * 2);
@@ -3437,6 +3380,7 @@ namespace PhysicsOptimizer.Modules
         // Therefore, systems requiring per-frame continuous contact detection (anti-clang oscillation arrest,
         // stuck-grid push-apart, resting detection) MUST NOT rely on PerformDeformation; they must be driven
         // from RigidBody_ContactPointCallbackImpl. High-energy kinetic impact features can use this 21,000 gate.
+        // Ships stuck in each other are the exception: that rule acts on the clang count itself, which is made here.
 
         public static bool Prefix_PerformDeformation(MyGridPhysics __instance, MyEntity otherEntity, ref float separatingVelocity)
         {
@@ -3784,7 +3728,7 @@ namespace PhysicsOptimizer.Modules
                     ulong currentFrame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
                     if (currentFrame > 0 && pushApartEnabled)
                     {
-                        PhysicsOptimizerPlugin.Instance?.GridDefender?.RecordGridContactFrame(grid, otherGrid, config);
+                        PhysicsOptimizerPlugin.Instance?.GridDefender?.RecordGridContactFrame(grid);
                     }
                 }
             }

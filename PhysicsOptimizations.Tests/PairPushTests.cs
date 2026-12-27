@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using PhysicsOptimizer.Modules;
 using Xunit;
 
@@ -11,8 +14,52 @@ namespace PhysicsOptimizer.Tests
     /// </summary>
     public class PairPushTests
     {
-        private const int Threshold = 25;
-        private const int MaxAttempts = 3;
+        private const long ShipA = 10, ShipB = 20, ShipC = 30;
+        private static readonly PairSettings Defaults = new PairSettings { ContactFrames = 25, ClangsPerSecond = 500, MaxAttempts = 3, AnchorOnGiveUp = true };
+
+        private sealed class FakeWorld : IShipPairWorld
+        {
+            public readonly Dictionary<long, long> Builds = new Dictionary<long, long>();
+            public PairHold Hold;
+            public bool SameOwner = true;
+
+            public long BuildOf(long gridId) => Builds.TryGetValue(gridId, out long build) ? build : gridId;
+            public PairHold HoldFor(ShipPair pair) => Hold;
+            public bool MayAnchor(ShipPair pair) => SameOwner;
+        }
+
+        private sealed class Sim
+        {
+            public readonly ShipPairTracker Tracker = new ShipPairTracker();
+            public readonly FakeWorld World = new FakeWorld();
+            public readonly List<PairDecision> All = new List<PairDecision>();
+            public PairSettings Settings = Defaults;
+            public ulong Now = 1000;
+            private readonly List<PairDecision> _buffer = new List<PairDecision>();
+
+            public int Count(PairAction action) => All.Count(d => d.Action == action);
+
+            /// <summary>Runs frames; every frame both ships of the pair get this many clangs from each other.</summary>
+            public void Run(int frames, int clangsPerFrame, long a = ShipA, long b = ShipB)
+            {
+                for (int i = 0; i < frames; i++)
+                {
+                    Now++;
+                    for (int c = 0; c < clangsPerFrame; c++)
+                    {
+                        Tracker.RecordClang(a, b, Now);
+                        Tracker.RecordClang(b, a, Now);
+                    }
+                    Tick();
+                }
+            }
+
+            public void Tick()
+            {
+                Tracker.Update(Now, Settings, World, _buffer);
+                All.AddRange(_buffer);
+            }
+        }
 
         [Fact]
         public void Both_ships_of_a_contact_see_the_other_one()
@@ -25,83 +72,246 @@ namespace PhysicsOptimizer.Tests
             Assert.Same(lower, PushApartRules.OtherBody(upper, bodyA: lower, bodyB: upper));
         }
 
-        /// <summary>Runs one ship in unbroken contact and returns the frame it was anchored on, or -1.</summary>
-        private static int RunStuckShip(int frames, bool anchorOnGiveUp, bool piloted, int maxAttempts, int airFramesAfterPush, out int pushes)
+        [Fact]
+        public void Ships_that_stay_stuck_are_pushed_three_times_then_anchored_within_ten_seconds()
         {
-            int count = 0, attempts = 0;
-            ulong lastContact = 0, lastStep = 0;
-            bool tracked = false;
-            int airUntil = 0;
-            pushes = 0;
-            for (int f = 1; f <= frames; f++)
-            {
-                if (f < airUntil) continue;
-                count = PushApartRules.NextContactCount(tracked, lastContact, count, (ulong)f);
-                tracked = true;
-                lastContact = (ulong)f;
-                if (count < Threshold) continue;
+            var sim = new Sim();
+            sim.Run(600, 100);
 
-                PairPushStep step = PushApartRules.NextPairStep((ulong)f, lastStep, ref attempts, Threshold, maxAttempts, anchorOnGiveUp, piloted);
-                count = 0;
-                if (step == PairPushStep.Wait) continue;
-                lastStep = (ulong)f;
-                if (step == PairPushStep.Anchor) return f;
-                if (step == PairPushStep.Push)
-                {
-                    pushes++;
-                    airUntil = f + airFramesAfterPush;
-                }
-            }
-            return -1;
-        }
-
-        [Theory]
-        [InlineData(0)]
-        [InlineData(40)] // falls back after a 2 m push
-        public void Ships_that_stay_stuck_are_pushed_three_times_then_anchored(int airFrames)
-        {
-            int anchoredAt = RunStuckShip(3600, anchorOnGiveUp: true, piloted: false, MaxAttempts, airFrames, out int pushes);
-
-            Assert.Equal(MaxAttempts, pushes);
-            Assert.InRange(anchoredAt, 4 * Threshold, 600); // within ten seconds, not hours
+            Assert.Equal(new[] { PairAction.Push, PairAction.Push, PairAction.Push, PairAction.Anchor }, sim.All.Take(4).Select(d => d.Action));
+            Assert.Equal(new[] { 1, 2, 3 }, sim.All.Take(3).Select(d => d.Attempt));
+            Assert.All(sim.All, d => Assert.Equal(new ShipPair(ShipA, ShipB), d.Pair));
         }
 
         [Fact]
-        public void A_ship_somebody_is_flying_is_never_anchored()
+        public void A_push_that_frees_them_is_the_last_one()
         {
-            Assert.Equal(-1, RunStuckShip(36000, true, piloted: true, MaxAttempts, 0, out int pushes));
-            Assert.Equal(MaxAttempts, pushes);
+            var sim = new Sim();
+            while (sim.All.Count == 0) sim.Run(1, 100);
+            sim.Run(3600, 0);
+            Assert.Single(sim.All);
+        }
+
+        [Theory]
+        [InlineData(5)]  // 300 clangs/s: a dock or a parked ship rubbing
+        [InlineData(8)]  // 480 clangs/s
+        public void Ships_under_the_clang_limit_are_never_touched(int clangsPerFrame)
+        {
+            var sim = new Sim();
+            sim.Run(3600, clangsPerFrame);
+            Assert.Empty(sim.All);
+            Assert.False(sim.Tracker.IsStuckInShip(ShipA, sim.Now));
+        }
+
+        [Fact]
+        public void Clangs_with_something_else_do_not_count_against_the_ship_it_rests_on()
+        {
+            // The tracker only hears about ship-to-ship clangs. Ship A rattles hard against C and merely rests on B.
+            var sim = new Sim();
+            for (int i = 0; i < 600; i++)
+            {
+                sim.Tracker.RecordClang(ShipA, ShipB, sim.Now + 1);
+                sim.Run(1, 100, ShipA, ShipC);
+            }
+            Assert.NotEmpty(sim.All);
+            Assert.All(sim.All, d => Assert.Equal(new ShipPair(ShipA, ShipC), d.Pair));
+            Assert.False(sim.Tracker.IsStuckInShip(ShipB, sim.Now));
+        }
+
+        [Fact]
+        public void One_hard_crash_is_not_being_stuck()
+        {
+            var sim = new Sim();
+            sim.Run(100, 0);
+            for (int i = 0; i < 20; i++)
+            {
+                sim.Run(20, 400);
+                sim.Run(60, 0);
+            }
+            Assert.Empty(sim.All);
+        }
+
+        [Theory]
+        [InlineData(PairHold.Joined)]
+        [InlineData(PairHold.Station)]
+        [InlineData(PairHold.Docked)]
+        [InlineData(PairHold.LandingGear)]
+        [InlineData(PairHold.Crewed)]
+        public void Docked_locked_and_crewed_ships_are_left_alone_and_the_log_says_why(PairHold hold)
+        {
+            var sim = new Sim();
+            sim.World.Hold = hold;
+            sim.Run(36000, 100);
+
+            Assert.All(sim.All, d => Assert.Equal(PairAction.Hold, d.Action));
+            Assert.Single(sim.All, d => d.IsNew);
+            Assert.NotEqual("", PushApartRules.DescribeHold(hold));
+        }
+
+        [Fact]
+        public void Leaving_the_cockpit_does_not_get_anyone_pushed_or_anchored_at_once()
+        {
+            var sim = new Sim();
+            sim.World.Hold = PairHold.Crewed;
+            sim.Run(300, 100);
+            sim.World.Hold = PairHold.None;
+            sim.Run(3500, 100);
+            Assert.Equal(sim.All.Count, sim.Count(PairAction.Hold));
+            Assert.Equal(PairHold.CrewLeft, sim.All.Last().Hold);
+
+            sim.Run(400, 100);
+            Assert.Equal(3, sim.Count(PairAction.Push));
+        }
+
+        [Fact]
+        public void A_ship_cannot_anchor_another_players_ship()
+        {
+            var sim = new Sim();
+            sim.World.SameOwner = false;
+            sim.Run(36000, 100);
+            Assert.Equal(3, sim.Count(PairAction.Push));
+            Assert.Equal(0, sim.Count(PairAction.Anchor));
+            Assert.Single(sim.All, d => d.Action == PairAction.GiveUp && d.IsNew);
+
+            Assert.True(PushApartRules.MayAnchorPair(0, 0));   // two NPC ships
+            Assert.True(PushApartRules.MayAnchorPair(7, 7));   // one player's two ships
+            Assert.False(PushApartRules.MayAnchorPair(7, 8));
+            Assert.False(PushApartRules.MayAnchorPair(0, 7));  // an NPC ship against a player's
         }
 
         [Fact]
         public void With_anchoring_off_the_pushes_stop_at_the_limit()
         {
-            Assert.Equal(-1, RunStuckShip(36000, anchorOnGiveUp: false, piloted: false, MaxAttempts, 0, out int pushes));
-            Assert.Equal(MaxAttempts, pushes);
+            var sim = new Sim { Settings = new PairSettings { ContactFrames = 25, ClangsPerSecond = 500, MaxAttempts = 3 } };
+            sim.Run(36000, 100);
+            Assert.Equal(3, sim.Count(PairAction.Push));
+            Assert.Equal(0, sim.Count(PairAction.Anchor));
         }
 
         [Fact]
         public void Limit_zero_never_gives_up()
         {
-            Assert.Equal(-1, RunStuckShip(3600, true, false, maxAttempts: 0, 0, out int pushes));
-            Assert.True(pushes > 100);
+            var sim = new Sim { Settings = new PairSettings { ContactFrames = 25, ClangsPerSecond = 500, AnchorOnGiveUp = true } };
+            sim.Run(3600, 100);
+            Assert.True(sim.Count(PairAction.Push) > 50);
+            Assert.Equal(sim.All.Count, sim.Count(PairAction.Push));
         }
 
         [Fact]
         public void Attempts_start_over_after_ten_quiet_seconds()
         {
-            int attempts = MaxAttempts;
-            Assert.Equal(PairPushStep.Push, PushApartRules.NextPairStep(1600, 1000, ref attempts, Threshold, MaxAttempts, true, false));
-            Assert.Equal(1, attempts);
+            var sim = new Sim();
+            while (sim.Count(PairAction.Push) < 3) sim.Run(1, 100);
+            sim.Run(700, 0);
+            while (sim.All.Count < 4) sim.Run(1, 100);
+            Assert.Equal(PairAction.Push, sim.All.Last().Action);
+            Assert.Equal(1, sim.All.Last().Attempt);
         }
 
         [Fact]
-        public void Many_contact_points_in_one_frame_count_once_and_a_gap_starts_over()
+        public void Parts_of_one_ship_count_together_and_never_against_each_other()
         {
-            Assert.Equal(1, PushApartRules.NextContactCount(false, 0, 0, 100));
-            Assert.Equal(7, PushApartRules.NextContactCount(true, 100, 7, 100));
-            Assert.Equal(8, PushApartRules.NextContactCount(true, 100, 7, 101));
-            Assert.Equal(1, PushApartRules.NextContactCount(true, 100, 7, 102));
+            var sim = new Sim();
+            sim.World.Builds[11] = ShipA; // a subgrid of ship A
+            sim.Run(600, 100, ShipA, 11);
+            Assert.Empty(sim.All);
+
+            // 300/s on each of two parts is 600/s on the ship
+            for (int i = 0; i < 100; i++)
+            {
+                for (int c = 0; c < 5; c++) sim.Tracker.RecordClang(11, ShipB, sim.Now + 1);
+                for (int c = 0; c < 5; c++) sim.Tracker.RecordClang(ShipA, ShipB, sim.Now + 1);
+                sim.Run(1, 0);
+            }
+            Assert.NotEmpty(sim.All);
+            Assert.Equal(new ShipPair(ShipA, ShipB), sim.All[0].Pair);
+        }
+
+        [Fact]
+        public void Grids_that_do_not_count_are_ignored()
+        {
+            var sim = new Sim();
+            sim.World.Builds[ShipB] = 0; // gone, a station by now, or an excluded wheel
+            sim.Run(600, 100);
+            Assert.Empty(sim.All);
+        }
+
+        [Fact]
+        public void Counts_from_before_a_pause_are_dropped()
+        {
+            var sim = new Sim();
+            sim.Run(30, 0);
+            for (int i = 0; i < 2000; i++) sim.Tracker.RecordClang(ShipA, ShipB, sim.Now + 1 + (ulong)(i % 20));
+            sim.Now += 5000; // push-apart switched off and on again
+            sim.Tick();
+            Assert.False(sim.Tracker.IsStuckInShip(ShipA, sim.Now));
+            sim.Run(200, 0);
+            Assert.Empty(sim.All);
+        }
+
+        [Fact]
+        public void Terrain_leaves_a_ship_to_the_ship_rule_only_while_it_is_stuck()
+        {
+            var sim = new Sim();
+            sim.Run(100, 100);
+            Assert.True(sim.Tracker.IsStuckInShip(ShipA, sim.Now));
+            Assert.True(sim.Tracker.IsStuckInShip(ShipB, sim.Now));
+            sim.Run(200, 0);
+            Assert.False(sim.Tracker.IsStuckInShip(ShipA, sim.Now));
+        }
+
+        [Fact]
+        public void Many_physics_threads_lose_no_clang_and_count_a_frame_once()
+        {
+            var sim = new Sim();
+            sim.Settings.MaxAttempts = 0;
+            sim.Run(30, 0);
+            int perFrame = 0;
+            for (int i = 0; i < 50; i++)
+            {
+                sim.Now++;
+                Parallel.For(0, 240, _ => sim.Tracker.RecordClang(ShipA, ShipB, sim.Now));
+                perFrame += 240;
+                sim.Tick();
+            }
+            Assert.NotEmpty(sim.All);
+            Assert.Equal(240 * 60, sim.All.Last().ClangRate);
+        }
+
+        [Fact]
+        public void The_upper_ship_goes_up_and_the_lower_one_sideways()
+        {
+            Assert.True(PushApartRules.SeparationDirection(3, 4, 0, true, 0, 1, 0, true, out double x, out double y, out _));
+            Assert.Equal(0.6, x, 6);
+            Assert.Equal(0.8, y, 6);
+            Assert.True(PushApartRules.SeparationDirection(-3, -4, 0, true, 0, 1, 0, false, out x, out y, out _));
+            Assert.Equal(-1.0, x, 6);
+            Assert.Equal(0.0, y, 6);
+            // Straight underneath: only the upper one moves
+            Assert.False(PushApartRules.SeparationDirection(0, -5, 0, true, 0, 1, 0, false, out _, out _, out _));
+            Assert.True(PushApartRules.SeparationDirection(0, 5, 0, true, 0, 1, 0, true, out _, out _, out _));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Ships_on_the_very_same_spot_do_not_go_the_same_way(bool gravity)
+        {
+            // World +Y points down here, as on the far side of a planet
+            Assert.True(PushApartRules.SeparationDirection(0, 0, 0, gravity, 0, -1, 0, true, out _, out double y, out _));
+            bool secondMoves = PushApartRules.SeparationDirection(0, 0, 0, gravity, 0, -1, 0, false, out _, out double other, out _);
+            Assert.Equal(!gravity, secondMoves);
+            Assert.Equal(gravity ? -1.0 : 1.0, y);
+            if (secondMoves) Assert.Equal(-y, other);
+        }
+
+        [Fact]
+        public void A_push_may_slide_over_the_ground_but_not_dig_in()
+        {
+            Assert.True(PushApartRules.MayMoveInRock(samples: 128, entering: 5, leaving: 5));
+            Assert.True(PushApartRules.MayMoveInRock(128, 2, 0));
+            Assert.False(PushApartRules.MayMoveInRock(128, 3, 0));
+            Assert.False(PushApartRules.MayMoveInRock(20, 1, 0));
         }
 
         [Fact]
@@ -116,19 +326,19 @@ namespace PhysicsOptimizer.Tests
         [Fact]
         public void The_heartbeat_always_says_what_push_apart_did()
         {
-            Assert.Equal("switched off", PushApartRules.DescribeVerdict(false, "pushed", 100, 100));
-            Assert.Equal("pushed", PushApartRules.DescribeVerdict(true, "pushed", 100, 100 + PushApartRules.VerdictFrames));
-            const string silent = "no steady contact with another ship or terrain seen";
-            Assert.Equal(silent, PushApartRules.DescribeVerdict(true, null, 0, 100));
-            Assert.Equal(silent, PushApartRules.DescribeVerdict(true, "pushed", 100, 101 + PushApartRules.VerdictFrames));
+            Assert.Equal("switched off", PushApartRules.DescribeVerdict(false, "pushed", 100, 100, ClangCause.Ship));
+            Assert.Equal("pushed", PushApartRules.DescribeVerdict(true, "pushed", 100, 100 + PushApartRules.VerdictFrames, ClangCause.Ship));
+            string station = PushApartRules.DescribeVerdict(true, null, 0, 100, ClangCause.Station);
+            Assert.Contains("a station", station);
+            Assert.Equal(station, PushApartRules.DescribeVerdict(true, "pushed", 100, 101 + PushApartRules.VerdictFrames, ClangCause.Station));
         }
 
-        private static string GridDefenderSource()
+        private static string Source(string folder, string file)
         {
             var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
             while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "PhysicsOptimizations", "Modules"))) dir = dir.Parent;
             Assert.NotNull(dir);
-            return File.ReadAllText(Path.Combine(dir.FullName, "PhysicsOptimizations", "Modules", "GridDefender.cs"));
+            return File.ReadAllText(Path.Combine(dir.FullName, "PhysicsOptimizations", folder, file));
         }
 
         private static string Method(string source, string signature)
@@ -141,23 +351,30 @@ namespace PhysicsOptimizer.Tests
 
         /// <summary>The game hooks cannot run here, so these read the source: each rule above must stay wired in.</summary>
         [Fact]
-        public void The_hook_that_counts_clangs_also_feeds_push_apart()
+        public void The_hooks_only_count_and_the_game_thread_decides()
         {
-            Assert.Contains("RecordGridContactFrame(", Method(GridDefenderSource(), "public bool ShouldAllowDeformation("));
+            string source = Source("Modules", "GridDefender.cs");
+            Assert.Contains("_shipPairs.RecordClang(", Method(source, "private bool BlockShipClang("));
+            Assert.Contains("BlockShipClang(", Method(source, "public bool ShouldAllowDeformation("));
+            Assert.Contains("PushApartRules.OtherBody", Method(source, "public static bool Prefix_RigidBody_ContactPointCallbackImpl("));
+            Assert.DoesNotContain("TryPushApart(", Method(source, "public void RecordGridContactFrame("));
+
+            string sweep = Method(source, "public void SweepCaches(");
+            Assert.True(sweep.IndexOf("UpdateStuckShips(", StringComparison.Ordinal) < sweep.IndexOf("ProcessPushQueue(", StringComparison.Ordinal));
+            Assert.Equal(2, Method(source, "private void ApplyPairDecision(").Split(new[] { "ConvertToStatic = true" }, StringSplitOptions.None).Length - 1);
         }
 
         [Fact]
-        public void The_contact_hook_asks_for_the_other_body()
+        public void Every_ship_push_checks_for_free_space_and_every_hold_reason_is_asked_for()
         {
-            Assert.Contains("PushApartRules.OtherBody", Method(GridDefenderSource(), "public static bool Prefix_RigidBody_ContactPointCallbackImpl("));
-        }
-
-        [Fact]
-        public void A_failed_ship_push_can_anchor()
-        {
-            string source = GridDefenderSource();
-            Assert.Contains("PushOrAnchorPair(", Method(source, "private void TryPushApart("));
-            Assert.Equal(2, Method(source, "private void PushOrAnchorPair(").Split(new[] { "ConvertToStatic = true" }, StringSplitOptions.None).Length - 1);
+            Assert.Contains("HasRoom(grid, other, direction * meters)", Method(Source("Modules", "GridDefender.cs"), "private bool TryPushOffShip("));
+            string holds = Method(Source("Modules", "StuckShipWorld.cs"), "public PairHold HoldFor(");
+            foreach (string check in new[] { "AreHeldTogether", "HasStaticMember", "IsHeldByAnotherShip", "HasLockedLandingGear", "HasPlayerAboard" })
+            {
+                Assert.Contains(check, holds);
+            }
+            // Landing gear and trading connectors link physically only
+            Assert.Contains("Physical?.HasSameGroup", Method(Source("Utils", "GridUtils.cs"), "public static bool AreHeldTogether("));
         }
     }
 }
