@@ -75,7 +75,7 @@ namespace PhysicsOptimizer.Modules
             float discreteThreshSq = config.DiscreteCollisionSpeedThreshold * config.DiscreteCollisionSpeedThreshold;
             float continuousThreshSq = config.ContinuousCollisionSpeedThreshold * config.ContinuousCollisionSpeedThreshold;
 
-            int discreteCount = 0;
+            var tally = new CollisionTally();
             _cleanupBuffer.Clear();
 
             var entities = MyEntities.GetEntities();
@@ -87,6 +87,7 @@ namespace PhysicsOptimizer.Modules
 
                     if (!rb.IsActive)
                     {
+                        tally.Add(false, false);
                         continue; // Zero-Touch Sleep Guard
                     }
 
@@ -103,6 +104,8 @@ namespace PhysicsOptimizer.Modules
                         };
                         _trackedQualities[grid.EntityId] = state;
                     }
+
+                    state.IsDiscrete = AdaptiveCollisionRules.StillDiscrete(state.IsDiscrete, rb.Quality == HkCollidableQualityType.Debris);
 
                     float speed = (float)Math.Sqrt(speedSq);
                     bool isMissile = _plugin.GridDefender != null && _plugin.Config.AllowMissileDamage && _plugin.GridDefender.IsMissile(grid, speed);
@@ -216,10 +219,7 @@ namespace PhysicsOptimizer.Modules
                         }
                     }
 
-                    if (state.IsDiscrete)
-                    {
-                        discreteCount++;
-                    }
+                    tally.Add(true, rb.Quality == HkCollidableQualityType.Debris);
                 }
             }
 
@@ -240,8 +240,7 @@ namespace PhysicsOptimizer.Modules
                 _cleanupBuffer.Clear();
             }
 
-            int totalTracked = _trackedQualities.Count;
-            _plugin?.Telemetry?.UpdateTOITelemetry(totalTracked, discreteCount, Math.Max(0, totalTracked - discreteCount));
+            _plugin?.Telemetry?.UpdateTOITelemetry(tally);
         }
 
         /// <summary>

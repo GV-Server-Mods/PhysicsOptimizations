@@ -195,6 +195,8 @@ Every game method this plugin patches, in registration order. All targets are re
      * Small craft of 40 blocks or fewer always stay continuous (torpedo/buggy safety).
   4. **Discrete Demotion**: Non-overridden grids cruising at or below `DiscreteCollisionSpeedThreshold` (15 m/s) are demoted to `Debris` quality, cutting continuous TOI pair generation.
 * **Quality Restoration**: Original `HkCollidableQualityType` is cached per grid and restored on demotion reversal, entity removal, admin restore, and plugin dispose - grids never stay stranded in the wrong quality tier.
+* **Real-Setting Re-check**: The game sets a body back to Continuous when a grid undocks from a station or a wheel is knocked off. Each pass reads the body's actual setting, so such grids are demoted again.
+* **Panel Counts**: Dynamic grids are shown by the setting on their body right now: Discrete, Continuous or asleep.
 
 ### 🎯 System 7: Deformation Defense Engine (8-Stage Collision Pipeline)
 *File: `Modules/GridDefender.cs` (target 6)*

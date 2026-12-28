@@ -111,7 +111,7 @@ namespace PhysicsOptimizer.Commands
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Parked Rovers Asleep: {0:N0} / {1:N0} ({2:N0} / {3:N0} wheels)", t.ParkedRoversAsleep, t.TrackedRoversCount, t.SleepingWheelsCount, t.TotalRoverWheelsCount));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Dynamic Grids Asleep: {0:N0} / {1:N0} (Total Sleep Events: {2:N0})", t.GridsCurrentlyForcedSleep, t.TrackedGridsCount, t.ForcedSleepEventsTotal));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Subgrid Joints Stabilized: {0:N0} / {1:N0}", t.StabilizedSubgridConstraints, t.TrackedSubgridConstraints));
-            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Discrete TOI Grids: {0:N0} / {1:N0} (Continuous: {2:N0})", t.DiscreteTOIGridsCount, t.TrackedTOIGridsCount, t.ContinuousTOIGridsCount));
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - TOI Grids: {0:N0} Discrete, {1:N0} Continuous, {2:N0} asleep", t.DiscreteTOIGridsCount, t.ContinuousTOIGridsCount, t.AsleepTOIGridsCount));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Floating Objects: {0:N0} (Merged: {1:N0} stacks, {2:N0} eliminated)", t.ActiveFloatingObjectsCount, t.OreStacksMergedTotal, t.OreEntitiesEliminatedTotal));
 
             if (Plugin?.DefenseStats != null)

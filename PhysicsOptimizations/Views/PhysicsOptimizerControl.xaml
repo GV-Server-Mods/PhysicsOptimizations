@@ -523,7 +523,7 @@
 
                                                                         <WrapPanel Margin="16,2,0,2"
                                                                                    VerticalAlignment="Center">
-                                                                                <CheckBox Content="Enforce Discrete on Large Grids over"
+                                                                                <CheckBox Content="Enforce Discrete on Large Grids with at least"
                                                                                           IsChecked="{Binding Config.EnforceDiscreteLargeGrids}"
                                                                                           VerticalAlignment="Center"/>
                                                                                 <TextBox Text="{Binding Config.DiscreteLargeGridMinBlocks}"
@@ -533,14 +533,24 @@
                                                                                          VerticalAlignment="Center"
                                                                                          IsEnabled="{Binding Config.EnforceDiscreteLargeGrids}"
                                                                                          ToolTip="Minimum block count for large grids to qualify for forced discrete collision (0 = all large grids). Default: 20 blocks."/>
-                                                                                <TextBlock Text="Blocks."
-                                                                                           Foreground="#CCCCCC"
-                                                                                           VerticalAlignment="Center"/>
+                                                                                <TextBlock Foreground="#CCCCCC"
+                                                                                           VerticalAlignment="Center">
+                                                                                        <TextBlock.Style>
+                                                                                                <Style TargetType="TextBlock">
+                                                                                                        <Setter Property="Text" Value="blocks."/>
+                                                                                                        <Style.Triggers>
+                                                                                                                <DataTrigger Binding="{Binding Config.DiscreteLargeGridMinBlocks}" Value="1">
+                                                                                                                        <Setter Property="Text" Value="block."/>
+                                                                                                                </DataTrigger>
+                                                                                                        </Style.Triggers>
+                                                                                                </Style>
+                                                                                        </TextBlock.Style>
+                                                                                </TextBlock>
                                                                         </WrapPanel>
 
                                                                         <WrapPanel Margin="16,2,0,2"
                                                                                    VerticalAlignment="Center">
-                                                                                <CheckBox Content="Enforce Discrete on Small Grids over"
+                                                                                <CheckBox Content="Enforce Discrete on Small Grids with at least"
                                                                                           IsChecked="{Binding Config.EnforceDiscreteSmallGrids}"
                                                                                           VerticalAlignment="Center"/>
                                                                                 <TextBox Text="{Binding Config.DiscreteSmallGridMinBlocks}"
@@ -550,9 +560,19 @@
                                                                                          VerticalAlignment="Center"
                                                                                          IsEnabled="{Binding Config.EnforceDiscreteSmallGrids}"
                                                                                          ToolTip="Minimum block count for small grids to qualify for forced discrete collision (0 = all small grids). Default: 40 blocks."/>
-                                                                                <TextBlock Text="Blocks."
-                                                                                           Foreground="#CCCCCC"
-                                                                                           VerticalAlignment="Center"/>
+                                                                                <TextBlock Foreground="#CCCCCC"
+                                                                                           VerticalAlignment="Center">
+                                                                                        <TextBlock.Style>
+                                                                                                <Style TargetType="TextBlock">
+                                                                                                        <Setter Property="Text" Value="blocks."/>
+                                                                                                        <Style.Triggers>
+                                                                                                                <DataTrigger Binding="{Binding Config.DiscreteSmallGridMinBlocks}" Value="1">
+                                                                                                                        <Setter Property="Text" Value="block."/>
+                                                                                                                </DataTrigger>
+                                                                                                        </Style.Triggers>
+                                                                                                </Style>
+                                                                                        </TextBlock.Style>
+                                                                                </TextBlock>
                                                                         </WrapPanel>
 
                                                                         <TextBlock Text="🚀 Note: Active PMW missiles (Grid Defender tab) always retain Continuous TOI."
@@ -1872,21 +1892,29 @@
                                                                                              ToolTip="Sky Blue: Joints Dampened | Slate: Joints Undampened"/>
 
                                                                                 <TextBlock Margin="0,2,0,2"
-                                                                                           ToolTip="Adaptive Time-Of-Impact: Discrete TOI (low CPU overhead) vs Continuous TOI (high-speed penetration protection).">
+                                                                                           TextWrapping="Wrap"
+                                                                                           ToolTip="Moving-capable grids by their collision setting right now: Discrete (low CPU), Continuous (stops high-speed tunneling), or asleep (at rest, no checks run).">
                                                                                         <Run Text="- Adaptive TOI: "
                                                                                              Foreground="#9CA3AF"/>
                                                                                         <Run Text="{Binding Telemetry.AdaptiveTOIDisplay, Mode=OneWay}"
                                                                                              FontWeight="SemiBold"
                                                                                              Foreground="{Binding Telemetry.AdaptiveTOIColor, Mode=OneWay}"/>
                                                                                 </TextBlock>
-                                                                                <ProgressBar Style="{StaticResource DualColorProgressBarStyle}"
-                                                                                             Value="{Binding Telemetry.DiscreteTOIRatioPercent, Mode=OneWay}"
-                                                                                             Maximum="100"
-                                                                                             Height="6"
-                                                                                             Margin="0,0,0,4"
-                                                                                             Foreground="#38BDF8"
-                                                                                             Background="#EA580C"
-                                                                                             ToolTip="Sky Blue: Discrete TOI (Fast) | Orange: Continuous TOI (Critical)"/>
+                                                                                <Grid Margin="0,0,0,4"
+                                                                                      ToolTip="Sky Blue: Discrete | Orange: Continuous | Gray: Asleep">
+                                                                                        <ProgressBar Style="{StaticResource DualColorProgressBarStyle}"
+                                                                                                     Value="{Binding Telemetry.AwakeTOIRatioPercent, Mode=OneWay}"
+                                                                                                     Maximum="100"
+                                                                                                     Height="6"
+                                                                                                     Foreground="#EA580C"
+                                                                                                     Background="#4B5563"/>
+                                                                                        <ProgressBar Style="{StaticResource DualColorProgressBarStyle}"
+                                                                                                     Value="{Binding Telemetry.DiscreteTOIRatioPercent, Mode=OneWay}"
+                                                                                                     Maximum="100"
+                                                                                                     Height="6"
+                                                                                                     Foreground="#38BDF8"
+                                                                                                     Background="Transparent"/>
+                                                                                </Grid>
 
                                                                                 <TextBlock Margin="0,2,0,0"
                                                                                            ToolTip="Active thrusters evaluated with performant nozzle raycasts instead of expensive volumetric shape-casts.">

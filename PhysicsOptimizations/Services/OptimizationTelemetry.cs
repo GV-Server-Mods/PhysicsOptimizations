@@ -38,9 +38,8 @@ namespace PhysicsOptimizer.Services
         public double StabilizedJointsRatioPercent => (IsSubgridStabilizerEnabled && TrackedSubgridConstraints > 0)
             ? (double)StabilizedSubgridConstraints / TrackedSubgridConstraints * 100.0
             : 0.0;
-        public double DiscreteTOIRatioPercent => (IsAdaptiveCollisionEnabled && TrackedTOIGridsCount > 0)
-            ? (double)DiscreteTOIGridsCount / TrackedTOIGridsCount * 100.0
-            : 0.0;
+        public double DiscreteTOIRatioPercent => IsAdaptiveCollisionEnabled ? _toiTally.DiscretePercent : 0.0;
+        public double AwakeTOIRatioPercent => IsAdaptiveCollisionEnabled ? _toiTally.AwakePercent : 0.0;
 
         // Formatted display strings and colors for UI
         public string ServerGridsDisplay => IsRigidBodySleepEnabled
@@ -84,7 +83,7 @@ namespace PhysicsOptimizer.Services
         public string SubgridJointsColor => IsSubgridStabilizerEnabled ? "#38BDF8" : "#6B7280";
 
         public string AdaptiveTOIDisplay => IsAdaptiveCollisionEnabled
-            ? $"{DiscreteTOIGridsCount:N0} Disc / {ContinuousTOIGridsCount:N0} Cont"
+            ? $"{DiscreteTOIGridsCount:N0} Discrete / {ContinuousTOIGridsCount:N0} Continuous / {AsleepTOIGridsCount:N0} asleep"
             : "[Disabled]";
         public string AdaptiveTOIColor => IsAdaptiveCollisionEnabled ? "#38BDF8" : "#6B7280";
 
@@ -108,9 +107,7 @@ namespace PhysicsOptimizer.Services
         private int _trackedSubgridConstraints;
         private int _stabilizedSubgridConstraints;
 
-        private int _trackedTOIGridsCount;
-        private int _discreteTOIGridsCount;
-        private int _continuousTOIGridsCount;
+        private Modules.CollisionTally _toiTally;
 
         // Cumulative counters
         private long _oreStacksMergedTotal;
@@ -270,29 +267,13 @@ namespace PhysicsOptimizer.Services
             _stabilizedSubgridConstraints = stabilized;
         }
 
-        public int TrackedTOIGridsCount
-        {
-            get => _trackedTOIGridsCount;
-            set => _trackedTOIGridsCount = value;
-        }
+        public int DiscreteTOIGridsCount => _toiTally.Discrete;
+        public int ContinuousTOIGridsCount => _toiTally.Continuous;
+        public int AsleepTOIGridsCount => _toiTally.Asleep;
 
-        public int DiscreteTOIGridsCount
+        public void UpdateTOITelemetry(Modules.CollisionTally tally)
         {
-            get => _discreteTOIGridsCount;
-            set => _discreteTOIGridsCount = value;
-        }
-
-        public int ContinuousTOIGridsCount
-        {
-            get => _continuousTOIGridsCount;
-            set => _continuousTOIGridsCount = value;
-        }
-
-        public void UpdateTOITelemetry(int tracked, int discrete, int continuous)
-        {
-            _trackedTOIGridsCount = tracked;
-            _discreteTOIGridsCount = discrete;
-            _continuousTOIGridsCount = continuous;
+            _toiTally = tally;
         }
 
         public long OreStacksMergedTotal => Interlocked.Read(ref _oreStacksMergedTotal);
@@ -346,7 +327,7 @@ namespace PhysicsOptimizer.Services
                 : "Subgrid Stabilizer: [Disabled]");
 
             sb.Append(IsAdaptiveCollisionEnabled
-                ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "TOI Grids Discrete: {0:N0}, Continuous: {1:N0}", DiscreteTOIGridsCount, ContinuousTOIGridsCount)
+                ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "TOI Grids Discrete: {0:N0}, Continuous: {1:N0}, Asleep: {2:N0}", DiscreteTOIGridsCount, ContinuousTOIGridsCount, AsleepTOIGridsCount)
                 : "Adaptive Collision: [Disabled]");
 
             return sb.ToString();
@@ -366,9 +347,7 @@ namespace PhysicsOptimizer.Services
             _lastMergeEliminatedCount = 0;
             _trackedSubgridConstraints = 0;
             _stabilizedSubgridConstraints = 0;
-            _trackedTOIGridsCount = 0;
-            _discreteTOIGridsCount = 0;
-            _continuousTOIGridsCount = 0;
+            _toiTally = default;
         }
     }
 }
