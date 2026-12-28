@@ -21,11 +21,9 @@ namespace PhysicsOptimizer.Tests
         {
             public readonly Dictionary<long, long> Builds = new Dictionary<long, long>();
             public PairHold Hold;
-            public bool SameOwner = true;
 
             public long BuildOf(long gridId) => Builds.TryGetValue(gridId, out long build) ? build : gridId;
             public PairHold HoldFor(ShipPair pair) => Hold;
-            public bool MayAnchor(ShipPair pair) => SameOwner;
         }
 
         private sealed class Sim
@@ -180,22 +178,24 @@ namespace PhysicsOptimizer.Tests
             Assert.DoesNotContain("LandingGear", Method(Source("Modules", "StuckShipWorld.cs"), "public PairHold HoldFor("));
         }
 
-        [Fact]
-        public void The_owner_is_the_main_grids_and_a_tie_with_a_player_anchors_nothing()
+        /// <summary>
+        /// Owner, 2026-12-27: ownership never keeps a stuck pair clanging. No file on the way to a push or an anchor may
+        /// read an owner or faction, so two players, one player and nobody, two factions, NPCs and a tie all end alike.
+        /// </summary>
+        [Theory]
+        [InlineData("Modules", "GridDefender.cs")]
+        [InlineData("Modules", "PairExitRules.cs")]
+        [InlineData("Modules", "PushApartRules.cs")]
+        [InlineData("Modules", "ShipPairTracker.cs")]
+        [InlineData("Modules", "StuckShipWorld.cs")]
+        [InlineData("Utils", "GridUtils.cs")]
+        public void No_owner_or_faction_is_read_on_the_way_to_a_push_or_an_anchor(string folder, string file)
         {
-            const long npc = 100, alice = 7, bob = 8;
-            Func<long, bool> isPlayer = id => id < npc;
-            Assert.Equal(alice, PushApartRules.AnchorOwner(new[] { alice }, isPlayer));
-            Assert.Equal(0, PushApartRules.AnchorOwner(new[] { npc }, isPlayer));
-            Assert.Equal(0, PushApartRules.AnchorOwner(new[] { npc, npc + 1 }, isPlayer));
-            Assert.Equal(0, PushApartRules.AnchorOwner(new long[0], isPlayer));
-            Assert.Equal(0, PushApartRules.AnchorOwner(null, isPlayer));
-            Assert.Equal(PushApartRules.UnclearOwner, PushApartRules.AnchorOwner(new[] { alice, bob }, isPlayer));
-            Assert.Equal(PushApartRules.UnclearOwner, PushApartRules.AnchorOwner(new[] { npc, alice }, isPlayer));
-            Assert.False(PushApartRules.MayAnchorPair(PushApartRules.UnclearOwner, PushApartRules.UnclearOwner));
-
-            string owner = Method(Source("Utils", "GridUtils.cs"), "public static long AnchorOwnerOf(");
-            Assert.True(owner.IndexOf("GetMainDynamicGrid(grid)?.BigOwners", StringComparison.Ordinal) < owner.IndexOf("AnyMember(", StringComparison.Ordinal));
+            string source = Source(folder, file);
+            foreach (string lookup in new[] { "BigOwners", "SmallOwners", "OwnerId", "IdentityIsNpc", "GetRelationTo", "TryGetPlayerFaction", "AnchorOwner" })
+            {
+                Assert.DoesNotContain(lookup, source);
+            }
         }
 
         [Fact]
@@ -215,28 +215,13 @@ namespace PhysicsOptimizer.Tests
         }
 
         [Fact]
-        public void A_ship_cannot_anchor_another_players_ship()
-        {
-            var sim = new Sim();
-            sim.World.SameOwner = false;
-            sim.Run(36000, 100);
-            Assert.Equal(3, sim.Count(PairAction.Push));
-            Assert.Equal(0, sim.Count(PairAction.Anchor));
-            Assert.Single(sim.All, d => d.Action == PairAction.GiveUp && d.IsNew);
-
-            Assert.True(PushApartRules.MayAnchorPair(0, 0));   // two NPC ships
-            Assert.True(PushApartRules.MayAnchorPair(7, 7));   // one player's two ships
-            Assert.False(PushApartRules.MayAnchorPair(7, 8));
-            Assert.False(PushApartRules.MayAnchorPair(0, 7));  // an NPC ship against a player's
-        }
-
-        [Fact]
         public void With_anchoring_off_the_pushes_stop_at_the_limit()
         {
             var sim = new Sim { Settings = new PairSettings { ContactFrames = 25, ClangsPerSecond = 500, MaxAttempts = 3 } };
             sim.Run(36000, 100);
             Assert.Equal(3, sim.Count(PairAction.Push));
             Assert.Equal(0, sim.Count(PairAction.Anchor));
+            Assert.Single(sim.All, d => d.Action == PairAction.GiveUp && d.IsNew);
         }
 
         [Fact]

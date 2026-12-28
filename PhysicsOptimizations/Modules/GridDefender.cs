@@ -2358,9 +2358,8 @@ namespace PhysicsOptimizer.Modules
                     break;
 
                 case PairAction.GiveUp:
-                    string reason = config.ConvertToStaticOnPushApartGiveUp ? "they do not clearly belong to the same owner" : "anchoring is switched off";
-                    if (decision.IsNew) Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] {pair}: still stuck after {decision.Attempt} pushes; not anchored because {reason}.");
-                    NotePairVerdict(decision, "stuck in another ship, gave up pushing, not anchored because " + reason);
+                    if (decision.IsNew) Log.Warn(LogSource, $"[PUSH-APART GIVE-UP] {pair}: still stuck after {decision.Attempt} pushes; not anchored because anchoring is switched off.");
+                    NotePairVerdict(decision, "stuck in another ship, gave up pushing, not anchored because anchoring is switched off");
                     break;
 
                 default:
