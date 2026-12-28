@@ -196,6 +196,9 @@ namespace PhysicsOptimizer.Modules
             public ulong CurrentSecondStartFrame;
             public ulong LastClangFrame;
             public ulong LastClangSurgeIncidentFrame;
+            // Clangs found from contacts, where the damage hook never runs
+            public int ContactRate;
+            public ulong ContactRateUntil;
             public DateTime LastClangUtc;
             public Vector3D LastPosition;
             // Last push-apart decision about this construct, for the heartbeat: swapped whole, since both threads use it
@@ -891,13 +894,9 @@ namespace PhysicsOptimizer.Modules
             }
         }
 
-        private static void RecordBlockedClang(MyCubeGrid grid, ulong currentFrame, ClangCause cause)
+        private static ConstructClangRecord GetOrAddClangRecord(MyCubeGrid topGrid, ulong currentFrame)
         {
-            if (grid == null || currentFrame == 0 || grid.IsStatic) return;
-            MyCubeGrid topGrid = GridUtils.GetMainDynamicGrid(grid) ?? grid;
-            if (topGrid.IsStatic) return;
             long constructId = topGrid.EntityId;
-
             // When capacity is reached, the most recent offender kicks off the oldest idle offender
             if (!_constructClangRecords.ContainsKey(constructId))
             {
@@ -907,7 +906,7 @@ namespace PhysicsOptimizer.Modules
                 }
             }
 
-            ConstructClangRecord record = _constructClangRecords.GetOrAdd(constructId, id => new ConstructClangRecord
+            return _constructClangRecords.GetOrAdd(constructId, id => new ConstructClangRecord
             {
                 ConstructId = id,
                 DisplayName = topGrid.DisplayName,
@@ -916,6 +915,33 @@ namespace PhysicsOptimizer.Modules
                 LastClangUtc = DateTime.UtcNow,
                 LastPosition = topGrid.PositionComp?.GetPosition() ?? Vector3D.Zero
             });
+        }
+
+        /// <summary>Game thread: lists a build whose clangs were found from its contacts, since the damage hook saw none.</summary>
+        internal static void NoteContactClangs(long buildId, int count, int rate, ClangCause cause)
+        {
+            ulong currentFrame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
+            MyCubeGrid grid = StuckShipWorld.Find(buildId);
+            if (grid == null || grid.IsStatic || currentFrame == 0) return;
+            ConstructClangRecord record = GetOrAddClangRecord(grid, currentFrame);
+            int window = Math.Max(10, PhysicsOptimizerPlugin.Instance?.Config?.PushApartThreshold ?? 0);
+            // Listed until two checks have passed without a new one
+            record.ContactRateUntil = currentFrame + 2UL * (ulong)window;
+            record.ContactRate = rate;
+            record.PeakRate = Math.Max(record.PeakRate, rate);
+            record.LastCause = cause;
+            record.LastClangUtc = DateTime.UtcNow;
+            record.LastPosition = grid.PositionComp.GetPosition();
+            Interlocked.Add(ref record.TotalClangs, count);
+        }
+
+        private static void RecordBlockedClang(MyCubeGrid grid, ulong currentFrame, ClangCause cause)
+        {
+            if (grid == null || currentFrame == 0 || grid.IsStatic) return;
+            MyCubeGrid topGrid = GridUtils.GetMainDynamicGrid(grid) ?? grid;
+            if (topGrid.IsStatic) return;
+            long constructId = topGrid.EntityId;
+            ConstructClangRecord record = GetOrAddClangRecord(topGrid, currentFrame);
 
             record.DisplayName = topGrid.DisplayName;
             record.LastCause = cause;
@@ -1344,27 +1370,32 @@ namespace PhysicsOptimizer.Modules
             if (_constructClangRecords.TryGetValue(constructId, out ConstructClangRecord cRec) && cRec != null)
             {
                 if (currentFrame == 0 || cRec.LastClangFrame == 0) return 0;
-
-                // If no clangs occurred in the last 60 frames (1 second), rate drops to 0
-                if (currentFrame > cRec.LastClangFrame + 60)
-                {
-                    return 0;
-                }
-
-                ulong framesSinceStart = currentFrame - cRec.CurrentSecondStartFrame;
-                if (framesSinceStart >= 120)
-                {
-                    return 0;
-                }
-                if (framesSinceStart >= 60)
-                {
-                    return cRec.CurrentSecondClangs;
-                }
-
-                int prevPortion = (int)((cRec.PreviousSecondClangs * (60L - (long)framesSinceStart)) / 60L);
-                return prevPortion + cRec.CurrentSecondClangs;
+                if (currentFrame <= cRec.ContactRateUntil) return Math.Max(cRec.ContactRate, HookClangRate(cRec, currentFrame));
+                return HookClangRate(cRec, currentFrame);
             }
             return 0;
+        }
+
+        private static int HookClangRate(ConstructClangRecord cRec, ulong currentFrame)
+        {
+            // If no clangs occurred in the last 60 frames (1 second), rate drops to 0
+            if (currentFrame > cRec.LastClangFrame + 60)
+            {
+                return 0;
+            }
+
+            ulong framesSinceStart = currentFrame - cRec.CurrentSecondStartFrame;
+            if (framesSinceStart >= 120)
+            {
+                return 0;
+            }
+            if (framesSinceStart >= 60)
+            {
+                return cRec.CurrentSecondClangs;
+            }
+
+            int prevPortion = (int)((cRec.PreviousSecondClangs * (60L - (long)framesSinceStart)) / 60L);
+            return prevPortion + cRec.CurrentSecondClangs;
         }
 
         private static int GetConstructClangTotal(long constructId)
@@ -1379,6 +1410,7 @@ namespace PhysicsOptimizer.Modules
                 rec.CurrentSecondClangs = 0;
                 rec.PreviousSecondClangs = 0;
                 rec.CurrentSecondStartFrame = currentFrame;
+                rec.ContactRateUntil = 0;
             }
         }
 
@@ -1750,6 +1782,15 @@ namespace PhysicsOptimizer.Modules
                 _lastContactFrameTracker[gridEntityId] = currentFrame;
                 _contactStartPositions[gridEntityId] = grid.PositionComp.WorldVolume.Center;
             }
+        }
+
+        /// <summary>Physics threads: a contact deep inside the other grid counts toward "stuck", whatever the damage settings.</summary>
+        private void CountPressedContact(MyCubeGrid grid, MyCubeGrid other, ref HkContactPointEvent value, ulong currentFrame)
+        {
+            bool singleBlock = grid.BlocksCount <= 1 || other.BlocksCount <= 1;
+            if (!PushApartRules.IsPressedIn(value.ContactPoint.NormalAndDistance.W, singleBlock)) return;
+            if (GridUtils.AreHeldTogether(grid, other)) return;
+            _shipPairs.RecordPressed(grid.EntityId, other.EntityId, currentFrame, PushApartRules.IsClangingSpeed(value.SeparatingVelocity));
         }
 
         public void RecordVoxelContactFrame(MyCubeGrid grid, MyEntity otherEntity, PhysicsOptimizerConfig config, float distance, Vector3 gridForceDir)
@@ -3723,6 +3764,7 @@ namespace PhysicsOptimizer.Modules
                     if (currentFrame > 0 && pushApartEnabled)
                     {
                         PhysicsOptimizerPlugin.Instance?.GridDefender?.RecordGridContactFrame(grid);
+                        PhysicsOptimizerPlugin.Instance?.GridDefender?.CountPressedContact(grid, otherGrid, ref value, currentFrame);
                     }
                 }
             }

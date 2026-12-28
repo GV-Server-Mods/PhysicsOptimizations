@@ -66,11 +66,19 @@ namespace PhysicsOptimizer.Modules
         /// <summary>The build this grid belongs to, or 0 if its contacts do not count (gone or static).</summary>
         long BuildOf(long gridId);
         PairHold HoldFor(ShipPair pair);
+        /// <summary>True where the game lets either build take damage: the damage hook then counts their clangs.</summary>
+        bool DamageReaches(ShipPair pair);
+        /// <summary>A drill, grinder or welder arm: it presses into things on purpose.</summary>
+        bool IsToolArm(long gridId);
+        /// <summary>Lists a pair found from its contacts as clanging, since no damage hook did.</summary>
+        void NoteContactClangs(ShipPair pair, int count, int rate);
     }
 
     /// <summary>
     /// Finds ships stuck in each other. The physics threads only count the clangs between two grids; every decision is
     /// made on the game thread, a few times a second, and only from clangs between those two ships.
+    /// Where damage is off the game reports no clangs, only contacts, 10 per ship and frame at most. So there the frames
+    /// count, not the number: pressed deep into each other in most frames, and moving (GVK-Settings#949).
     /// </summary>
     public sealed class ShipPairTracker
     {
@@ -82,6 +90,11 @@ namespace PhysicsOptimizer.Modules
             public int FromHigh;
             public int Frames;
             public long LastFrame;
+            public int PressedLow;
+            public int PressedHigh;
+            public int PressedFrames;
+            public int Moving;
+            public long LastPressedFrame;
         }
 
         private sealed class PairState
@@ -98,6 +111,10 @@ namespace PhysicsOptimizer.Modules
             public int FromLow;
             public int FromHigh;
             public int Frames;
+            public int PressedLow;
+            public int PressedHigh;
+            public int PressedFrames;
+            public bool Moving;
         }
 
         private readonly ConcurrentDictionary<ShipPair, ClangCount> _clangs = new ConcurrentDictionary<ShipPair, ClangCount>();
@@ -105,6 +122,7 @@ namespace PhysicsOptimizer.Modules
         private readonly ConcurrentDictionary<long, ulong> _stuck = new ConcurrentDictionary<long, ulong>();
         private readonly Dictionary<ShipPair, Window> _windows = new Dictionary<ShipPair, Window>();
         private ulong _lastCheck;
+        private long _stuckFrames = 120;
 
         /// <summary>Counts one blocked clang on <paramref name="self"/> from <paramref name="other"/>. Any thread, no locks once the pair is known.</summary>
         public void RecordClang(long self, long other, ulong frame)
@@ -120,9 +138,24 @@ namespace PhysicsOptimizer.Modules
             }
         }
 
+        /// <summary>Counts one contact that presses <paramref name="self"/> deep into <paramref name="other"/>. Any thread, no locks once the pair is known.</summary>
+        public void RecordPressed(long self, long other, ulong frame, bool moving)
+        {
+            var pair = new ShipPair(self, other);
+            if (!_clangs.TryGetValue(pair, out ClangCount count)) count = _clangs.GetOrAdd(pair, _ => new ClangCount());
+            if (self == pair.Low) Interlocked.Increment(ref count.PressedLow);
+            else Interlocked.Increment(ref count.PressedHigh);
+            if (moving) Volatile.Write(ref count.Moving, 1);
+            long now = (long)frame;
+            if (Volatile.Read(ref count.LastPressedFrame) != now && Interlocked.Exchange(ref count.LastPressedFrame, now) != now)
+            {
+                Interlocked.Increment(ref count.PressedFrames);
+            }
+        }
+
         /// <summary>True while the build clangs hard against another ship: its clangs then say nothing about terrain. Any thread.</summary>
         public bool IsStuckInShip(long buildId, ulong now) =>
-            _stuck.TryGetValue(buildId, out ulong frame) && (now <= frame || now - frame <= 120);
+            _stuck.TryGetValue(buildId, out ulong frame) && (now <= frame || now - frame <= (ulong)Volatile.Read(ref _stuckFrames));
 
         public void Forget(long buildId)
         {
@@ -147,11 +180,13 @@ namespace PhysicsOptimizer.Modules
             if (settings.ContactFrames <= 0 || settings.ClangsPerSecond <= 0) return;
             ulong window = (ulong)Math.Max(10, settings.ContactFrames);
             if (now >= _lastCheck && now - _lastCheck < window) return;
+            // A long window must not leave the ship to the terrain rule between two checks
+            Volatile.Write(ref _stuckFrames, (long)Math.Max(120, 2 * window));
             // Rates use the real time since the last check, so counts from before a pause come out low
             ulong elapsed = now - _lastCheck;
             _lastCheck = now;
 
-            CollectWindows(now, world);
+            CollectWindows(now, elapsed, world);
             foreach (KeyValuePair<ShipPair, Window> kvp in _windows)
             {
                 Decide(kvp.Key, kvp.Value, elapsed, now, settings, world, decisions);
@@ -159,7 +194,7 @@ namespace PhysicsOptimizer.Modules
             Trim(now, window);
         }
 
-        private void CollectWindows(ulong now, IShipPairWorld world)
+        private void CollectWindows(ulong now, ulong elapsed, IShipPairWorld world)
         {
             _windows.Clear();
             foreach (KeyValuePair<ShipPair, ClangCount> kvp in _clangs)
@@ -167,9 +202,13 @@ namespace PhysicsOptimizer.Modules
                 int low = Interlocked.Exchange(ref kvp.Value.FromLow, 0);
                 int high = Interlocked.Exchange(ref kvp.Value.FromHigh, 0);
                 int frames = Interlocked.Exchange(ref kvp.Value.Frames, 0);
-                if (low == 0 && high == 0)
+                int pressedLow = Interlocked.Exchange(ref kvp.Value.PressedLow, 0);
+                int pressedHigh = Interlocked.Exchange(ref kvp.Value.PressedHigh, 0);
+                int pressedFrames = Interlocked.Exchange(ref kvp.Value.PressedFrames, 0);
+                bool moving = Interlocked.Exchange(ref kvp.Value.Moving, 0) != 0;
+                if (low == 0 && high == 0 && pressedFrames == 0)
                 {
-                    ulong last = (ulong)Volatile.Read(ref kvp.Value.LastFrame);
+                    ulong last = (ulong)Math.Max(Volatile.Read(ref kvp.Value.LastFrame), Volatile.Read(ref kvp.Value.LastPressedFrame));
                     if (now > last && now - last > IdleFrames) _clangs.TryRemove(kvp.Key, out _);
                     continue;
                 }
@@ -185,6 +224,13 @@ namespace PhysicsOptimizer.Modules
                 sum.FromLow += sameOrder ? low : high;
                 sum.FromHigh += sameOrder ? high : low;
                 sum.Frames = Math.Max(sum.Frames, frames);
+                if (MostFrames(pressedFrames, elapsed) && !world.IsToolArm(kvp.Key.Low) && !world.IsToolArm(kvp.Key.High))
+                {
+                    sum.PressedLow += sameOrder ? pressedLow : pressedHigh;
+                    sum.PressedHigh += sameOrder ? pressedHigh : pressedLow;
+                    sum.PressedFrames = Math.Max(sum.PressedFrames, pressedFrames);
+                    sum.Moving |= moving;
+                }
                 _windows[builds] = sum;
             }
         }
@@ -193,7 +239,14 @@ namespace PhysicsOptimizer.Modules
         {
             // Each contact is reported to both ships: the larger side is the clang rate of one of them
             int rate = (int)(Math.Max(sum.FromLow, sum.FromHigh) * 60L / (long)elapsed);
-            if (rate < settings.ClangsPerSecond || sum.Frames * 2 < (int)elapsed) return;
+            if (rate < settings.ClangsPerSecond || !MostFrames(sum.Frames, elapsed))
+            {
+                // Never both counts for one pair: where damage reaches it, only the clangs decide
+                if (!MostFrames(sum.PressedFrames, elapsed) || !sum.Moving || world.DamageReaches(pair)) return;
+                int contacts = Math.Max(sum.PressedLow, sum.PressedHigh);
+                rate = (int)(contacts * 60L / (long)elapsed);
+                world.NoteContactClangs(pair, contacts, rate);
+            }
 
             PairState state = _states.GetOrAdd(pair, _ => new PairState { LastClang = now });
             if (now - state.LastClang > elapsed) state.Streak = 0; // a calm window in between
@@ -238,6 +291,8 @@ namespace PhysicsOptimizer.Modules
             state.LastHold = decision.Hold;
             decisions.Add(decision);
         }
+
+        private static bool MostFrames(int frames, ulong elapsed) => frames > 0 && frames * 2 >= (int)elapsed;
 
         private void Trim(ulong now, ulong window)
         {

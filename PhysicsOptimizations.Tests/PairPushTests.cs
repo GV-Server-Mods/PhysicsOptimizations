@@ -12,7 +12,7 @@ namespace PhysicsOptimizer.Tests
     /// Two ships stuck in each other (reported 2026-12-27): the plugin counted about 7,000 clangs/s on both for 70 minutes
     /// and never pushed or anchored either.
     /// </summary>
-    public class PairPushTests
+    public partial class PairPushTests
     {
         private const long ShipA = 10, ShipB = 20, ShipC = 30;
         private static readonly PairSettings Defaults = new PairSettings { ContactFrames = 25, ClangsPerSecond = 500, MaxAttempts = 3, AnchorOnGiveUp = true };
@@ -20,10 +20,16 @@ namespace PhysicsOptimizer.Tests
         private sealed class FakeWorld : IShipPairWorld
         {
             public readonly Dictionary<long, long> Builds = new Dictionary<long, long>();
+            public readonly HashSet<long> ToolArms = new HashSet<long>();
             public PairHold Hold;
+            public bool Damage = true;
+            public int Listed;
 
             public long BuildOf(long gridId) => Builds.TryGetValue(gridId, out long build) ? build : gridId;
             public PairHold HoldFor(ShipPair pair) => Hold;
+            public bool DamageReaches(ShipPair pair) => Damage;
+            public bool IsToolArm(long gridId) => ToolArms.Contains(gridId);
+            public void NoteContactClangs(ShipPair pair, int count, int rate) => Listed++;
         }
 
         private sealed class Sim
@@ -47,6 +53,24 @@ namespace PhysicsOptimizer.Tests
                     {
                         Tracker.RecordClang(a, b, Now);
                         Tracker.RecordClang(b, a, Now);
+                    }
+                    Tick();
+                }
+            }
+
+            /// <summary>
+            /// Runs frames in which the game reports contacts, 10 per ship at most: the hook's own rules decide which
+            /// ones count. Depth in metres into the other ship, speed along the contact in m/s.
+            /// </summary>
+            public void Touch(int frames, float depth, float speed, bool singleBlock = false, long a = ShipA, long b = ShipB)
+            {
+                for (int i = 0; i < frames; i++)
+                {
+                    Now++;
+                    for (int c = 0; c < 10 && PushApartRules.IsPressedIn(-depth, singleBlock); c++)
+                    {
+                        Tracker.RecordPressed(a, b, Now, PushApartRules.IsClangingSpeed(speed));
+                        Tracker.RecordPressed(b, a, Now, PushApartRules.IsClangingSpeed(speed));
                     }
                     Tick();
                 }

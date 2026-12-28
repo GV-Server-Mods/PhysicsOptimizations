@@ -4,6 +4,7 @@ using PhysicsOptimizer.Utils;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Entities.Cube;
 using VRage.Game.Entity;
+using VRage.Game.ObjectBuilders.Components;
 using VRageMath;
 
 namespace PhysicsOptimizer.Modules
@@ -38,6 +39,20 @@ namespace PhysicsOptimizer.Modules
             if (a == null || b == null || GridUtils.AreHeldTogether(a, b)) return PairHold.Joined;
             if (GridUtils.HasStaticMember(a) || GridUtils.HasStaticMember(b)) return PairHold.Station;
             return GridUtils.IsHeldByAnotherShip(a) || GridUtils.IsHeldByAnotherShip(b) ? PairHold.Docked : PairHold.None;
+        }
+
+        public bool DamageReaches(ShipPair pair) => TakesDamage(Find(pair.Low)) || TakesDamage(Find(pair.High));
+
+        /// <summary>The checks of MyGridPhysics.BreakLogicHandler: without them the game never reports a clang to the damage hook.</summary>
+        private static bool TakesDamage(MyCubeGrid grid) =>
+            grid != null && grid.BlocksDestructionEnabled && MySessionComponentSafeZones.IsActionAllowed(grid, MySafeZoneAction.Damage);
+
+        public bool IsToolArm(long gridId) => GridUtils.IsToolMovingPart(Find(gridId));
+
+        public void NoteContactClangs(ShipPair pair, int count, int rate)
+        {
+            GridDefender.NoteContactClangs(pair.Low, count, rate, ClangCause.Ship);
+            GridDefender.NoteContactClangs(pair.High, count, rate, ClangCause.Ship);
         }
 
         /// <summary>The ways apart for two builds, shortest first, from the boxes around all their grids.</summary>

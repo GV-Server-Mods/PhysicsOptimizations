@@ -147,6 +147,24 @@ namespace PhysicsOptimizer.Modules
         public static T OtherBody<T>(T self, T bodyA, T bodyB) where T : class => ReferenceEquals(bodyA, self) ? bodyB : bodyA;
 
         /// <summary>
+        /// How deep a contact counts as stuck in the other grid, not resting on it: a parked, docked or landed ship
+        /// touches at about zero, however heavy.
+        /// </summary>
+        public const float PressedMeters = 0.10f;
+
+        /// <summary>For a grid of one block, which every suspension wheel is: tires sink into the deck they drive on.</summary>
+        public const float PressedMetersSingleBlock = 0.25f;
+
+        /// <summary>Speed along the contact, in m/s, under which two pressed grids are at rest, not clanging.</summary>
+        public const float ClangingSpeed = 0.1f;
+
+        /// <param name="havokDistance">Havok's signed distance: below zero the two overlap.</param>
+        public static bool IsPressedIn(float havokDistance, bool singleBlock) =>
+            havokDistance <= -(singleBlock ? PressedMetersSingleBlock : PressedMeters);
+
+        public static bool IsClangingSpeed(float separatingVelocity) => System.Math.Abs(separatingVelocity) >= ClangingSpeed;
+
+        /// <summary>
         /// A ship may slide along the ground and over small bumps, but not dig in: of the sampled blocks, those entering
         /// rock may outnumber those leaving it by one in fifty at most.
         /// </summary>
