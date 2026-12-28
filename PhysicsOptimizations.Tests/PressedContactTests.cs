@@ -64,6 +64,94 @@ namespace PhysicsOptimizer.Tests
             Assert.Empty(sim.All);
         }
 
+        [Theory]
+        [InlineData(25)]  // the default
+        [InlineData(180)] // the live server's value
+        public void One_hard_landing_across_two_checks_is_not_stuck(int contactFrames)
+        {
+            Sim sim = DamageOff();
+            sim.Settings.ContactFrames = contactFrames;
+            for (int start = 0; start < 100; start++)
+            {
+                sim.Touch(50, depth: 0.4f, speed: 6f); // most of a second, at any point of the check
+                sim.Touch(2000 + start, depth: 0.02f, speed: 0.1f);
+            }
+            Assert.Empty(sim.All);
+        }
+
+        [Fact]
+        public void A_ship_at_rest_that_trembles_now_and_then_is_not_moving()
+        {
+            Sim sim = DamageOff();
+            for (int i = 0; i < 1000; i++)
+            {
+                sim.Touch(9, depth: 0.12f, speed: 0f);
+                sim.Touch(1, depth: 0.12f, speed: 0.15f);
+            }
+            Assert.Empty(sim.All);
+        }
+
+        [Theory]
+        [InlineData(10, 7)]
+        [InlineData(25, 4)]
+        [InlineData(60, 2)]
+        [InlineData(180, 2)]
+        public void Short_checks_need_more_of_them_in_a_row(int contactFrames, int checks)
+        {
+            Assert.Equal(checks, PushApartRules.ContactChecks(contactFrames));
+        }
+
+        [Theory]
+        [InlineData(1175, 1000, 175, false)] // the check itself made the record, 175 frames ago
+        [InlineData(1175, 1001, 175, true)]
+        [InlineData(1175, 1175, 175, true)]
+        public void Contacts_add_to_the_total_unless_the_damage_hook_counted(ulong now, ulong lastClang, ulong window, bool counted)
+        {
+            Assert.Equal(counted, PushApartRules.HookCounted(now, lastClang, window));
+        }
+
+        /// <summary>Two ships that flew back into each other after each push were never anchored (seen in the engine, 2026-12-27).</summary>
+        [Fact]
+        public void A_stuck_pair_that_bounces_between_pushes_is_still_anchored()
+        {
+            Sim sim = DamageOff();
+            sim.Settings.ContactFrames = 180;
+            sim.Settings.MaxAttempts = 10;
+            sim.Touch(800, depth: 0.6f, speed: 8f);
+            Assert.Equal(2, sim.Count(PairAction.Push));
+            for (int i = 0; i < 1200 && sim.Count(PairAction.Anchor) == 0; i++)
+            {
+                sim.Touch(4 + i % 2, depth: 0.6f, speed: 8f); // 45% of the frames
+                sim.Touch(6 - i % 2, depth: 0f, speed: 8f);
+            }
+            Assert.Equal(10, sim.Count(PairAction.Push));
+            Assert.Equal(1, sim.Count(PairAction.Anchor));
+        }
+
+        [Fact]
+        public void Ships_that_only_bounce_are_never_acted_on_in_the_first_place()
+        {
+            Sim sim = DamageOff();
+            for (int i = 0; i < 3000; i++)
+            {
+                sim.Touch(4, depth: 0.6f, speed: 8f);
+                sim.Touch(6, depth: 0f, speed: 8f);
+            }
+            Assert.Empty(sim.All);
+        }
+
+        [Fact]
+        public void A_world_loaded_again_starts_over()
+        {
+            Sim sim = DamageOff();
+            sim.Touch(3000, depth: 0f, speed: 0f);
+            sim.Now = 0; // the frame counter starts at zero with the new world
+            sim.Touch(1, depth: 0.6f, speed: 6f);
+            Assert.Equal(0, sim.World.Listed);
+            sim.Touch(200, depth: 0.6f, speed: 6f);
+            Assert.NotEmpty(sim.All);
+        }
+
         [Fact]
         public void Tires_sinking_into_a_deck_do_not_count()
         {

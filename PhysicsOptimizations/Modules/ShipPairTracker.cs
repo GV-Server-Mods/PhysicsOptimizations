@@ -99,8 +99,9 @@ namespace PhysicsOptimizer.Modules
             public int PressedLow;
             public int PressedHigh;
             public int PressedFrames;
-            public int Moving;
+            public int MovingFrames;
             public long LastPressedFrame;
+            public long LastMovingFrame;
         }
 
         private sealed class PairState
@@ -120,7 +121,7 @@ namespace PhysicsOptimizer.Modules
             public int PressedLow;
             public int PressedHigh;
             public int PressedFrames;
-            public bool Moving;
+            public int MovingFrames;
         }
 
         private readonly ConcurrentDictionary<ShipPair, ClangCount> _clangs = new ConcurrentDictionary<ShipPair, ClangCount>();
@@ -151,8 +152,11 @@ namespace PhysicsOptimizer.Modules
             if (!_clangs.TryGetValue(pair, out ClangCount count)) count = _clangs.GetOrAdd(pair, _ => new ClangCount());
             if (self == pair.Low) Interlocked.Increment(ref count.PressedLow);
             else Interlocked.Increment(ref count.PressedHigh);
-            if (moving) Volatile.Write(ref count.Moving, 1);
             long now = (long)frame;
+            if (moving && Volatile.Read(ref count.LastMovingFrame) != now && Interlocked.Exchange(ref count.LastMovingFrame, now) != now)
+            {
+                Interlocked.Increment(ref count.MovingFrames);
+            }
             if (Volatile.Read(ref count.LastPressedFrame) != now && Interlocked.Exchange(ref count.LastPressedFrame, now) != now)
             {
                 Interlocked.Increment(ref count.PressedFrames);
@@ -185,7 +189,13 @@ namespace PhysicsOptimizer.Modules
             decisions.Clear();
             if (settings.ContactFrames <= 0) return;
             ulong window = (ulong)Math.Max(10, settings.ContactFrames);
-            if (now >= _lastCheck && now - _lastCheck < window) return;
+            if (now < _lastCheck)
+            {
+                // Another world was loaded: its frames start at zero again
+                Clear();
+                _lastCheck = now;
+            }
+            if (now - _lastCheck < window) return;
             // A long window must not leave the ship to the terrain rule between two checks
             Volatile.Write(ref _stuckFrames, (long)Math.Max(120, 2 * window));
             // Rates use the real time since the last check, so counts from before a pause come out low
@@ -211,7 +221,7 @@ namespace PhysicsOptimizer.Modules
                 int pressedLow = Interlocked.Exchange(ref kvp.Value.PressedLow, 0);
                 int pressedHigh = Interlocked.Exchange(ref kvp.Value.PressedHigh, 0);
                 int pressedFrames = Interlocked.Exchange(ref kvp.Value.PressedFrames, 0);
-                bool moving = Interlocked.Exchange(ref kvp.Value.Moving, 0) != 0;
+                int movingFrames = Interlocked.Exchange(ref kvp.Value.MovingFrames, 0);
                 if (low == 0 && high == 0 && pressedFrames == 0)
                 {
                     ulong last = (ulong)Math.Max(Volatile.Read(ref kvp.Value.LastFrame), Volatile.Read(ref kvp.Value.LastPressedFrame));
@@ -231,13 +241,13 @@ namespace PhysicsOptimizer.Modules
                 sum.FromHigh += sameOrder ? high : low;
                 sum.Frames = Math.Max(sum.Frames, frames);
                 // Never both counts for two ships: where damage reaches them, only the clangs decide
-                if (MostFrames(pressedFrames, elapsed) && (world.IsStation(lowBuild) || world.IsStation(highBuild) || !world.DamageReaches(kvp.Key)) &&
+                if (PushApartRules.IsPressedLongEnough(pressedFrames, elapsed, pushedBefore: true) && (world.IsStation(lowBuild) || world.IsStation(highBuild) || !world.DamageReaches(kvp.Key)) &&
                     !world.IsToolArm(kvp.Key.Low) && !world.IsToolArm(kvp.Key.High))
                 {
                     sum.PressedLow += sameOrder ? pressedLow : pressedHigh;
                     sum.PressedHigh += sameOrder ? pressedHigh : pressedLow;
                     sum.PressedFrames = Math.Max(sum.PressedFrames, pressedFrames);
-                    sum.Moving |= moving;
+                    sum.MovingFrames = Math.Max(sum.MovingFrames, movingFrames);
                 }
                 _windows[builds] = sum;
             }
@@ -252,9 +262,11 @@ namespace PhysicsOptimizer.Modules
             if (lowIsStation && highIsStation) return;
             bool inStation = lowIsStation || highIsStation;
             if (inStation && clanging) _stuck[lowIsStation ? pair.High : pair.Low] = now;
-            if (inStation || !clanging)
+            bool byContact = inStation || !clanging;
+            if (byContact)
             {
-                if (!MostFrames(sum.PressedFrames, elapsed) || !sum.Moving) return;
+                bool pushedBefore = _states.TryGetValue(pair, out PairState before) && before.Attempts > 0;
+                if (!PushApartRules.IsPressedLongEnough(sum.PressedFrames, elapsed, pushedBefore) || !PushApartRules.IsMovingEnough(sum.MovingFrames, elapsed)) return;
                 int contacts = Math.Max(sum.PressedLow, sum.PressedHigh);
                 rate = (int)(contacts * 60L / (long)elapsed);
                 world.NoteContactClangs(pair, contacts, rate);
@@ -283,7 +295,7 @@ namespace PhysicsOptimizer.Modules
             else
             {
                 // One window can be a single hard bump
-                if (++state.Streak < 2) return;
+                if (++state.Streak < (byContact ? PushApartRules.ContactChecks(settings.ContactFrames) : 2)) return;
                 state.Streak = 0;
                 if (settings.MaxAttempts <= 0 || state.Attempts < settings.MaxAttempts)
                 {
