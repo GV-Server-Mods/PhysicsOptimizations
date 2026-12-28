@@ -40,13 +40,6 @@ namespace PhysicsOptimizer.Modules
             return GridUtils.IsHeldByAnotherShip(a) || GridUtils.IsHeldByAnotherShip(b) ? PairHold.Docked : PairHold.None;
         }
 
-        public bool MayAnchor(ShipPair pair)
-        {
-            MyCubeGrid a = Find(pair.Low);
-            MyCubeGrid b = Find(pair.High);
-            return a != null && b != null && PushApartRules.MayAnchorPair(GridUtils.AnchorOwnerOf(a), GridUtils.AnchorOwnerOf(b));
-        }
-
         /// <summary>The ways apart for two builds, shortest first, from the boxes around all their grids.</summary>
         public static void FindExits(MyCubeGrid a, MyCubeGrid b, Vector3D up, double meters, List<PairExit> exits)
         {

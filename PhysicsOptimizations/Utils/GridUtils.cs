@@ -159,21 +159,6 @@ namespace PhysicsOptimizer.Utils
         public static bool HasLockedLandingGear(MyCubeGrid grid) =>
             AnyMember(grid, g => g.GridSystems?.LandingSystem?.Locked is VRage.MyMultipleEnabledEnum.AllEnabled or VRage.MyMultipleEnabledEnum.Mixed);
 
-        /// <summary>
-        /// The player who owns most of the main grid, 0 for an NPC or nobody, or <see cref="PushApartRules.UnclearOwner"/>.
-        /// A turret or wheel of somebody else on the ship never decides.
-        /// </summary>
-        public static long AnchorOwnerOf(MyCubeGrid grid)
-        {
-            List<long> owners = GetMainDynamicGrid(grid)?.BigOwners;
-            if (owners != null && owners.Count > 0) return PushApartRules.AnchorOwner(owners, IsPlayerIdentity);
-            // A bare armor hull has no owner of its own
-            return AnyMember(grid, g => PushApartRules.AnchorOwner(g.BigOwners, IsPlayerIdentity) != 0L) ? PushApartRules.UnclearOwner : 0L;
-        }
-
-        private static bool IsPlayerIdentity(long identityId) =>
-            identityId != 0L && !(Sandbox.Game.World.MySession.Static?.Players?.IdentityIsNpc(identityId) ?? false);
-
         private static bool AnyMember(MyCubeGrid grid, Func<MyCubeGrid, bool> test)
         {
             if (grid == null || grid.MarkedForClose || grid.Closed) return false;

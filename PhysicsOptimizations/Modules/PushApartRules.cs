@@ -147,26 +147,6 @@ namespace PhysicsOptimizer.Modules
         public static T OtherBody<T>(T self, T bodyA, T bodyB) where T : class => ReferenceEquals(bodyA, self) ? bodyB : bodyA;
 
         /// <summary>
-        /// Both ships of a stuck pair may become stations only if they belong to the same player, or neither belongs to a
-        /// player (0 = NPC or nobody). Otherwise ramming could station somebody else's ship.
-        /// </summary>
-        public static bool MayAnchorPair(long playerOwnerA, long playerOwnerB) => playerOwnerA == playerOwnerB && playerOwnerA != UnclearOwner;
-
-        /// <summary>No single owner: such a ship is never anchored together with another one.</summary>
-        public const long UnclearOwner = -1;
-
-        /// <summary>Who a grid belongs to, from its biggest owners (more than one on a tie): a player, 0 for NPCs or nobody, or unclear.</summary>
-        public static long AnchorOwner(System.Collections.Generic.IReadOnlyList<long> biggestOwners, System.Func<long, bool> isPlayer)
-        {
-            if (biggestOwners == null) return 0L;
-            foreach (long owner in biggestOwners)
-            {
-                if (isPlayer(owner)) return biggestOwners.Count == 1 ? owner : UnclearOwner;
-            }
-            return 0L;
-        }
-
-        /// <summary>
         /// A ship may slide along the ground and over small bumps, but not dig in: of the sampled blocks, those entering
         /// rock may outnumber those leaving it by one in fifty at most.
         /// </summary>

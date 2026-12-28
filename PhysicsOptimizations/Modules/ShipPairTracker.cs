@@ -66,8 +66,6 @@ namespace PhysicsOptimizer.Modules
         /// <summary>The build this grid belongs to, or 0 if its contacts do not count (gone or static).</summary>
         long BuildOf(long gridId);
         PairHold HoldFor(ShipPair pair);
-        /// <summary>False when anchoring would let one player's ship station another player's.</summary>
-        bool MayAnchor(ShipPair pair);
     }
 
     /// <summary>
@@ -229,7 +227,8 @@ namespace PhysicsOptimizer.Modules
                 }
                 else
                 {
-                    decision.Action = settings.AnchorOnGiveUp && world.MayAnchor(pair) ? PairAction.Anchor : PairAction.GiveUp;
+                    // Whoever owns them: a stuck pair is never left clanging over ownership (owner, 2026-12-27)
+                    decision.Action = settings.AnchorOnGiveUp ? PairAction.Anchor : PairAction.GiveUp;
                 }
             }
 
