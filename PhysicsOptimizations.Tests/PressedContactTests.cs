@@ -107,6 +107,32 @@ namespace PhysicsOptimizer.Tests
         }
 
         [Fact]
+        public void Touching_parts_in_a_safe_zone_count_though_their_ships_stand_outside()
+        {
+            var sim = new Sim();
+            sim.World.Builds[11] = ShipA;
+            sim.World.Builds[21] = ShipB;
+            sim.World.NoDamage.Add(new ShipPair(11, 21));
+            sim.Touch(600, depth: 0.6f, speed: 0.8f, a: 11, b: 21);
+            Assert.NotEmpty(sim.All);
+            Assert.All(sim.All, d => Assert.Equal(new ShipPair(ShipA, ShipB), d.Pair));
+        }
+
+        [Fact]
+        public void The_clang_limit_at_zero_switches_off_only_the_clang_count()
+        {
+            var clangs = new Sim();
+            clangs.Settings.ClangsPerSecond = 0;
+            clangs.Run(3600, 100);
+            Assert.Empty(clangs.All);
+
+            Sim contacts = DamageOff();
+            contacts.Settings.ClangsPerSecond = 0;
+            contacts.Touch(600, depth: 0.6f, speed: 0.8f);
+            Assert.NotEmpty(contacts.All);
+        }
+
+        [Fact]
         public void Docked_ships_with_damage_off_are_left_alone()
         {
             Sim sim = DamageOff();

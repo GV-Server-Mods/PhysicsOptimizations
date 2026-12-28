@@ -20,14 +20,17 @@ namespace PhysicsOptimizer.Tests
         private sealed class FakeWorld : IShipPairWorld
         {
             public readonly Dictionary<long, long> Builds = new Dictionary<long, long>();
+            public readonly HashSet<long> Stations = new HashSet<long>();
             public readonly HashSet<long> ToolArms = new HashSet<long>();
             public PairHold Hold;
             public bool Damage = true;
             public int Listed;
 
             public long BuildOf(long gridId) => Builds.TryGetValue(gridId, out long build) ? build : gridId;
+            public bool IsStation(long buildId) => Stations.Contains(buildId);
             public PairHold HoldFor(ShipPair pair) => Hold;
-            public bool DamageReaches(ShipPair pair) => Damage;
+            public readonly HashSet<ShipPair> NoDamage = new HashSet<ShipPair>();
+            public bool DamageReaches(ShipPair grids) => Damage && !NoDamage.Contains(grids);
             public bool IsToolArm(long gridId) => ToolArms.Contains(gridId);
             public void NoteContactClangs(ShipPair pair, int count, int rate) => Listed++;
         }
@@ -184,7 +187,7 @@ namespace PhysicsOptimizer.Tests
         [Fact]
         public void Players_aboard_do_not_stop_a_push_or_an_anchor()
         {
-            Assert.Equal(new[] { "None", "Joined", "Station", "Docked" }, Enum.GetNames(typeof(PairHold)));
+            Assert.Equal(new[] { "None", "Joined", "Station", "Docked", "GearLocked" }, Enum.GetNames(typeof(PairHold)));
             foreach (string file in new[] { "StuckShipWorld.cs", "ShipPairTracker.cs" })
             {
                 string source = Source("Modules", file);
@@ -212,6 +215,8 @@ namespace PhysicsOptimizer.Tests
         [InlineData("Modules", "PushApartRules.cs")]
         [InlineData("Modules", "ShipPairTracker.cs")]
         [InlineData("Modules", "StuckShipWorld.cs")]
+        [InlineData("Modules", "StationExitRules.cs")]
+        [InlineData("Modules", "StationProbe.cs")]
         [InlineData("Utils", "GridUtils.cs")]
         public void No_owner_or_faction_is_read_on_the_way_to_a_push_or_an_anchor(string folder, string file)
         {
@@ -291,7 +296,7 @@ namespace PhysicsOptimizer.Tests
         public void Grids_that_do_not_count_are_ignored()
         {
             var sim = new Sim();
-            sim.World.Builds[ShipB] = 0; // gone, or a station by now
+            sim.World.Builds[ShipB] = 0; // gone
             sim.Run(600, 100);
             Assert.Empty(sim.All);
         }

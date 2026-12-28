@@ -27,18 +27,30 @@ namespace PhysicsOptimizer.Modules
         public long BuildOf(long gridId)
         {
             MyCubeGrid grid = Find(gridId);
+            if (grid == null) return 0;
+            MyCubeGrid station = GridUtils.GetMainStaticGrid(grid);
             // Wheels count as part of their ship here: the wheel switch is about driving on terrain
-            if (grid == null || grid.IsStatic) return 0;
-            return GridUtils.GetMainDynamicGrid(grid)?.EntityId ?? 0;
+            return (station ?? GridUtils.GetMainDynamicGrid(grid))?.EntityId ?? 0;
         }
+
+        public bool IsStation(long buildId) => Find(buildId)?.IsStatic == true;
 
         public PairHold HoldFor(ShipPair pair)
         {
             MyCubeGrid a = Find(pair.Low);
             MyCubeGrid b = Find(pair.High);
             if (a == null || b == null || GridUtils.AreHeldTogether(a, b)) return PairHold.Joined;
+            if (a.IsStatic || b.IsStatic) return HoldForShipInStation(a.IsStatic ? b : a);
             if (GridUtils.HasStaticMember(a) || GridUtils.HasStaticMember(b)) return PairHold.Station;
             return GridUtils.IsHeldByAnotherShip(a) || GridUtils.IsHeldByAnotherShip(b) ? PairHold.Docked : PairHold.None;
+        }
+
+        /// <summary>What is docked to the station makes no difference, only what holds the ship.</summary>
+        private static PairHold HoldForShipInStation(MyCubeGrid ship)
+        {
+            if (GridUtils.HasStaticMember(ship)) return PairHold.Station;
+            if (GridUtils.IsHeldByAnotherShip(ship)) return PairHold.Docked;
+            return GridUtils.HasLockedLandingGear(ship) ? PairHold.GearLocked : PairHold.None;
         }
 
         public bool DamageReaches(ShipPair pair) => TakesDamage(Find(pair.Low)) || TakesDamage(Find(pair.High));
@@ -47,12 +59,17 @@ namespace PhysicsOptimizer.Modules
         private static bool TakesDamage(MyCubeGrid grid) =>
             grid != null && grid.BlocksDestructionEnabled && MySessionComponentSafeZones.IsActionAllowed(grid, MySafeZoneAction.Damage);
 
-        public bool IsToolArm(long gridId) => GridUtils.IsToolMovingPart(Find(gridId));
+        public bool IsToolArm(long gridId)
+        {
+            MyCubeGrid grid = Find(gridId);
+            return GridUtils.IsToolMovingPart(grid, GridUtils.GetMainStaticGrid(grid));
+        }
 
         public void NoteContactClangs(ShipPair pair, int count, int rate)
         {
-            GridDefender.NoteContactClangs(pair.Low, count, rate, ClangCause.Ship);
-            GridDefender.NoteContactClangs(pair.High, count, rate, ClangCause.Ship);
+            ClangCause cause = IsStation(pair.Low) || IsStation(pair.High) ? ClangCause.Station : ClangCause.Ship;
+            GridDefender.NoteContactClangs(pair.Low, count, rate, cause);
+            GridDefender.NoteContactClangs(pair.High, count, rate, cause);
         }
 
         /// <summary>The ways apart for two builds, shortest first, from the boxes around all their grids.</summary>

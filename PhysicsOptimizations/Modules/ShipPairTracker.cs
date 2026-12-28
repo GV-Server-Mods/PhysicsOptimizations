@@ -30,7 +30,9 @@ namespace PhysicsOptimizer.Modules
         Joined,
         Station,
         /// <summary>One of them is held by a third ship.</summary>
-        Docked
+        Docked,
+        /// <summary>A ship in a station whose landing gear is locked to the ground.</summary>
+        GearLocked
     }
 
     public enum PairAction
@@ -50,6 +52,9 @@ namespace PhysicsOptimizer.Modules
         public int ClangRate;
         /// <summary>The first decision of this kind in a row, so a log line is written once.</summary>
         public bool IsNew;
+        /// <summary>The build that is a station, or 0: it never moves and is never converted.</summary>
+        public long Station;
+        public long Ship => Station == Pair.Low ? Pair.High : Pair.Low;
     }
 
     public struct PairSettings
@@ -63,11 +68,12 @@ namespace PhysicsOptimizer.Modules
     /// <summary>What the tracker asks the game about, on the game thread.</summary>
     public interface IShipPairWorld
     {
-        /// <summary>The build this grid belongs to, or 0 if its contacts do not count (gone or static).</summary>
+        /// <summary>The build this grid belongs to, or 0 if it is gone. A station and everything on its joints is one build.</summary>
         long BuildOf(long gridId);
+        bool IsStation(long buildId);
         PairHold HoldFor(ShipPair pair);
-        /// <summary>True where the game lets either build take damage: the damage hook then counts their clangs.</summary>
-        bool DamageReaches(ShipPair pair);
+        /// <summary>True where the game lets either of the two touching grids take damage: the damage hook then counts their clangs.</summary>
+        bool DamageReaches(ShipPair grids);
         /// <summary>A drill, grinder or welder arm: it presses into things on purpose.</summary>
         bool IsToolArm(long gridId);
         /// <summary>Lists a pair found from its contacts as clanging, since no damage hook did.</summary>
@@ -77,8 +83,8 @@ namespace PhysicsOptimizer.Modules
     /// <summary>
     /// Finds ships stuck in each other. The physics threads only count the clangs between two grids; every decision is
     /// made on the game thread, a few times a second, and only from clangs between those two ships.
-    /// Where damage is off the game reports no clangs, only contacts, 10 per ship and frame at most. So there the frames
-    /// count, not the number: pressed deep into each other in most frames, and moving (GVK-Settings#949).
+    /// Where damage is off (GVK-Settings#949), and for a ship in a station (GVK-Settings#964), the frames in which they
+    /// are pressed deep into each other and moving count instead: the game reports no clangs there, or a rough landing pad does too.
     /// </summary>
     public sealed class ShipPairTracker
     {
@@ -177,7 +183,7 @@ namespace PhysicsOptimizer.Modules
         public void Update(ulong now, PairSettings settings, IShipPairWorld world, List<PairDecision> decisions)
         {
             decisions.Clear();
-            if (settings.ContactFrames <= 0 || settings.ClangsPerSecond <= 0) return;
+            if (settings.ContactFrames <= 0) return;
             ulong window = (ulong)Math.Max(10, settings.ContactFrames);
             if (now >= _lastCheck && now - _lastCheck < window) return;
             // A long window must not leave the ship to the terrain rule between two checks
@@ -224,7 +230,9 @@ namespace PhysicsOptimizer.Modules
                 sum.FromLow += sameOrder ? low : high;
                 sum.FromHigh += sameOrder ? high : low;
                 sum.Frames = Math.Max(sum.Frames, frames);
-                if (MostFrames(pressedFrames, elapsed) && !world.IsToolArm(kvp.Key.Low) && !world.IsToolArm(kvp.Key.High))
+                // Never both counts for two ships: where damage reaches them, only the clangs decide
+                if (MostFrames(pressedFrames, elapsed) && (world.IsStation(lowBuild) || world.IsStation(highBuild) || !world.DamageReaches(kvp.Key)) &&
+                    !world.IsToolArm(kvp.Key.Low) && !world.IsToolArm(kvp.Key.High))
                 {
                     sum.PressedLow += sameOrder ? pressedLow : pressedHigh;
                     sum.PressedHigh += sameOrder ? pressedHigh : pressedLow;
@@ -239,10 +247,14 @@ namespace PhysicsOptimizer.Modules
         {
             // Each contact is reported to both ships: the larger side is the clang rate of one of them
             int rate = (int)(Math.Max(sum.FromLow, sum.FromHigh) * 60L / (long)elapsed);
-            if (rate < settings.ClangsPerSecond || !MostFrames(sum.Frames, elapsed))
+            bool clanging = settings.ClangsPerSecond > 0 && rate >= settings.ClangsPerSecond && MostFrames(sum.Frames, elapsed);
+            bool lowIsStation = world.IsStation(pair.Low), highIsStation = world.IsStation(pair.High);
+            if (lowIsStation && highIsStation) return;
+            bool inStation = lowIsStation || highIsStation;
+            if (inStation && clanging) _stuck[lowIsStation ? pair.High : pair.Low] = now;
+            if (inStation || !clanging)
             {
-                // Never both counts for one pair: where damage reaches it, only the clangs decide
-                if (!MostFrames(sum.PressedFrames, elapsed) || !sum.Moving || world.DamageReaches(pair)) return;
+                if (!MostFrames(sum.PressedFrames, elapsed) || !sum.Moving) return;
                 int contacts = Math.Max(sum.PressedLow, sum.PressedHigh);
                 rate = (int)(contacts * 60L / (long)elapsed);
                 world.NoteContactClangs(pair, contacts, rate);
@@ -260,7 +272,7 @@ namespace PhysicsOptimizer.Modules
             _stuck[pair.Low] = now;
             _stuck[pair.High] = now;
 
-            var decision = new PairDecision { Pair = pair, ClangRate = rate };
+            var decision = new PairDecision { Pair = pair, ClangRate = rate, Station = lowIsStation ? pair.Low : highIsStation ? pair.High : 0 };
             decision.Hold = world.HoldFor(pair);
             if (decision.Hold != PairHold.None)
             {

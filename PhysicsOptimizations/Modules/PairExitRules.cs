@@ -88,7 +88,7 @@ namespace PhysicsOptimizer.Modules
         }
 
         /// <summary>Hull directions near level stay as they are, along the slope the ship stands on; tilted ones are made level, upright ones dropped.</summary>
-        private static bool TryLevel((double X, double Y, double Z) axis, (double X, double Y, double Z) up, bool gravity, out (double X, double Y, double Z) way)
+        internal static bool TryLevel((double X, double Y, double Z) axis, (double X, double Y, double Z) up, bool gravity, out (double X, double Y, double Z) way)
         {
             way = axis;
             if (!gravity) return true;
@@ -101,6 +101,6 @@ namespace PhysicsOptimizer.Modules
             return true;
         }
 
-        private static double Dot((double X, double Y, double Z) a, (double X, double Y, double Z) b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+        internal static double Dot((double X, double Y, double Z) a, (double X, double Y, double Z) b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
     }
 }

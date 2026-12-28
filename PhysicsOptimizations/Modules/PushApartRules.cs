@@ -194,7 +194,7 @@ namespace PhysicsOptimizer.Modules
             {
                 case ClangCause.OwnPart: return "its own moving parts or a docked ship, which are never pushed off";
                 case ClangCause.Ship: return "another ship, too little or too short to act on";
-                case ClangCause.Station: return "a station, which ships are never pushed off";
+                case ClangCause.Station: return "a station, not stuck in it";
                 case ClangCause.Terrain: return "terrain, not stuck in it";
                 case ClangCause.LooseObject: return "a loose object";
                 default: return "an unknown object";
@@ -209,6 +209,7 @@ namespace PhysicsOptimizer.Modules
                 case PairHold.Joined: return "the two ships are docked or locked to each other";
                 case PairHold.Station: return "one of them is joined to a station";
                 case PairHold.Docked: return "one of them is docked or locked to a third ship";
+                case PairHold.GearLocked: return "its landing gear is locked to the ground";
                 default: return "";
             }
         }
