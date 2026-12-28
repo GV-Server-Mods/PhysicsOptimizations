@@ -37,7 +37,7 @@ The plugin is built from exactly **13 Torch PatchManager patch targets** across 
 
 ```mermaid
 graph TD
-    UI[WPF 3-Tab Dashboard<br/>Physics Optimizations - Grid Defender - Live Telemetry] --> Plugin
+    UI[WPF 5-Tab Dashboard<br/>Physics Optimizations - Grid Defender - Vanilla Trim - Live Telemetry - Server Costs] --> Plugin
     CFG[(PhysicsOptimizer.cfg)] --> Plugin
     Plugin[PhysicsOptimizerPlugin<br/>Torch lifecycle + 60Hz frame dispatcher] --> Tel[Live Telemetry + Defense Statistics]
     Plugin --> Audit[PatchConflictAudit<br/>first-tick conflict scan of all 13 targets]
@@ -70,11 +70,13 @@ All patches are registered through **Torch PatchManager** (`PatchContext.GetPatt
 | **Keen Fixes** | [`Modules/KeenFixes.cs`](PhysicsOptimizations/Modules/KeenFixes.cs) | DePatch's Keen fixes that 1.211 and the other plugins still don't cover: palette guard, mod update check, refinery queue trim. Owns 3 detours. |
 | **Trigger Now Limit** | [`Modules/TimerTriggerLimit.cs`](PhysicsOptimizations/Modules/TimerTriggerLimit.cs) | One Trigger Now per timer every 10 ticks. Owns 2 `MyTimerBlock` detours. |
 | **Fix Rules** | [`Modules/GameFixRules.cs`](PhysicsOptimizations/Modules/GameFixRules.cs) | Game-free decisions for both, unit tested in [`PhysicsOptimizations.Tests`](PhysicsOptimizations.Tests) (`dotnet test`). |
+| **Server Costs** | [`Modules/CostMeter.cs`](PhysicsOptimizations/Modules/CostMeter.cs) | Starts, ends and saves a measurement (System 18). [`CostHooks.cs`](PhysicsOptimizations/Modules/CostHooks.cs) and [`WaterModHooks.cs`](PhysicsOptimizations/Modules/WaterModHooks.cs) hold the on-demand patches, [`CostRun.cs`](PhysicsOptimizations/Modules/CostRun.cs) collects. |
+| **Server Costs Rules** | [`Modules/CostReport.cs`](PhysicsOptimizations/Modules/CostReport.cs) | Game-free and unit tested: the report text, the nested stopwatch ([`CostTally.cs`](PhysicsOptimizations/Modules/CostTally.cs)), and reading Water Mod's block checks ([`WaterCheckRules.cs`](PhysicsOptimizations/Modules/WaterCheckRules.cs)). |
 | **Logging Facade** | [`Utils/Log.cs`](PhysicsOptimizations/Utils/Log.cs) | Centralized logging facade with standard `[{tag}] message` formatting. |
 | **Patch Conflict Audit** | [`Utils/PatchConflictAudit.cs`](PhysicsOptimizations/Utils/PatchConflictAudit.cs) | One-shot first-tick audit of all 13 targets: checks Torch PatchManager rewrite patterns for foreign detours and raw-Harmony patch ownership. Also warns at registration when a target is so small (16 bytes of IL or less, not virtual) that the runtime copies it into its callers, where a patch never runs. |
 | **Grid Utilities** | [`Utils/GridUtils.cs`](PhysicsOptimizations/Utils/GridUtils.cs) | High-performance grid size queries, linear speed calculations, and mechanical/logical grouping checks. |
 | **Admin Commands** | [`Commands/PhysicsOptimizerCommands.cs`](PhysicsOptimizations/Commands/PhysicsOptimizerCommands.cs) | In-game and Torch console admin commands under the `!phys` prefix using culture-invariant parsing and plain ASCII. |
-| **WPF GUI Control** | [`Views/PhysicsOptimizerControl.xaml`](PhysicsOptimizations/Views/PhysicsOptimizerControl.xaml) | 3-tab WPF interface: **Physics Optimizations** (Wheel Optimizer, Rigid Body Sleep, Ore Merge, Subgrid Stabilizer, Adaptive Collision, and Thruster Clearance sections), **Grid Defender**, and **Live Telemetry**. |
+| **WPF GUI Control** | [`Views/PhysicsOptimizerControl.xaml`](PhysicsOptimizations/Views/PhysicsOptimizerControl.xaml) | 5-tab WPF interface: **Physics Optimizations** (Wheel Optimizer, Rigid Body Sleep, Ore Merge, Subgrid Stabilizer, Adaptive Collision, and Thruster Clearance sections), **Grid Defender**, **Vanilla Trim**, **Live Telemetry**, and **Server Costs**. |
 
 ---
 
@@ -347,6 +349,28 @@ DePatch's always-on fixes (GVK-Settings#774 part 6), each checked against the 1.
 * Because extra triggers are dropped, a loop of timers that Trigger Now each other stops after one round, and a timer that triggers itself fires once.
 * Per-timer state lives in a `ConditionalWeakTable`, so closed timers need no cleanup. `!phys status` shows how many triggers were dropped. Switch: `EnableTimerTriggerLimit` (live), ignores the master switch.
 
+### ⏱️ System 18: Server Costs (measuring only)
+Shows where a slow server's tick goes, by name. It reads the clock and changes nothing in the game. It runs only when an admin starts it, for 5 to 600 seconds, and works with the master switch off. While it is off, no game method is patched and the plugin does one check per tick.
+
+The report lists, in milliseconds per tick:
+* **Session components**: each one with its mod name, Workshop ID and full class name, so two mods that both call theirs `Session` can be told apart.
+* **Mod logic on blocks and entities**, by mod and class. This time is part of `MySector`.
+* **Each mod's total** from the game's own timers, which also covers event handlers, messages and finished background jobs.
+* **Water Mod**, when the world loads it: block checks and their time for stations, large ships and small grids, the costliest grids, and the extra checks that block loss forces.
+* **The rest of the tick**: player sync, plugins, garbage collections, slow ticks, and the counts of grids, blocks and physics clusters.
+
+How to use it:
+1. Wait until the server is slow, with players on.
+2. Press **Start** on the Server Costs tab, or type `!phys measure 60`.
+3. When it is done, press **Copy Report**, or send the text file from `PhysicsOptimizerCosts` in the Torch instance folder.
+4. Run the Profiler plugin commands that the report names at its end, one at a time and not during a measurement.
+
+Limits:
+* Applying and removing the timers can cause a short hitch. The first 60 ticks are thrown away.
+* Only the game thread is timed. Block logic on worker threads is counted in the notes.
+* A mod's `elsewhere` time is a lower limit: the game's timers drop up to a microsecond per call.
+* When another plugin or a game update blocks one part, the report says so under NOTES and shows the other parts.
+
 ---
 
 ## 6. In-Game & Console Admin Commands (`!phys`)
@@ -362,6 +386,7 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `!phys mergeore` | Executes an immediate proximity merge sweep on all floating ores and items. |
 | `!phys toggle <feature>` | Toggles a single feature (see token list below). Saves config automatically. |
 | `!phys reload` | Reloads configuration from `PhysicsOptimizer.cfg` on disk. |
+| `!phys measure [seconds\|stop\|status\|report]` | Measures where the server's tick goes (System 18), 60 s unless a number is given. The biggest costs come back in chat, the full report as a file. |
 | `!phys resetstats` | Resets all live telemetry gauges and defense counters to zero. |
 | `!phys trim` | Shows Vanilla Trim settings, the components skipped at the last world load, and entities not tracked by the procedural generator. |
 
@@ -548,9 +573,9 @@ Players are told about the Trigger Now limit in a written note only, with no in-
 
 ---
 
-## 8. Torch WPF Server Interface (4-Tab Dashboard)
+## 8. Torch WPF Server Interface (5-Tab Dashboard)
 
-The Torch server window hosts the plugin's management UI across 4 tabs:
+The Torch server window hosts the plugin's management UI across 5 tabs:
 
 ### Tab 1: Physics Optimizations
 Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrical wheel well collision filtering, parked rover suspension sleeping), Rigid Body Sleep (linear/angular velocity thresholds, idle countdown), Ore Merge (proximity radius, interval tick rate, floating object density), Subgrid Stabilizer (joint angular velocity threshold, motionless frame window, small utility subgrid collision masking), Adaptive Collision (discrete demotion / continuous promotion speed thresholds, grid-size overrides, terrain altitude floor, dynamic grid proximity bubbles), and Thruster Clearance.
@@ -583,6 +608,9 @@ A diagnostics strip (debug logging, console telemetry heartbeat, push-apart diag
 - **Card C (Collision Defense & PMWs)**: Total evaluations, crashes blocked, defense block ratio, PMW torpedo impacts allowed, piloted buggy saves, and an **Active Clang Culprits** inspection box with one-click `[Copy GPS]` button.
 - **Card D (Armor & Voxel Protection)**: Layered armor blocks saved, voxel normals inverted, grids nudged apart, thruster obstructions burned, voxel cutouts prevented, and live cache tracking (carved voxel 32m regions and macro terrain surface entries).
 - **Bottom Action Strip**: Quick solver interventions: **Sleep All Grids**, **Wake All Grids**, **Merge Ore Now**, **Copy Diagnostic Summary**, **🚨 Dampen All Clangers**, and **Reset Counters**.
+
+### Tab 5: Server Costs
+Seconds to measure, Start and Stop, the report, a button that copies it, and one that opens the folder with every saved report. The tab stays usable while the config file is broken.
 
 ---
 
@@ -653,6 +681,15 @@ Audited against the plugin's full patch surface (all 13 targets, Section 4). Ver
 **Why both engines matter**: Torch PatchManager and raw Harmony are two *independent* IL rewriting stacks. Both targeting the same method means two rewriters fighting over one JIT'd method - undefined territory, not a clean prefix/postfix stack. The tripwire names the method, the detour, and the owning assembly so the overlap is visible in the boot log immediately - no manual diffing required.
 
 ---
+
+### Compatibility: Profiler (TorchAPI / HnZGaming)
+
+Server Costs patches these only during a run and takes them off at its end; they are not among the 28 targets of section 4: `MySession.Update`, `MySession.UpdateComponents`, the seven `IMyGameLogicComponent` updates of `MyGameLogicComponent`, `MySimpleProfiler.Commit`, and Water Mod's `WaterPhysicsComponentGrid.UpdateAfter1`.
+
+* Profiler patches `MySession.Update` and `UpdateComponents` with post-transpilers only. Our transpiler runs before them and leaves the component calls in place, so both record.
+* Profiler wraps every static call whose name matches its patterns (`UpdateBeforeSimulation`, `Simulate`, `RunCallbacks` and the like). Keep those words out of the names in `CostHooks`.
+* Never use `PostTranspilers` in an on-demand patch: Torch's `PatchContext.RemoveAll` does not remove them.
+* Each part has its own patch context, and a method that carries a raw Harmony patch is skipped, since Torch would rewrite it from the original code.
 
 ### Compatibility: Concealment (TorchAPI / Bishbash777)
 

@@ -2335,6 +2335,42 @@
                                         </Border>
                                 </Grid>
                         </TabItem>
+
+                        <!-- TAB 5: SERVER COSTS (its own state: works with the plugin off or the config file broken) -->
+                        <TabItem Header="⏱️ Server Costs">
+                                <Grid Margin="10" DataContext="{Binding CostMeter}">
+                                        <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0"
+                                                   Text="Times where a server tick goes: every mod's session component, mod logic on blocks, and Water Mod's grids. It only reads the clock and changes nothing in game. Start it when the server is slow, with players on. Applying the timers can cause a short hitch at the start and the end."
+                                                   TextWrapping="Wrap"
+                                                   Foreground="#9CA3AF"
+                                                   Margin="0,0,0,8"/>
+                                        <WrapPanel Grid.Row="1">
+                                                <TextBlock Text="Seconds (5 to 600):" Foreground="#CCCCCC" VerticalAlignment="Center"/>
+                                                <TextBox x:Name="MeasureSecondsBox" Text="60" Width="50" HorizontalContentAlignment="Center"/>
+                                                <Button Content="▶ Start" Click="MeasureStartButton_OnClick" Background="#00897B" Foreground="White" BorderThickness="0"/>
+                                                <Button Content="■ Stop" Click="MeasureStopButton_OnClick" Background="#7F1D1D" Foreground="White" BorderThickness="0" ToolTip="Ends the run now and reports the time so far."/>
+                                                <Button Content="📋 Copy Report" Click="CopyCostReportButton_OnClick" Background="#1976D2" Foreground="White" BorderThickness="0"/>
+                                                <Button Content="📂 Open Report Folder" Click="OpenCostFolderButton_OnClick" Background="#374151" Foreground="White" BorderThickness="0" ToolTip="Every report is also saved here as a text file, which is easier to send than a long paste."/>
+                                        </WrapPanel>
+                                        <TextBlock Grid.Row="2" Text="{Binding StatusText, Mode=OneWay}" TextWrapping="Wrap" Foreground="#EEEEEE" Margin="0,4,0,8"/>
+                                        <TextBox Grid.Row="3"
+                                                 Text="{Binding Report, Mode=OneWay}"
+                                                 IsReadOnly="True"
+                                                 FontFamily="Consolas"
+                                                 Background="#1F2937"
+                                                 Foreground="#EEEEEE"
+                                                 VerticalAlignment="Stretch"
+                                                 VerticalContentAlignment="Top"
+                                                 HorizontalScrollBarVisibility="Auto"
+                                                 VerticalScrollBarVisibility="Auto"/>
+                                </Grid>
+                        </TabItem>
                 </TabControl>
         </Grid>
 </UserControl>

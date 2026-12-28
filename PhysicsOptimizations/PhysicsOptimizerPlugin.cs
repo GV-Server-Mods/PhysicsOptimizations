@@ -90,6 +90,7 @@ namespace PhysicsOptimizer
         public GridDefender GridDefender { get; private set; }
         public TreePhysicsOptimizer TreePhysicsOptimizer { get; private set; }
         public VanillaTrim VanillaTrim { get; private set; }
+        public CostMeter CostMeter { get; private set; }
 
         private readonly List<IPhysicsOptimizer> _optimizers = [];
         // Set first in Dispose: a settings apply queued on the game thread may still run while Torch shuts down
@@ -159,6 +160,7 @@ namespace PhysicsOptimizer
             Telemetry = new OptimizationTelemetry();
             Telemetry.Init(this);
             DefenseStats = new DefenseStatistics();
+            CostMeter = new CostMeter(StoragePath);
 
             InitializeOptimizers();
 
@@ -221,6 +223,7 @@ namespace PhysicsOptimizer
                     KeenFixes.RegisterPatches(ctx);
                     TimerTriggerLimit.RegisterPatches(ctx);
                     SleepWakeTracer.Init(patchManager);
+                    CostMeter.Init(patchManager);
 
                     patchManager.Commit();
                     Log.Info(LogSource, "All patches successfully registered with Torch PatchManager.");
@@ -261,6 +264,8 @@ namespace PhysicsOptimizer
         {
             base.Update();
             PatchConflictAudit.RunOnce();
+            // Ahead of the master switch: comparing a run with the plugin on and off is the point of it
+            CostMeter?.Update();
 
             // Ahead of the master switch: the status line must tell paused from slow while the plugin is off too
             var session = Sandbox.Game.World.MySession.Static;
@@ -384,6 +389,7 @@ namespace PhysicsOptimizer
         public override void Dispose()
         {
             _disposed = true;
+            CostMeter?.StopNow("the plugin was unloaded");
             if (Torch?.Managers?.GetManager(typeof(ITorchSessionManager)) is ITorchSessionManager sessionMgr)
             {
                 sessionMgr.SessionStateChanged -= OnSessionStateChanged;
@@ -410,6 +416,8 @@ namespace PhysicsOptimizer
 
         private void OnSessionStateChanged(ITorchSession session, TorchSessionState newState)
         {
+            if (newState == TorchSessionState.Unloading) CostMeter?.StopNow("the world was unloaded");
+
             // Torch raises Loading after Keen has already registered session components, so reset on Unloaded instead.
             if (newState == TorchSessionState.Unloaded)
             {

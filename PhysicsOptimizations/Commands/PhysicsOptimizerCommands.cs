@@ -441,6 +441,41 @@ namespace PhysicsOptimizer.Commands
             Context.Respond(sb.ToString());
         }
 
+        [Command("measure", "Times where the server's tick goes, by mod and class, then writes a report. Changes nothing in game. Usage: !phys measure [seconds|stop|status|report]")]
+        [Permission(MyPromoteLevel.Admin)]
+        public void Measure(string action = null)
+        {
+            var meter = Plugin?.CostMeter;
+            if (meter == null)
+            {
+                Context.Respond("PhysicsOptimizer is not initialized.");
+                return;
+            }
+
+            // Kept for the answer when the run ends, long after this command has returned
+            var context = Context;
+            switch (action?.ToLowerInvariant())
+            {
+                case null:
+                    Context.Respond(meter.RequestStart(Modules.CostMeter.DefaultSeconds, text => context.Respond(text)));
+                    break;
+                case "stop":
+                    Context.Respond(meter.RequestStop());
+                    break;
+                case "status":
+                    Context.Respond(meter.StatusText);
+                    break;
+                case "report":
+                    Context.Respond(meter.Report.Length == 0 ? "No report yet. Run !phys measure first." : meter.Summary + Environment.NewLine + "Full report: " + meter.ReportFile);
+                    break;
+                default:
+                    Context.Respond(int.TryParse(action, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds)
+                        ? meter.RequestStart(seconds, text => context.Respond(text))
+                        : "Usage: !phys measure [seconds|stop|status|report]");
+                    break;
+            }
+        }
+
         [Command("resetstats", "Resets the live telemetry gauges and defense counters.")]
         [Permission(MyPromoteLevel.Admin)]
         public void ResetStats()
