@@ -199,8 +199,91 @@ namespace PhysicsOptimizer.Tests
             Box wall = At(10, 0, 2.5, 30);
             List<PairExit> exits = Out(At(-9.95, 0.2, 20, 5), push: 0.5, reach: 3, gravity: true, wall);
             Assert.Equal((-1.0, 0.0), (exits[0].X, exits[0].Y));
-            Assert.True(double.IsInfinity(exits[0].Clearance)); // the log must not call it clear
-            Assert.Equal(0.5, StationExitRules.StepMeters(exits[0], 0.5));
+            Assert.InRange(StationExitRules.StepMeters(exits[0], 0.5), 0.1, 0.4); // just clear
+        }
+
+        private static bool EndsIn(Box ship, PairExit exit, double push, Box block)
+        {
+            double step = StationExitRules.StepMeters(exit, push);
+            double x = ship.X0 + exit.X * step, y = ship.Y0 + exit.Y * step;
+            return x < block.X1 - 0.1 && x + ship.X1 - ship.X0 > block.X0 + 0.1 && y < block.Y1 - 0.1 && y + ship.Y1 - ship.Y0 > block.Y0 + 0.1;
+        }
+
+        [Fact]
+        public void A_ship_pressed_into_the_floor_is_lifted_and_not_pushed_into_a_pillar()
+        {
+            // Off the edge of the floor it touches less, but there it would stand in the pillar
+            Box floor = At(-100, -2.5, 103, 2.5), pillar = At(12, 0, 2.5, 30), ship = At(0, -0.05, 10, 5);
+            List<PairExit> exits = Out(ship, push: 4, reach: 26, gravity: true, floor, pillar);
+            Assert.Equal(1.0, exits[0].Y);
+            Assert.InRange(StationExitRules.StepMeters(exits[0], 4), 0.1, 0.4);
+            Assert.All(exits, e => Assert.False(EndsIn(ship, e, 4, pillar)));
+        }
+
+        [Fact]
+        public void A_ship_on_a_floor_that_leans_into_a_wall_goes_level_off_the_wall()
+        {
+            Box wall = At(10, 0, 2.5, 30);
+            PairExit exit = Out(At(-9.95, -0.05, 20, 5), push: 0.5, reach: 3, gravity: true, Floor, wall)[0];
+            Assert.Equal((-1.0, 0.0), (exit.X, exit.Y));
+            Assert.True(double.IsInfinity(exit.Clearance)); // it still stands on the floor: the log must not call it clear
+        }
+
+        [Fact]
+        public void A_ship_is_never_pushed_through_a_wall()
+        {
+            // 0.4 m into the wall and no room to back out: only the far side of the wall is free
+            Box wall = At(10, -50, 2.5, 100), behind = At(-100, -50, 106.3, 100);
+            Assert.Empty(Out(At(6.4, 0, 4, 4), push: 0.5, reach: 26, gravity: true, wall, behind));
+            Assert.Empty(Out(At(6.4, 0, 4, 4), push: 4, reach: 26, gravity: true, wall, behind));
+        }
+
+        [Fact]
+        public void A_ship_halfway_through_a_wall_still_goes_out_the_shorter_side()
+        {
+            PairExit exit = Out(At(-6, 0, 20, 5), push: 0.5, reach: 26, gravity: true, At(0, -50, 2.5, 100))[0];
+            Assert.Equal((1.0, 0.0), (exit.X, exit.Y));
+            Assert.InRange(exit.Clearance, 8, 9.5);
+        }
+
+        /// <summary>One-metre cells: a hull sunk into a station floor, and any number of other parts that touch nothing.</summary>
+        private static StationSamples Hull(int partsInFront, double sunk)
+        {
+            var points = new List<(double X, double Y, double Z)> { (0, 0, 0) };
+            for (int i = 0; i < 8; i++) points.Add(((i & 1) == 0 ? 0.4 : -0.4, (i & 2) == 0 ? 0.4 : -0.4, (i & 4) == 0 ? 0.4 : -0.4));
+            var samples = new StationSamples();
+            for (int part = 0; part <= partsInFront; part++)
+            {
+                bool hull = part == partsInFront;
+                var group = new StationSamples.Group
+                {
+                    Has = (x, y, z) => hull && y <= 0,
+                    Colliding = hull,
+                    PerMeter = way => way,
+                    Inside = points.ToArray(),
+                    Touching = points.Select(p => (p.X * 1.5, p.Y * 1.5, p.Z * 1.5)).ToArray(),
+                    Min = (-1000, -1000, -1000),
+                    Max = (1000, 1000, 1000)
+                };
+                for (int i = 0; i < 500; i++) group.Cells.Add((i % 25, 1.0 + i / 100 - sunk, i / 25 % 4));
+                samples.Add(group);
+            }
+            samples.ShareCells();
+            return samples;
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(5)]
+        [InlineData(40)]
+        public void Parts_that_touch_nothing_do_not_use_up_the_search(int parts)
+        {
+            StationSamples samples = Hull(parts, sunk: 0.3);
+            var exits = new List<PairExit>();
+            StationExitRules.Find(Upright, (0.0, 1.0, 0.0), samples.Hits, 2, 26, exits, samples.NextWay);
+            Assert.Equal(1.0, exits[0].Y);
+            Assert.InRange(exits[0].Clearance, 0.1, 0.4);
         }
 
         [Theory]
@@ -223,7 +306,11 @@ namespace PhysicsOptimizer.Tests
             string push = Method(source, "private string PushOutOfStation(");
             Assert.Contains("EnqueuePush(ship, ", push);
             Assert.DoesNotContain("EnqueuePush(station", push);
-            Assert.Contains("HasRoom(ship, station, ", push);
+            Assert.Contains("inside || Vector3D.Dot(direction, up) > 0.9 ? station : null", push); // a ship that only leans in may not enter it
+            Assert.Contains("HasRoom(ship, stuckIn, ", push);
+
+            // One search a tick, however many ships are stuck in stations
+            Assert.Contains("while (_dueDecisions.Count > 0 && !searched)", Method(source, "private void UpdateStuckShips("));
 
             string holds = Method(Source("Modules", "StuckShipWorld.cs"), "private static PairHold HoldForShipInStation(");
             foreach (string check in new[] { "HasStaticMember(ship)", "IsHeldByAnotherShip(ship)", "HasLockedLandingGear(ship)" }) Assert.Contains(check, holds);

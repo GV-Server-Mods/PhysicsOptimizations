@@ -112,7 +112,7 @@ namespace PhysicsOptimizer.Modules
 
         /// <summary>
         /// True if the whole build can move this far without a block entering a station, a third ship or rock it is not
-        /// in already. <paramref name="partner"/> is the ship it is stuck in.
+        /// in already. <paramref name="partner"/> is what it is stuck in, or null.
         /// </summary>
         public bool HasRoom(MyCubeGrid build, MyCubeGrid partner, Vector3D move)
         {

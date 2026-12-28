@@ -23,6 +23,7 @@
     <Compile Include="..\PhysicsOptimizations\Modules\ShipPairTracker.cs" Link="Linked\ShipPairTracker.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\PairExitRules.cs" Link="Linked\PairExitRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\StationExitRules.cs" Link="Linked\StationExitRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\StationSamples.cs" Link="Linked\StationSamples.cs" />
     <Compile Include="..\PhysicsOptimizations\Config\ConfigLoadRules.cs" Link="Linked\ConfigLoadRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\VanillaTrimRules.cs" Link="Linked\VanillaTrimRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\SleepSupportRules.cs" Link="Linked\SleepSupportRules.cs" />

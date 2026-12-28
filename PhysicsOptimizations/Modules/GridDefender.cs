@@ -257,6 +257,8 @@ namespace PhysicsOptimizer.Modules
         private readonly ShipPairTracker _shipPairs = new();
         private readonly StuckShipWorld _stuckShipWorld = new();
         private readonly List<PairDecision> _pairDecisions = new();
+        /// <summary>Decisions of the last check still to be acted on, ships in stations first.</summary>
+        private readonly Queue<PairDecision> _dueDecisions = new Queue<PairDecision>();
         private readonly List<PairExit> _pairExits = new();
         private readonly StationProbe _stationProbe = new();
         /// <summary>Ships pushed off a station in this check: moved once, not again by a second station or a ship.</summary>
@@ -938,7 +940,7 @@ namespace PhysicsOptimizer.Modules
             record.LastClangUtc = DateTime.UtcNow;
             record.LastPosition = grid.PositionComp.GetPosition();
             // A ship in a station can clang with damage on: the hook has counted those already
-            if (record.TotalClangs == 0 || currentFrame > record.LastClangFrame + (ulong)window) Interlocked.Add(ref record.TotalClangs, count);
+            if (record.TotalClangs == 0 || !PushApartRules.HookCounted(currentFrame, record.LastClangFrame, (ulong)window)) Interlocked.Add(ref record.TotalClangs, count);
         }
 
         private static void RecordBlockedClang(MyCubeGrid grid, ulong currentFrame, ClangCause cause)
@@ -2358,7 +2360,11 @@ namespace PhysicsOptimizer.Modules
         private void UpdateStuckShips(ulong currentFrame)
         {
             PhysicsOptimizerConfig config = _plugin?.Config;
-            if (config == null || currentFrame == 0 || !FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart)) return;
+            if (config == null || currentFrame == 0 || !FeatureGates.PushApart(config.Enabled, config.EnableGridDefender, config.EnablePushApart))
+            {
+                _dueDecisions.Clear();
+                return;
+            }
 
             var settings = new PairSettings
             {
@@ -2370,14 +2376,23 @@ namespace PhysicsOptimizer.Modules
             try
             {
                 _shipPairs.Update(currentFrame, settings, _stuckShipWorld, _pairDecisions);
-                _pushedOffStation.Clear();
+                if (_pairDecisions.Count > 0 && _dueDecisions.Count == 0) _pushedOffStation.Clear();
                 foreach (PairDecision decision in _pairDecisions)
                 {
-                    if (decision.Station != 0) ApplyStationDecision(decision, config);
+                    if (decision.Station != 0) _dueDecisions.Enqueue(decision);
                 }
                 foreach (PairDecision decision in _pairDecisions)
                 {
+                    if (decision.Station == 0) _dueDecisions.Enqueue(decision);
+                }
+                // One search through a station's blocks a tick, however many ships are stuck in stations
+                bool searched = false;
+                while (_dueDecisions.Count > 0 && !searched)
+                {
+                    PairDecision decision = _dueDecisions.Dequeue();
                     if (decision.Station == 0) ApplyPairDecision(decision, config);
+                    else ApplyStationDecision(decision, config);
+                    searched = decision.Station != 0 && decision.Action == PairAction.Push;
                 }
             }
             catch (Exception ex)
@@ -2468,12 +2483,15 @@ namespace PhysicsOptimizer.Modules
             if (!_pushedOffStation.Add(ship.EntityId)) return "already pushed off another station";
             double meters = PushApartRules.PairPushMeters(config.PushApartDistance, config.PushApartMaxNudgeDistance, attempt);
             double reach = StationExitRules.ReachMeters(config.PushApartDistance, config.PushApartMaxNudgeDistance, attempt, config.PushApartMaxAttempts);
-            _stationProbe.FindExits(ship, station, UpAt(ship), meters, reach, _pairExits);
+            Vector3D up = UpAt(ship);
+            bool inside = _stationProbe.FindExits(ship, station, up, meters, reach, _pairExits);
             foreach (PairExit exit in _pairExits)
             {
                 var direction = new Vector3D(exit.X, exit.Y, exit.Z);
                 double step = StationExitRules.StepMeters(exit, meters);
-                if (!_stuckShipWorld.HasRoom(ship, station, direction * step)) continue;
+                // A ship that only leans on the station must not end up in it; the search tested a lift already
+                MyCubeGrid stuckIn = inside || Vector3D.Dot(direction, up) > 0.9 ? station : null;
+                if (!_stuckShipWorld.HasRoom(ship, stuckIn, direction * step)) continue;
                 EnqueuePush(ship, direction, false, step, AStation);
                 return string.Format(CultureInfo.InvariantCulture, double.IsInfinity(exit.Clearance)
                     ? "pushed {0:F1} m where it touches less, no way clears it" : "pushed {0:F1} m, {1:F1} m to clear that way", step, exit.Clearance);
