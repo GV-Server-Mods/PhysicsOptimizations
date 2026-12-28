@@ -1096,7 +1096,7 @@
                                                                                 <CheckBox Content="Convert to Static Station when Give-Up Limit is Reached"
                                                                                           IsChecked="{Binding Config.ConvertToStaticOnPushApartGiveUp}"
                                                                                           Margin="16,2,0,4"
-                                                                                          ToolTip="Nuclear anti-solver-saturation option: when PushApartMaxAttempts is reached and the grid is still stuck, converts the grid to a static station on the game thread to halt Havok physics vibrations and save server sim-speed. Two ships stuck in each other are both converted, whoever owns them and with or without a player aboard, but never while docked.If unchecked, stops pushing without stationing. Default: Checked."/>
+                                                                                          ToolTip="Nuclear anti-solver-saturation option: when PushApartMaxAttempts is reached and the grid is still stuck, converts the grid to a static station on the game thread to halt Havok physics vibrations and save server sim-speed. Two ships stuck in each other are both converted, whoever owns them and with or without a player aboard, but never while docked. If unchecked, stops pushing without stationing. Default: Checked."/>
 
                                                                                 <WrapPanel Margin="16,2,0,2"
                                                                                            VerticalAlignment="Center">
