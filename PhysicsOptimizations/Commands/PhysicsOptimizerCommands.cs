@@ -24,7 +24,7 @@ namespace PhysicsOptimizer.Commands
 
             var cfg = Plugin.Config;
             var sb = new StringBuilder();
-            sb.AppendLine("=== [Physics Optimizer Status v2.3.0] ===");
+            sb.AppendLine("=== [Physics Optimizer Status v2.4.0] ===");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "Plugin Master: {0}", cfg.Enabled));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "Physics Optimizations: {0}", cfg.EnablePhysicsOptimizations));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "Grid Defender: {0}", cfg.EnableGridDefender));
@@ -108,7 +108,7 @@ namespace PhysicsOptimizer.Commands
 
             var t = Plugin.Telemetry;
             var sb = new StringBuilder();
-            sb.AppendLine("=== [Physics Optimizer Live Telemetry v2.3.0] ===");
+            sb.AppendLine("=== [Physics Optimizer Live Telemetry v2.4.0] ===");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Server Sim Speed: {0}", PhysicsOptimizerPlugin.DescribeSimSpeed(t.ServerSimulationSpeed)));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Active Rigid Bodies: {0:N0}", t.ActiveRigidBodies));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Sleeping Rigid Bodies: {0:N0}", t.SleepingRigidBodies));
