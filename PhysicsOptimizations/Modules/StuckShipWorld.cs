@@ -4,6 +4,7 @@ using PhysicsOptimizer.Utils;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Entities.Cube;
 using VRage.Game.Entity;
+using VRage.Game.ObjectBuilders.Components;
 using VRageMath;
 
 namespace PhysicsOptimizer.Modules
@@ -26,18 +27,49 @@ namespace PhysicsOptimizer.Modules
         public long BuildOf(long gridId)
         {
             MyCubeGrid grid = Find(gridId);
+            if (grid == null) return 0;
+            MyCubeGrid station = GridUtils.GetMainStaticGrid(grid);
             // Wheels count as part of their ship here: the wheel switch is about driving on terrain
-            if (grid == null || grid.IsStatic) return 0;
-            return GridUtils.GetMainDynamicGrid(grid)?.EntityId ?? 0;
+            return (station ?? GridUtils.GetMainDynamicGrid(grid))?.EntityId ?? 0;
         }
+
+        public bool IsStation(long buildId) => Find(buildId)?.IsStatic == true;
 
         public PairHold HoldFor(ShipPair pair)
         {
             MyCubeGrid a = Find(pair.Low);
             MyCubeGrid b = Find(pair.High);
             if (a == null || b == null || GridUtils.AreHeldTogether(a, b)) return PairHold.Joined;
+            if (a.IsStatic || b.IsStatic) return HoldForShipInStation(a.IsStatic ? b : a);
             if (GridUtils.HasStaticMember(a) || GridUtils.HasStaticMember(b)) return PairHold.Station;
             return GridUtils.IsHeldByAnotherShip(a) || GridUtils.IsHeldByAnotherShip(b) ? PairHold.Docked : PairHold.None;
+        }
+
+        /// <summary>What is docked to the station makes no difference, only what holds the ship.</summary>
+        private static PairHold HoldForShipInStation(MyCubeGrid ship)
+        {
+            if (GridUtils.HasStaticMember(ship)) return PairHold.Station;
+            if (GridUtils.IsHeldByAnotherShip(ship)) return PairHold.Docked;
+            return GridUtils.HasLockedLandingGear(ship) ? PairHold.GearLocked : PairHold.None;
+        }
+
+        public bool DamageReaches(ShipPair pair) => TakesDamage(Find(pair.Low)) || TakesDamage(Find(pair.High));
+
+        /// <summary>The checks of MyGridPhysics.BreakLogicHandler: without them the game never reports a clang to the damage hook.</summary>
+        private static bool TakesDamage(MyCubeGrid grid) =>
+            grid != null && grid.BlocksDestructionEnabled && MySessionComponentSafeZones.IsActionAllowed(grid, MySafeZoneAction.Damage);
+
+        public bool IsToolArm(long gridId)
+        {
+            MyCubeGrid grid = Find(gridId);
+            return GridUtils.IsToolMovingPart(grid, GridUtils.GetMainStaticGrid(grid));
+        }
+
+        public void NoteContactClangs(ShipPair pair, int count, int rate)
+        {
+            ClangCause cause = IsStation(pair.Low) || IsStation(pair.High) ? ClangCause.Station : ClangCause.Ship;
+            GridDefender.NoteContactClangs(pair.Low, count, rate, cause);
+            GridDefender.NoteContactClangs(pair.High, count, rate, cause);
         }
 
         /// <summary>The ways apart for two builds, shortest first, from the boxes around all their grids.</summary>
@@ -80,7 +112,7 @@ namespace PhysicsOptimizer.Modules
 
         /// <summary>
         /// True if the whole build can move this far without a block entering a station, a third ship or rock it is not
-        /// in already. <paramref name="partner"/> is the ship it is stuck in.
+        /// in already. <paramref name="partner"/> is what it is stuck in, or null.
         /// </summary>
         public bool HasRoom(MyCubeGrid build, MyCubeGrid partner, Vector3D move)
         {

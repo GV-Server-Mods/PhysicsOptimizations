@@ -12,7 +12,7 @@ namespace PhysicsOptimizer.Tests
     /// Two ships stuck in each other (reported 2026-12-27): the plugin counted about 7,000 clangs/s on both for 70 minutes
     /// and never pushed or anchored either.
     /// </summary>
-    public class PairPushTests
+    public partial class PairPushTests
     {
         private const long ShipA = 10, ShipB = 20, ShipC = 30;
         private static readonly PairSettings Defaults = new PairSettings { ContactFrames = 25, ClangsPerSecond = 500, MaxAttempts = 3, AnchorOnGiveUp = true };
@@ -20,10 +20,19 @@ namespace PhysicsOptimizer.Tests
         private sealed class FakeWorld : IShipPairWorld
         {
             public readonly Dictionary<long, long> Builds = new Dictionary<long, long>();
+            public readonly HashSet<long> Stations = new HashSet<long>();
+            public readonly HashSet<long> ToolArms = new HashSet<long>();
             public PairHold Hold;
+            public bool Damage = true;
+            public int Listed;
 
             public long BuildOf(long gridId) => Builds.TryGetValue(gridId, out long build) ? build : gridId;
+            public bool IsStation(long buildId) => Stations.Contains(buildId);
             public PairHold HoldFor(ShipPair pair) => Hold;
+            public readonly HashSet<ShipPair> NoDamage = new HashSet<ShipPair>();
+            public bool DamageReaches(ShipPair grids) => Damage && !NoDamage.Contains(grids);
+            public bool IsToolArm(long gridId) => ToolArms.Contains(gridId);
+            public void NoteContactClangs(ShipPair pair, int count, int rate) => Listed++;
         }
 
         private sealed class Sim
@@ -47,6 +56,24 @@ namespace PhysicsOptimizer.Tests
                     {
                         Tracker.RecordClang(a, b, Now);
                         Tracker.RecordClang(b, a, Now);
+                    }
+                    Tick();
+                }
+            }
+
+            /// <summary>
+            /// Runs frames in which the game reports contacts, 10 per ship at most: the hook's own rules decide which
+            /// ones count. Depth in metres into the other ship, speed along the contact in m/s.
+            /// </summary>
+            public void Touch(int frames, float depth, float speed, bool singleBlock = false, long a = ShipA, long b = ShipB)
+            {
+                for (int i = 0; i < frames; i++)
+                {
+                    Now++;
+                    for (int c = 0; c < 10 && PushApartRules.IsPressedIn(-depth, singleBlock); c++)
+                    {
+                        Tracker.RecordPressed(a, b, Now, PushApartRules.IsClangingSpeed(speed));
+                        Tracker.RecordPressed(b, a, Now, PushApartRules.IsClangingSpeed(speed));
                     }
                     Tick();
                 }
@@ -160,7 +187,7 @@ namespace PhysicsOptimizer.Tests
         [Fact]
         public void Players_aboard_do_not_stop_a_push_or_an_anchor()
         {
-            Assert.Equal(new[] { "None", "Joined", "Station", "Docked" }, Enum.GetNames(typeof(PairHold)));
+            Assert.Equal(new[] { "None", "Joined", "Station", "Docked", "GearLocked" }, Enum.GetNames(typeof(PairHold)));
             foreach (string file in new[] { "StuckShipWorld.cs", "ShipPairTracker.cs" })
             {
                 string source = Source("Modules", file);
@@ -188,6 +215,8 @@ namespace PhysicsOptimizer.Tests
         [InlineData("Modules", "PushApartRules.cs")]
         [InlineData("Modules", "ShipPairTracker.cs")]
         [InlineData("Modules", "StuckShipWorld.cs")]
+        [InlineData("Modules", "StationExitRules.cs")]
+        [InlineData("Modules", "StationProbe.cs")]
         [InlineData("Utils", "GridUtils.cs")]
         public void No_owner_or_faction_is_read_on_the_way_to_a_push_or_an_anchor(string folder, string file)
         {
@@ -267,7 +296,7 @@ namespace PhysicsOptimizer.Tests
         public void Grids_that_do_not_count_are_ignored()
         {
             var sim = new Sim();
-            sim.World.Builds[ShipB] = 0; // gone, or a station by now
+            sim.World.Builds[ShipB] = 0; // gone
             sim.Run(600, 100);
             Assert.Empty(sim.All);
         }

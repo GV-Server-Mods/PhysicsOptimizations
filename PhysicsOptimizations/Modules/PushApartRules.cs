@@ -147,6 +147,43 @@ namespace PhysicsOptimizer.Modules
         public static T OtherBody<T>(T self, T bodyA, T bodyB) where T : class => ReferenceEquals(bodyA, self) ? bodyB : bodyA;
 
         /// <summary>
+        /// How deep a contact counts as stuck in the other grid, not resting on it: a parked, docked or landed ship
+        /// touches at about zero, however heavy.
+        /// </summary>
+        public const float PressedMeters = 0.10f;
+
+        /// <summary>For a grid of one block, which every suspension wheel is: tires sink into the deck they drive on.</summary>
+        public const float PressedMetersSingleBlock = 0.25f;
+
+        /// <summary>Speed along the contact, in m/s, under which two pressed grids are at rest, not clanging.</summary>
+        public const float ClangingSpeed = 0.1f;
+
+        /// <param name="havokDistance">Havok's signed distance: below zero the two overlap.</param>
+        public static bool IsPressedIn(float havokDistance, bool singleBlock) =>
+            havokDistance <= -(singleBlock ? PressedMetersSingleBlock : PressedMeters);
+
+        public static bool IsClangingSpeed(float separatingVelocity) => System.Math.Abs(separatingVelocity) >= ClangingSpeed;
+
+        /// <summary>
+        /// Pressed in for half of a check's frames or more. After a push a quarter is enough: ships that bounce back into
+        /// each other are out of touch for a good part of the time, and are still stuck.
+        /// </summary>
+        public static bool IsPressedLongEnough(int pressedFrames, ulong elapsed, bool pushedBefore) =>
+            pressedFrames > 0 && (ulong)pressedFrames * (pushedBefore ? 4UL : 2UL) >= elapsed;
+
+        /// <summary>A ship at rest may tremble for a frame now and then; one that clangs moves in a quarter of the frames or more.</summary>
+        public static bool IsMovingEnough(int movingFrames, ulong elapsed) => movingFrames > 0 && (ulong)movingFrames * 4 >= elapsed;
+
+        /// <summary>
+        /// Checks in a row, by contacts, before a ship counts as stuck: at least two, and enough that one touch of a
+        /// second, such as a hard landing, cannot fill them.
+        /// </summary>
+        public static int ContactChecks(int contactFrames) => 1 + System.Math.Max(1, (59 + System.Math.Max(10, contactFrames)) / System.Math.Max(10, contactFrames));
+
+        /// <summary>True if the damage hook counted clangs since the last check: contacts must not add to the total then.</summary>
+        public static bool HookCounted(ulong now, ulong lastClang, ulong window) => now < lastClang + window;
+
+        /// <summary>
         /// A ship may slide along the ground and over small bumps, but not dig in: of the sampled blocks, those entering
         /// rock may outnumber those leaving it by one in fifty at most.
         /// </summary>
@@ -176,7 +213,7 @@ namespace PhysicsOptimizer.Modules
             {
                 case ClangCause.OwnPart: return "its own moving parts or a docked ship, which are never pushed off";
                 case ClangCause.Ship: return "another ship, too little or too short to act on";
-                case ClangCause.Station: return "a station, which ships are never pushed off";
+                case ClangCause.Station: return "a station, not stuck in it";
                 case ClangCause.Terrain: return "terrain, not stuck in it";
                 case ClangCause.LooseObject: return "a loose object";
                 default: return "an unknown object";
@@ -191,6 +228,7 @@ namespace PhysicsOptimizer.Modules
                 case PairHold.Joined: return "the two ships are docked or locked to each other";
                 case PairHold.Station: return "one of them is joined to a station";
                 case PairHold.Docked: return "one of them is docked or locked to a third ship";
+                case PairHold.GearLocked: return "its landing gear is locked to the ground";
                 default: return "";
             }
         }

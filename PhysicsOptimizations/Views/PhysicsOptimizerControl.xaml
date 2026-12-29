@@ -523,7 +523,7 @@
 
                                                                         <WrapPanel Margin="16,2,0,2"
                                                                                    VerticalAlignment="Center">
-                                                                                <CheckBox Content="Enforce Discrete on Large Grids over"
+                                                                                <CheckBox Content="Enforce Discrete on Large Grids with at least"
                                                                                           IsChecked="{Binding Config.EnforceDiscreteLargeGrids}"
                                                                                           VerticalAlignment="Center"/>
                                                                                 <TextBox Text="{Binding Config.DiscreteLargeGridMinBlocks}"
@@ -533,14 +533,24 @@
                                                                                          VerticalAlignment="Center"
                                                                                          IsEnabled="{Binding Config.EnforceDiscreteLargeGrids}"
                                                                                          ToolTip="Minimum block count for large grids to qualify for forced discrete collision (0 = all large grids). Default: 20 blocks."/>
-                                                                                <TextBlock Text="Blocks."
-                                                                                           Foreground="#CCCCCC"
-                                                                                           VerticalAlignment="Center"/>
+                                                                                <TextBlock Foreground="#CCCCCC"
+                                                                                           VerticalAlignment="Center">
+                                                                                        <TextBlock.Style>
+                                                                                                <Style TargetType="TextBlock">
+                                                                                                        <Setter Property="Text" Value="blocks."/>
+                                                                                                        <Style.Triggers>
+                                                                                                                <DataTrigger Binding="{Binding Config.DiscreteLargeGridMinBlocks}" Value="1">
+                                                                                                                        <Setter Property="Text" Value="block."/>
+                                                                                                                </DataTrigger>
+                                                                                                        </Style.Triggers>
+                                                                                                </Style>
+                                                                                        </TextBlock.Style>
+                                                                                </TextBlock>
                                                                         </WrapPanel>
 
                                                                         <WrapPanel Margin="16,2,0,2"
                                                                                    VerticalAlignment="Center">
-                                                                                <CheckBox Content="Enforce Discrete on Small Grids over"
+                                                                                <CheckBox Content="Enforce Discrete on Small Grids with at least"
                                                                                           IsChecked="{Binding Config.EnforceDiscreteSmallGrids}"
                                                                                           VerticalAlignment="Center"/>
                                                                                 <TextBox Text="{Binding Config.DiscreteSmallGridMinBlocks}"
@@ -550,9 +560,19 @@
                                                                                          VerticalAlignment="Center"
                                                                                          IsEnabled="{Binding Config.EnforceDiscreteSmallGrids}"
                                                                                          ToolTip="Minimum block count for small grids to qualify for forced discrete collision (0 = all small grids). Default: 40 blocks."/>
-                                                                                <TextBlock Text="Blocks."
-                                                                                           Foreground="#CCCCCC"
-                                                                                           VerticalAlignment="Center"/>
+                                                                                <TextBlock Foreground="#CCCCCC"
+                                                                                           VerticalAlignment="Center">
+                                                                                        <TextBlock.Style>
+                                                                                                <Style TargetType="TextBlock">
+                                                                                                        <Setter Property="Text" Value="blocks."/>
+                                                                                                        <Style.Triggers>
+                                                                                                                <DataTrigger Binding="{Binding Config.DiscreteSmallGridMinBlocks}" Value="1">
+                                                                                                                        <Setter Property="Text" Value="block."/>
+                                                                                                                </DataTrigger>
+                                                                                                        </Style.Triggers>
+                                                                                                </Style>
+                                                                                        </TextBlock.Style>
+                                                                                </TextBlock>
                                                                         </WrapPanel>
 
                                                                         <TextBlock Text="🚀 Note: Active PMW missiles (Grid Defender tab) always retain Continuous TOI."
@@ -1015,7 +1035,7 @@
                                                                                   Margin="0,0,0,4"
                                                                                   ToolTip="Gently translates grids apart if they remain stuck or phased together in continuous contact. Default: Checked."/>
                                                                         <StackPanel IsEnabled="{Binding Config.EnablePushApart}">
-                                                                                <TextBlock Text="Gently nudges grids out of terrain, and two ships stuck in each other apart the shortest way, after continuous contact."
+                                                                                <TextBlock Text="Gently nudges grids out of terrain, two ships stuck in each other apart, and a ship stuck in a station out of it, the shortest way, after continuous contact."
                                                                                            Foreground="#9CA3AF"
                                                                                            FontSize="11"
                                                                                            Margin="16,0,0,8"
@@ -1087,7 +1107,7 @@
                                                                                                  HorizontalContentAlignment="Center"
                                                                                                  Margin="0,0,5,0"
                                                                                                  VerticalAlignment="Center"
-                                                                                                 ToolTip="Consecutive separation pushes allowed while a grid remains stuck in voxels or in another ship (0 = never give up, up to 1000). Prevents grids from endlessly staircasing up cliff faces when pushes cannot free them. When giving up, the grid can optionally be converted to a static station to kill Havok solver saturation. Default: 3."/>
+                                                                                                 ToolTip="Consecutive separation pushes allowed while a grid remains stuck in voxels, another ship or a station (0 = never give up, up to 1000). Prevents grids from endlessly staircasing up cliff faces when pushes cannot free them. When giving up, the grid can optionally be converted to a static station to kill Havok solver saturation. Default: 3."/>
                                                                                         <TextBlock Text="failed push attempts (0 = never give up)."
                                                                                                    Foreground="#FFFFFF"
                                                                                                    VerticalAlignment="Center"/>
@@ -1096,7 +1116,7 @@
                                                                                 <CheckBox Content="Convert to Static Station when Give-Up Limit is Reached"
                                                                                           IsChecked="{Binding Config.ConvertToStaticOnPushApartGiveUp}"
                                                                                           Margin="16,2,0,4"
-                                                                                          ToolTip="Nuclear anti-solver-saturation option: when PushApartMaxAttempts is reached and the grid is still stuck, converts the grid to a static station on the game thread to halt Havok physics vibrations and save server sim-speed. Two ships stuck in each other are both converted, whoever owns them and with or without a player aboard, but never while docked. If unchecked, stops pushing without stationing. Default: Checked."/>
+                                                                                          ToolTip="Nuclear anti-solver-saturation option: when PushApartMaxAttempts is reached and the grid is still stuck, converts the grid to a static station on the game thread to halt Havok physics vibrations and save server sim-speed. Two ships stuck in each other are both converted, whoever owns them and with or without a player aboard, but never while docked. A ship stuck in a station is converted, the station is left as it is. If unchecked, stops pushing without stationing. Default: Checked."/>
 
                                                                                 <WrapPanel Margin="16,2,0,2"
                                                                                            VerticalAlignment="Center">
@@ -1872,21 +1892,29 @@
                                                                                              ToolTip="Sky Blue: Joints Dampened | Slate: Joints Undampened"/>
 
                                                                                 <TextBlock Margin="0,2,0,2"
-                                                                                           ToolTip="Adaptive Time-Of-Impact: Discrete TOI (low CPU overhead) vs Continuous TOI (high-speed penetration protection).">
+                                                                                           TextWrapping="Wrap"
+                                                                                           ToolTip="Moving-capable grids by their collision setting right now: Discrete (low CPU), Continuous (stops high-speed tunneling), or asleep (at rest, no checks run).">
                                                                                         <Run Text="- Adaptive TOI: "
                                                                                              Foreground="#9CA3AF"/>
                                                                                         <Run Text="{Binding Telemetry.AdaptiveTOIDisplay, Mode=OneWay}"
                                                                                              FontWeight="SemiBold"
                                                                                              Foreground="{Binding Telemetry.AdaptiveTOIColor, Mode=OneWay}"/>
                                                                                 </TextBlock>
-                                                                                <ProgressBar Style="{StaticResource DualColorProgressBarStyle}"
-                                                                                             Value="{Binding Telemetry.DiscreteTOIRatioPercent, Mode=OneWay}"
-                                                                                             Maximum="100"
-                                                                                             Height="6"
-                                                                                             Margin="0,0,0,4"
-                                                                                             Foreground="#38BDF8"
-                                                                                             Background="#EA580C"
-                                                                                             ToolTip="Sky Blue: Discrete TOI (Fast) | Orange: Continuous TOI (Critical)"/>
+                                                                                <Grid Margin="0,0,0,4"
+                                                                                      ToolTip="Sky Blue: Discrete | Orange: Continuous | Gray: Asleep">
+                                                                                        <ProgressBar Style="{StaticResource DualColorProgressBarStyle}"
+                                                                                                     Value="{Binding Telemetry.AwakeTOIRatioPercent, Mode=OneWay}"
+                                                                                                     Maximum="100"
+                                                                                                     Height="6"
+                                                                                                     Foreground="#EA580C"
+                                                                                                     Background="#4B5563"/>
+                                                                                        <ProgressBar Style="{StaticResource DualColorProgressBarStyle}"
+                                                                                                     Value="{Binding Telemetry.DiscreteTOIRatioPercent, Mode=OneWay}"
+                                                                                                     Maximum="100"
+                                                                                                     Height="6"
+                                                                                                     Foreground="#38BDF8"
+                                                                                                     Background="Transparent"/>
+                                                                                </Grid>
 
                                                                                 <TextBlock Margin="0,2,0,0"
                                                                                            ToolTip="Active thrusters evaluated with performant nozzle raycasts instead of expensive volumetric shape-casts.">

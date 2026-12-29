@@ -180,10 +180,11 @@ namespace PhysicsOptimizer.Utils
         /// upside-down rotor is still the vehicle. Suspension wheels are not joints here. Trailers on hinges, mech legs
         /// and rotor wheels carry no tool and do not count (GVK-Settings#916).
         /// </summary>
-        public static bool IsToolMovingPart(MyCubeGrid grid)
+        /// <param name="body">The build's body, if not its biggest grid: an arm can outgrow the station it stands on.</param>
+        public static bool IsToolMovingPart(MyCubeGrid grid, MyCubeGrid body = null)
         {
             if (grid == null || grid.MarkedForClose || grid.Closed) return false;
-            MyCubeGrid main = GetMainGrid(grid);
+            MyCubeGrid main = body ?? GetMainGrid(grid);
             bool isMain = main == null || main == grid;
             if (isMain) return false;
 
@@ -311,6 +312,23 @@ namespace PhysicsOptimizer.Utils
                 }
             }
             return mainDynamic ?? GetMainGrid(grid);
+        }
+
+        /// <summary>The biggest static grid joined to this one by pistons, rotors, hinges or wheels, itself included, or null.</summary>
+        public static MyCubeGrid GetMainStaticGrid(MyCubeGrid grid)
+        {
+            if (grid == null || grid.MarkedForClose || grid.Closed) return null;
+            MyCubeGrid main = grid.IsStatic ? grid : null;
+            var group = MyCubeGridGroups.Static?.Mechanical?.GetGroup(grid);
+            if (group?.Nodes == null) return main;
+            foreach (var node in group.Nodes)
+            {
+                var g = node?.NodeData;
+                if (g == null || !g.IsStatic || g.MarkedForClose || g.Closed) continue;
+                // Same size: the lower id, so every part of a station gives the same answer
+                if (main == null || g.BlocksCount > main.BlocksCount || (g.BlocksCount == main.BlocksCount && g.EntityId < main.EntityId)) main = g;
+            }
+            return main;
         }
 
         [ThreadStatic]
