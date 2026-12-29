@@ -129,6 +129,7 @@ namespace PhysicsOptimizer.Config
         private float _pushApartEmbeddedDepth = 0.20f;
         private float _pushApartMaxDrift = 1.5f;
         private float _pushApartMaxNudgeDistance = 2.0f;
+        private float _pushApartSizePercent = 10.0f; // % of the ship's width, 0 = the fixed distances
         private bool _enableVoxelNormalArbitratorDebugDraw = false;
         private bool _logPushApartDiagnostics = false;
         private bool _logPushApartStationConversion = true;
@@ -386,6 +387,11 @@ namespace PhysicsOptimizer.Config
         {
             get => _pushApartMaxNudgeDistance;
             set => SetValue(ref _pushApartMaxNudgeDistance, Math.Max(0.0f, Math.Min(10.0f, value)));
+        }
+        public float PushApartSizePercent
+        {
+            get => _pushApartSizePercent;
+            set => SetValue(ref _pushApartSizePercent, Math.Max(0.0f, Math.Min(25.0f, value)));
         }
         public bool ExcludeWheelSubgridsFromPushApart { get => _excludeWheelSubgridsFromPushApart; set => SetValue(ref _excludeWheelSubgridsFromPushApart, value); }
         public bool ExcludeWheelSubgridsFromSubgridStabilizer { get => _excludeWheelSubgridsFromSubgridStabilizer; set => SetValue(ref _excludeWheelSubgridsFromSubgridStabilizer, value); }
