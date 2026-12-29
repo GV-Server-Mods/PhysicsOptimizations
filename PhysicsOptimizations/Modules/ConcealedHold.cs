@@ -100,6 +100,9 @@ namespace PhysicsOptimizer.Modules
         private static bool _concealmentOn;
         // The session whose saves carry the held craft, and whether its save was read
         private static MySession _hookedSession;
+        private static bool _hookedSaved;
+        private static MyObjectBuilder_Checkpoint _pendingCheckpoint;
+        private static string _pendingText;
         private static bool _saveRead;
         private static readonly HashSet<long> FromSaveIds = new();
         private static readonly List<long> SavedBuffer = new();
@@ -269,6 +272,9 @@ namespace PhysicsOptimizer.Modules
                 Stop("the plugin is unloading");
                 if (_hookedSession != null) _hookedSession.OnSavingCheckpoint -= OnSaving;
                 _hookedSession = null;
+                if (_hookedSaved) MySession.OnSaved -= OnWorldSaved;
+                _hookedSaved = false;
+                _pendingCheckpoint = null;
                 _owner = null;
             });
         }
@@ -848,6 +854,11 @@ namespace PhysicsOptimizer.Modules
         /// <summary>Every save of the session gets the held craft, or none when the hold does not run.</summary>
         private static void HookSaves()
         {
+            if (!_hookedSaved)
+            {
+                MySession.OnSaved += OnWorldSaved;
+                _hookedSaved = true;
+            }
             MySession session = MySession.Static;
             if (ReferenceEquals(session, _hookedSession)) return;
             if (_hookedSession != null) _hookedSession.OnSavingCheckpoint -= OnSaving;
@@ -857,40 +868,73 @@ namespace PhysicsOptimizer.Modules
         }
 
         /// <summary>
-        /// Before a checkpoint is written: the game's own save gets the held craft in its script variables, with the save's
-        /// game clock; a world built for a joining player never does. The live variables are never changed, since saves
-        /// and world downloads write them from other threads: the checkpoint gets its own copy.
+        /// Before a checkpoint is written. The live script variables are never changed, since saves and world downloads write
+        /// them from other threads: the checkpoint gets its own copy. A world built for a joining player gets it now, without
+        /// the held-craft list. The game's own save gets it in <see cref="OnWorldSaved"/>, once every mod's SaveData has
+        /// written its variables, which happens after this.
         /// </summary>
         private static void OnSaving(MyObjectBuilder_Checkpoint checkpoint)
         {
             try
             {
-                var scripts = checkpoint?.ScriptManagerData;
-                var live = scripts?.variables?.Dictionary;
+                _pendingCheckpoint = null;
+                var live = checkpoint?.ScriptManagerData?.variables?.Dictionary;
                 if (live == null) return;
-                string text = null;
-                if (SavingWorld(checkpoint) && _ctx != null && Ledger.Count > 0)
+                if (SavingWorld(checkpoint))
                 {
-                    var holds = new List<SavedHold>();
-                    foreach (KeyValuePair<long, Held> pair in Grids)
+                    string text = null;
+                    if (_ctx != null && Ledger.Count > 0)
                     {
-                        MyCubeGrid grid = pair.Value.Grid;
-                        if (grid == null || grid.MarkedForClose || grid.Closed || !Ledger.TryGet(pair.Key, out HoldLedger.Entry entry)) continue;
-                        Vector3D at = grid.PositionComp.GetPosition();
-                        holds.Add(new SavedHold(pair.Key, entry.Saved, at.X, at.Y, at.Z, grid.BlocksCount));
+                        var holds = new List<SavedHold>();
+                        foreach (KeyValuePair<long, Held> pair in Grids)
+                        {
+                            MyCubeGrid grid = pair.Value.Grid;
+                            if (grid == null || grid.MarkedForClose || grid.Closed || !Ledger.TryGet(pair.Key, out HoldLedger.Entry entry)) continue;
+                            Vector3D at = grid.PositionComp.GetPosition();
+                            holds.Add(new SavedHold(pair.Key, entry.Saved, at.X, at.Y, at.Z, grid.BlocksCount));
+                        }
+                        // The grids' places as the sector snapshot, taken next in the same tick, has them
+                        text = HoldSave.Encode(checkpoint.ElapsedGameTime, holds);
                     }
-                    text = HoldSave.Encode(checkpoint.ElapsedGameTime, holds);
+                    if (text == null && !live.ContainsKey(HoldSave.Variable)) return;
+                    _pendingCheckpoint = checkpoint;
+                    _pendingText = text;
+                    return;
                 }
-                if (text == null && !live.ContainsKey(HoldSave.Variable)) return;
-                var copy = new Dictionary<string, object>(live);
-                if (text == null) copy.Remove(HoldSave.Variable);
-                else copy[HoldSave.Variable] = text;
-                scripts.variables = new SerializableDictionary<string, object>(copy);
+                if (live.ContainsKey(HoldSave.Variable)) CopyVariables(checkpoint, null);
             }
             catch (Exception ex)
             {
                 Log.Error(ex, LogSource, "Could not put the held craft into the save; after a restart they load at rest, as without the hold.");
             }
+        }
+
+        /// <summary>The game's save after every SaveData, before it is written to disk: its copy of the variables, with the list.</summary>
+        private static void OnWorldSaved(bool saved, string folder)
+        {
+            MyObjectBuilder_Checkpoint checkpoint = _pendingCheckpoint;
+            _pendingCheckpoint = null;
+            if (!saved || checkpoint == null) return;
+            try
+            {
+                CopyVariables(checkpoint, _pendingText);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, LogSource, "Could not put the held craft into the save; after a restart they load at rest, as without the hold.");
+            }
+        }
+
+        /// <summary>Gives the checkpoint its own copy of the variables as they are now, with the list or without it.</summary>
+        private static void CopyVariables(MyObjectBuilder_Checkpoint checkpoint, string text)
+        {
+            var scripts = checkpoint.ScriptManagerData;
+            var live = scripts?.variables?.Dictionary;
+            if (live == null) return;
+            var copy = new Dictionary<string, object>(live);
+            if (text == null) copy.Remove(HoldSave.Variable);
+            else copy[HoldSave.Variable] = text;
+            scripts.variables = new SerializableDictionary<string, object>(copy);
         }
 
         private static bool SavingWorld(MyObjectBuilder_Checkpoint checkpoint) =>
