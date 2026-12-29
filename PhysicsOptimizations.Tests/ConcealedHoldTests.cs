@@ -249,6 +249,97 @@ namespace PhysicsOptimizer.Tests
 
         [Fact]
         public void The_status_line_counts_the_craft_held_now() =>
-            Assert.StartsWith("Active. Craft held now: 3.", ConcealedHoldRules.Status(3, 7, 4, 1, 2, 0, 50));
+            Assert.StartsWith("Active. Craft held now: 3, of which 1 from the last save", ConcealedHoldRules.Status(3, 1, 7, 4, 1, 2, 0, 50, 9, WaterHold.None));
+
+        [Theory]
+        [InlineData(WaterHold.UpdateSkipped, "its update is skipped")]
+        [InlineData(WaterHold.PushBlocked, "none of its pushes reach them")]
+        [InlineData(WaterHold.None, "No Water Mod.")]
+        public void The_status_line_says_how_Water_Mod_is_held(WaterHold water, string text) =>
+            Assert.Contains(text, ConcealedHoldRules.Status(1, 0, 1, 0, 0, 0, 0, 0, 0, water));
+
+        private const long Second = 10_000_000L;
+
+        [Fact]
+        public void A_save_gives_back_each_grid_with_its_speed_spot_and_blocks()
+        {
+            var saved = new[] { new SavedHold(7, Flying, 1234.5678901234, -5e6, 0.1, 42), new SavedHold(-3, default, 0, 0, 0, 1) };
+            List<SavedHold> back = HoldSave.Decode(HoldSave.Encode(900 * Second, saved), 902 * Second, HoldSave.LoadWindowTicks);
+            Assert.Equal(2, back.Count);
+            Assert.Equal(7, back[0].Id);
+            Assert.Equal(Flying, back[0].Motion);
+            Assert.Equal(1234.5678901234, back[0].X);
+            Assert.Equal(-5e6, back[0].Y);
+            Assert.Equal(42, back[0].Blocks);
+            Assert.Equal(-3, back[1].Id);
+        }
+
+        [Theory]
+        [InlineData(900, 899)] // the clock now is before the save: another save
+        [InlineData(900, 911)] // more than 10 s after: left over from an earlier save, or the hold started late
+        public void A_save_from_another_time_holds_nothing(long saveSeconds, long nowSeconds)
+        {
+            string text = HoldSave.Encode(saveSeconds * Second, new[] { new SavedHold(7, Flying, 0, 0, 0, 1) });
+            Assert.Empty(HoldSave.Decode(text, nowSeconds * Second, HoldSave.LoadWindowTicks));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("hold0;900")]
+        [InlineData("hold1;abc")]
+        [InlineData("hold1;9000000000;7,1,2,3")]
+        [InlineData("hold1;9000000000;7,NaN,0,0,0,0,0,0,0,0,1")]
+        [InlineData("hold1;9000000000;7,0,0,0,0,0,0,Infinity,0,0,1")]
+        [InlineData("hold1;9000000000;7,0,0,0,0,0,0,0,0,0,1;x")]
+        public void A_broken_save_holds_nothing(string text) =>
+            Assert.Empty(HoldSave.Decode(text, 9000000000, HoldSave.LoadWindowTicks));
+
+        [Theory]
+        [InlineData(true, 10, 10, 0.3, true)]
+        [InlineData(false, 10, 10, 0.0, false)] // a station now
+        [InlineData(true, 11, 10, 0.0, false)] // blocks added meanwhile
+        [InlineData(true, 10, 10, 0.6, false)] // moved
+        public void Only_the_same_ship_on_its_spot_is_held_from_a_save(bool ship, int blocks, int savedBlocks, double metres, bool held) =>
+            Assert.Equal(held, ConcealedHoldRules.MatchesSave(ship, blocks, savedBlocks, metres));
+
+        [Fact]
+        public void A_grid_held_from_a_save_waits_for_Concealment_s_start_and_one_interval()
+        {
+            long deadline = ConcealedHoldRules.SavedDeadline(100, 3600);
+            Assert.Equal(100 + 1800 + 3600 + 600, deadline);
+            Assert.Equal(100 + 1800 + 600, ConcealedHoldRules.SavedDeadline(100, -5));
+            Assert.True(ConcealedHoldRules.KeepFromSave(deadline - 1, deadline, false, false));
+            Assert.False(ConcealedHoldRules.KeepFromSave(deadline, deadline, false, false));
+            Assert.False(ConcealedHoldRules.KeepFromSave(200, deadline, true, false));
+            Assert.False(ConcealedHoldRules.KeepFromSave(200, deadline, false, true));
+        }
+
+        [Fact]
+        public void A_grid_held_from_a_save_keeps_its_saved_speed_once_concealed()
+        {
+            var ledger = new HoldLedger();
+            Assert.True(ledger.TryHoldFromSave(1, Flying, 100, 5000));
+            Assert.True(ledger.TryGet(1, out HoldLedger.Entry entry));
+            Assert.True(entry.FromSave);
+            Assert.Null(entry.Group);
+            // Concealment conceals it: holding it again keeps the speed from the save, not the zero it is held at
+            Assert.False(ledger.TryHold(1, default, Group, 200));
+            ledger.Concealed(1, Group);
+            Assert.False(entry.FromSave);
+            Assert.Same(Group, entry.Group);
+            Assert.True(ledger.TryRelease(1, out HeldMotion saved));
+            Assert.Equal(Flying, saved);
+            Assert.Equal(0, ledger.Count);
+        }
+
+        [Fact]
+        public void A_grid_held_already_is_not_held_again_from_a_save()
+        {
+            var ledger = new HoldLedger();
+            Assert.True(ledger.TryHold(1, Flying, Group, 100));
+            Assert.False(ledger.TryHoldFromSave(1, default, 100, 5000));
+            Assert.Equal(1, ledger.Count);
+        }
     }
 }
