@@ -441,6 +441,7 @@ namespace PhysicsOptimizer
             // Torch raises Loading after Keen has already registered session components, so reset on Unloaded instead.
             if (newState == TorchSessionState.Unloaded)
             {
+                ConcealedHold?.OnWorldUnloaded();
                 Modules.VanillaTrim.ResetSessionStatus();
             }
 
