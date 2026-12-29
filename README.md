@@ -61,7 +61,7 @@ All patches are registered through **Torch PatchManager** (`PatchContext.GetPatt
 | **Optimization Telemetry** | [`Services/OptimizationTelemetry.cs`](PhysicsOptimizations/Services/OptimizationTelemetry.cs) | Thread-safe live gauges for active/sleeping bodies, rovers, wheels, ore merges, TOI states, and subgrids. Includes diagnostic clipboard export. |
 | **Defense Statistics** | [`Services/DefenseStatistics.cs`](PhysicsOptimizations/Services/DefenseStatistics.cs) | Cumulative counters: evaluated/blocked/allowed deformations, missile hits, ramming/voxel/subgrid/low-speed/station/debris/cooldown blocks, clang arrests, grids separated, armor occlusions, voxel normals inverted, thruster vaporizations, voxel cutouts prevented, piloted buggy saves. |
 | **Module 1: Wheel Optimizer** | [`Modules/WheelOptimizer.cs`](PhysicsOptimizations/Modules/WheelOptimizer.cs) | Symmetrical broadphase collision masking (`subSystemDontCollideWith = 3`), cold-start rover discovery, and parked suspension sleeping. Owns 3 `MyMotorSuspension` detours. |
-| **Module 2: Rigid Body Sleep** | [`Modules/RigidBodySleep.cs`](PhysicsOptimizations/Modules/RigidBodySleep.cs) | Stepped evaluator forcing idle dynamic grids into Havok sleep mode (`rigidBody.Deactivate()`) with safety guards. Owns cockpit input and damage wake detours. |
+| **Module 2: Rigid Body Sleep** | [`Modules/RigidBodySleep.cs`](PhysicsOptimizations/Modules/RigidBodySleep.cs) | Stepped evaluator forcing idle dynamic grids into Havok sleep mode (`rigidBody.Deactivate()`) with safety guards. Owns cockpit input and damage wake detours. Its quiet terrain rules and the awake list tally are game-free and unit tested in [`SleepContactRules.cs`](PhysicsOptimizations/Modules/SleepContactRules.cs); [`AwakeList.cs`](PhysicsOptimizations/Modules/AwakeList.cs) walks the awake bodies. |
 | **Module 3: Ore Merge** | [`Modules/OreMerge.cs`](PhysicsOptimizations/Modules/OreMerge.cs) | $O(N)$ spatial grid cell bucketing merging nearby matching ore and dropped item stacks with pooled collections. |
 | **Module 4: Subgrid Stabilizer** | [`Modules/SubgridStabilizer.cs`](PhysicsOptimizations/Modules/SubgridStabilizer.cs) | Havok micro-velocity synchronization across resting mechanical subgrids, collision masking of tiny utility subgrids, and broadphase ID resets on detach and split. |
 | **Module 5: Adaptive Collision** | [`Modules/AdaptiveCollision.cs`](PhysicsOptimizations/Modules/AdaptiveCollision.cs) | Switches slow cruising grids to discrete collision quality while preserving Continuous TOI via a 4-level safety priority chain. |
@@ -151,7 +151,7 @@ Every game method this plugin patches, in registration order. All targets are re
 *File: `Modules/RigidBodySleep.cs` (targets 4-5, 23)*
 
 * **Stepped Scan**: Every 60 frames, sweeps all entities for dynamic grids (static grids skipped) without hot-path allocations.
-* **Sleep Conditions**: An unpiloted dynamic grid sustaining linear velocity < 0.05 m/s and angular velocity < 0.01 rad/s for `IdleSecondsBeforeSleep` (default 3s) is deactivated with `grid.Physics.RigidBody.Deactivate()`. Grids with a voxel contact in the last 30 sim frames are never force-slept - sleeping bodies emit no contact callbacks, so terrain-grinding grids must stay awake for push-apart to rescue them. Wheel subgrids are never targeted (they share a Havok constraint island with the chassis and sleep/wake with it). Handbraked rovers instead use `RoverSleepLinearThreshold` / `RoverSleepAngularThreshold` and only the chassis's own voxel contact (wheel-terrain contact is ignored); releasing the handbrake wakes them. If Havok re-activates a deactivated grid 3 times in a row, the forced-sleep flag is cleared and attempts pause for 60s (`⏸` ticker entry), so telemetry reflects real Havok state.
+* **Sleep Conditions**: An unpiloted dynamic grid sustaining linear velocity < 0.05 m/s and angular velocity < 0.01 rad/s for `IdleSecondsBeforeSleep` (default 3s) is deactivated with `grid.Physics.RigidBody.Deactivate()`. Grids with a voxel contact in the last 30 sim frames are never force-slept - sleeping bodies emit no contact callbacks, so terrain-grinding grids must stay awake for push-apart to rescue them. With `EnableQuietTerrainSleep` on, only hard contact blocks sleep (see Quiet Terrain Sleep below). Wheel subgrids are never targeted (they share a Havok constraint island with the chassis and sleep/wake with it). Handbraked rovers instead use `RoverSleepLinearThreshold` / `RoverSleepAngularThreshold` and only the chassis's own voxel contact (wheel-terrain contact is ignored); releasing the handbrake wakes them. If Havok re-activates a deactivated grid 3 times in a row, the forced-sleep flag is cleared and attempts pause for 60s (`⏸` ticker entry), so telemetry reflects real Havok state.
 * **Support Check** (`Modules/SleepSupport.cs`, rule in `SleepSupportRules.cs`): in gravity, a grid that is due to sleep must have terrain or a station touching the box around it or around anything joined to it (0.25 m margin), handbrake or not. Other ships count only if the chain ends on terrain or a station (8 ships at most), so two ships stuck together in the air stay awake. If nothing is found, the idle wait starts over. It runs only when a grid is due to sleep, and for `ForceSleepAllIdleGrids`.
 * **Gravity Support Guard** (`IsGridSafelySupportedOrNotInGravity`), checked every second before that:
   * Grids outside significant gravity sleep freely.
@@ -161,6 +161,8 @@ Every game method this plugin patches, in registration order. All targets are re
 * **Instant Wake Paths** (each gated by its owning feature toggle):
   1. **Pilot input**: the `MyShipController.MoveAndRotate` suffix detects any non-zero move/rotation/roll input. It wakes parked rover suspensions (`WheelOptimizer`) and, only when `EnableRigidBodySleep` is true, wakes the grid rigid body (`RigidBodySleep`).
   2. **Damage**: the `MyDamageSystem.RaiseAfterDamageApplied` suffix wakes the owning grid on any damage event with `Amount > 0` - catches vanilla ballistics/missiles, WeaponCore projectiles and energy beams, grinder ticks, explosions, and physical impacts. The handler accepts both `MySlimBlock` and `MyCubeGrid` targets. Rigid-body wake only fires while `EnableRigidBodySleep` is true; suspension wake is controlled by `EnableWheelOptimizer`.
+* **Quiet Terrain Sleep** (`EnableQuietTerrainSleep`, off by default; rules in `Modules/SleepContactRules.cs`, GVK-Settings#977): lets a wreck on its belly or a plane on its wheels sleep. The terrain contact callback notes only contact that is deep (pressed in at least `QuietContactMaxDepth`, 0.05 m) or moving (separating speed of at least `QuietContactMaxSpeed`, 0.10 m/s). The depth never exceeds push-apart's own: 0.10 m (a grid with its centre in rock) or `PushApartEmbeddedDepth`, whichever is less, so every grid push-apart could free stays awake. A grid stays awake when, within the last second, it or any grid joined to it (rotor, hinge, piston, connector) had deep or moving contact, or within two seconds it clanged, push-apart pushed it, or push-apart gave up and is waiting for it. Resting contact writes nothing, so the callback costs one comparison per contact point; with the switch off it writes nothing new at all. The switch changes at once. `!phys stats` shows how many grids sleep on terrain now and since load, and how many the last check kept awake for deep contact, moving contact, or clanging and pushes.
+* **Awake List** (`Modules/AwakeList.cs`, tally in `SleepContactRules.cs`): `!phys awake` and every Server Costs report list the bodies Havok is simulating, by kind (large and small ship grids, wheels, rotor/hinge/piston parts, characters, floating objects, debris), the awake grids by what keeps them awake (piloted, moving, thrust in gravity, terrain contact and its kind, counting down, sleep paused after rewakes, nothing holding it up, wheel, concealed hold), and the largest awake grids by name. The reason is the one the sleep check recorded once a second, so the list walks the awake bodies once and costs nothing until asked for.
 * **Disable behavior**: When `EnableRigidBodySleep` is turned off, all forced-sleep trackers are cleared on the next update so previously sleeping grids cannot be woken by this system.
 
 ### ⛏️ System 3: Floating Object & Ore Optimizer
@@ -367,6 +369,7 @@ The report lists, in milliseconds per tick:
 * **Each mod's total** from the game's own timers, which also covers event handlers, messages and finished background jobs.
 * **Water Mod**, when the world loads it: block checks and their time for stations, large ships and small grids, the costliest grids, and the extra checks that block loss forces.
 * **The rest of the tick**: player sync, plugins, garbage collections, slow ticks, and the counts of grids, blocks and physics clusters.
+* **The awake list** at the end of the run (System 2): awake bodies by kind, awake grids by what keeps them awake, and the 20 largest.
 
 How to use it:
 1. Wait until the server is slow, with players on.
@@ -430,6 +433,7 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `!phys status` | Prints the full status of every optimization and defense subsystem with current thresholds. |
 | `!phys stats` | Prints live physics solver gauges and cumulative optimization/defense counters. |
 | `!phys sleepall` | Forces all eligible idle dynamic grids into Havok sleep mode immediately. |
+| `!phys awake` | Lists the bodies Havok is simulating now: by kind, the awake grids by what keeps them awake, and the 10 largest (System 2). |
 | `!phys wakeall` | Wakes all sleeping dynamic grids and parked rovers immediately. |
 | `!phys mergeore` | Executes an immediate proximity merge sweep on all floating ores and items. |
 | `!phys toggle <feature>` | Toggles a single feature (see token list below). Saves config automatically. |
@@ -482,6 +486,7 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `waterhalfrate` | Water Mod half rate for large ships (`EnableWaterHalfRateShips`). |
 | `waterfastcheck` | Water Mod faster block check (`EnableWaterFastCheck`). |
 | `concealhold` (`hold`) | Concealed craft hold (`EnableConcealedHold`). Off gives every held craft its gravity and speed back. |
+| `quietterrain` (`quietsleep`) | Quiet terrain sleep (`EnableQuietTerrainSleep`). |
 
 ---
 
@@ -524,6 +529,9 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `SleepLinearVelocityThreshold` | `float` | `0.05` | Linear velocity (m/s) below which a grid is sleep-eligible. |
 | `SleepAngularVelocityThreshold` | `float` | `0.01` | Angular velocity (rad/s) below which a grid is sleep-eligible. |
 | `IdleSecondsBeforeSleep` | `int` | `3` | Motionless seconds required before deactivating grid physics. |
+| `EnableQuietTerrainSleep` | `bool` | `false` | Lets craft resting quietly on terrain sleep: only deep or moving terrain contact, clanging or a push-apart in progress keeps a grid awake (System 2). Off: any terrain contact in the last half second does. |
+| `QuietContactMaxDepth` | `float` | `0.05` | Terrain penetration (m) that counts as deep (0 to 0.10). Never deeper than push-apart's own depths. |
+| `QuietContactMaxSpeed` | `float` | `0.10` | Speed (m/s) into or away from the terrain at a contact that counts as moving (0.01 to 2). |
 | `EnableConcealedHold` | `bool` | `false` | Holds every craft Concealment conceals where it was, and gives back its gravity and speed on reveal (System 20). Needs the Concealment plugin. |
 
 ### Module 3: Ore Merge
@@ -644,7 +652,7 @@ Players are told about the Trigger Now limit in a written note only, with no in-
 The Torch server window hosts the plugin's management UI across 5 tabs:
 
 ### Tab 1: Physics Optimizations
-Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrical wheel well collision filtering, parked rover suspension sleeping), Rigid Body Sleep (linear/angular velocity thresholds, idle countdown), Concealed Craft Hold (switch and status line), Ore Merge (proximity radius, interval tick rate, floating object density), Subgrid Stabilizer (joint angular velocity threshold, motionless frame window, small utility subgrid collision masking), Adaptive Collision (discrete demotion / continuous promotion speed thresholds, grid-size overrides, terrain altitude floor, dynamic grid proximity bubbles), Thruster Clearance, and Water Mod (station checks, dry land skip, ship damage limit, half rate for large ships, faster block check, status lines).
+Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrical wheel well collision filtering, parked rover suspension sleeping), Rigid Body Sleep (linear/angular velocity thresholds, idle countdown, quiet terrain sleep switch), Concealed Craft Hold (switch and status line), Ore Merge (proximity radius, interval tick rate, floating object density), Subgrid Stabilizer (joint angular velocity threshold, motionless frame window, small utility subgrid collision masking), Adaptive Collision (discrete demotion / continuous promotion speed thresholds, grid-size overrides, terrain altitude floor, dynamic grid proximity bubbles), Thruster Clearance, and Water Mod (station checks, dry land skip, ship damage limit, half rate for large ships, faster block check, status lines).
 
 ### Tab 2: Grid Defender
 Comprehensive defense controls: collision speed floor/ceiling, structural protection checkboxes (ramming, voxels, stations, subgrids, debris), voxel normal force arbitrator, PMW missile sizing and velocity gating, layered armor occlusion, anti-clang vibration arrest, push-apart separation, vehicle self-rescue, server grid conversion, and voxel cutout suppression.

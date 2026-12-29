@@ -37,6 +37,7 @@
     <Compile Include="..\PhysicsOptimizations\Modules\WaveNoise.cs" Link="Linked\WaveNoise.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\CostReport.cs" Link="Linked\CostReport.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\ConcealedHoldRules.cs" Link="Linked\ConcealedHoldRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\SleepContactRules.cs" Link="Linked\SleepContactRules.cs" />
   </ItemGroup>
 
 </Project>

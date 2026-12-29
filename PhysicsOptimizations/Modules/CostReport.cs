@@ -52,6 +52,8 @@ namespace PhysicsOptimizer.Modules
 
         /// <summary>Entity counts and the like, one per line.</summary>
         public List<string> World = new();
+        /// <summary>The awake list, taken at the end of the run.</summary>
+        public List<string> Awake = new();
         public List<string> Notes = new();
         public double NanosecondsPerTiming;
         public int[] GarbageCollections = new int[3];
@@ -331,6 +333,11 @@ namespace PhysicsOptimizer.Modules
             {
                 sb.AppendLine().AppendLine("WORLD AT THE END");
                 foreach (string line in d.World) sb.AppendLine("  " + line);
+            }
+            if (d.Awake.Count > 0)
+            {
+                sb.AppendLine().AppendLine("AWAKE AT THE END (what Havok is simulating, and what keeps each grid awake)");
+                foreach (string line in d.Awake) sb.AppendLine("  " + line);
             }
             Notes(sb, d);
         }

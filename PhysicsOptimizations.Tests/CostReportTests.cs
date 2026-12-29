@@ -149,5 +149,21 @@ namespace PhysicsOptimizer.Tests
 
         [Fact]
         public void The_summary_fits_in_one_discord_message() => Assert.InRange(CostReport.Summary(Data()).Length, 1, 2000);
+
+        [Fact]
+        public void The_awake_list_follows_the_world_counts()
+        {
+            CostData data = Data();
+            data.World.Add("3 grids");
+            data.Awake.Add("5 awake bodies in 2 physics clusters, 3 of them grids");
+            string[] lines = Lines(CostReport.Build(data));
+            int world = System.Array.FindIndex(lines, l => l.StartsWith("WORLD AT THE END"));
+            int awake = System.Array.FindIndex(lines, l => l.StartsWith("AWAKE AT THE END"));
+            Assert.True(awake > world && world >= 0);
+            Assert.Equal("  5 awake bodies in 2 physics clusters, 3 of them grids", lines[awake + 1]);
+        }
+
+        [Fact]
+        public void No_awake_list_means_no_awake_section() => Assert.DoesNotContain("AWAKE AT THE END", CostReport.Build(Data()));
     }
 }
