@@ -45,6 +45,13 @@ namespace PhysicsOptimizer.Modules
     }
 
     /// <summary>Whether to ask Concealment to reveal a held grid that was hit, now.</summary>
+    public enum SavedVerdict
+    {
+        Keep,
+        LetGo,
+        LetGoAtRest
+    }
+
     public enum RevealAsk
     {
         Ask,
@@ -181,11 +188,20 @@ namespace PhysicsOptimizer.Modules
             now + ConcealmentStartTicks + Math.Max(0, concealIntervalTicks) + SavedMarginTicks;
 
         /// <summary>
-        /// A grid held from a save is not concealed yet: it is let go when Concealment would not conceal it (a player
-        /// near, the deadline past) or it is no longer the grid that was saved (moved, blocks added or lost).
+        /// A grid held from a save is not concealed yet. It is let go with its old speed when Concealment will not conceal
+        /// it (switched off, a player near, the deadline past), and at rest when it is no longer the grid that was saved
+        /// (moved by an admin, blocks added or lost): that speed no longer belongs to it.
         /// </summary>
-        public static bool KeepFromSave(long now, long deadline, bool playerNear, bool changed) =>
-            now < deadline && !playerNear && !changed;
+        public static SavedVerdict JudgeFromSave(long now, long deadline, bool concealmentOn, bool playerNear, bool changed) =>
+            changed ? SavedVerdict.LetGoAtRest
+            : !concealmentOn || playerNear || now >= deadline ? SavedVerdict.LetGo
+            : SavedVerdict.Keep;
+
+        /// <summary>Ticks between two checks of the grids held from a save, so a player arriving frees them at once.</summary>
+        public const long SavedCheckTicks = 10;
+
+        /// <summary>Ticks the hold keeps its craft after Torch said the world unloads, waiting for the unload's own save.</summary>
+        public const long UnloadWaitTicks = 300;
 
         /// <summary>
         /// How a held grid is let go. A grid that became a station gets its gravity back but no speed or wake: its body
@@ -207,7 +223,7 @@ namespace PhysicsOptimizer.Modules
         {
             WaterHold.UpdateSkipped => "Water Mod: a version this plugin knows, so its update is skipped for held craft.",
             WaterHold.PushBlocked => "Water Mod: a version this plugin does not know, so it still runs on held craft, but none of its pushes reach them: craft afloat are held too.",
-            _ => "No Water Mod."
+            _ => "No Water Mod found; pushes on held craft are blocked either way."
         };
     }
 

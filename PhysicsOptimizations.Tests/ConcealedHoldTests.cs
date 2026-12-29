@@ -254,7 +254,7 @@ namespace PhysicsOptimizer.Tests
         [Theory]
         [InlineData(WaterHold.UpdateSkipped, "its update is skipped")]
         [InlineData(WaterHold.PushBlocked, "none of its pushes reach them")]
-        [InlineData(WaterHold.None, "No Water Mod.")]
+        [InlineData(WaterHold.None, "blocked either way")]
         public void The_status_line_says_how_Water_Mod_is_held(WaterHold water, string text) =>
             Assert.Contains(text, ConcealedHoldRules.Status(1, 0, 1, 0, 0, 0, 0, 0, 0, water));
 
@@ -270,9 +270,26 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal(Flying, back[0].Motion);
             Assert.Equal(1234.5678901234, back[0].X);
             Assert.Equal(-5e6, back[0].Y);
+            Assert.Equal(0.1, back[0].Z);
             Assert.Equal(42, back[0].Blocks);
             Assert.Equal(-3, back[1].Id);
+            Assert.Equal(default, back[1].Motion);
+            Assert.Equal(0, back[1].X);
+            Assert.Equal(1, back[1].Blocks);
         }
+
+        [Theory]
+        [InlineData(0)] // loaded in the tick of the save
+        [InlineData(10)] // the last tick of the window
+        public void A_save_counts_up_to_10_s_after_its_own_time(long secondsLater)
+        {
+            string text = HoldSave.Encode(900 * Second, new[] { new SavedHold(7, Flying, 0, 0, 0, 1) });
+            Assert.Single(HoldSave.Decode(text, (900 + secondsLater) * Second, HoldSave.LoadWindowTicks));
+        }
+
+        [Fact]
+        public void A_save_with_nothing_held_holds_nothing() =>
+            Assert.Empty(HoldSave.Decode(HoldSave.Encode(900 * Second, new SavedHold[0]), 900 * Second, HoldSave.LoadWindowTicks));
 
         [Theory]
         [InlineData(900, 899)] // the clock now is before the save: another save
@@ -309,11 +326,18 @@ namespace PhysicsOptimizer.Tests
             long deadline = ConcealedHoldRules.SavedDeadline(100, 3600);
             Assert.Equal(100 + 1800 + 3600 + 600, deadline);
             Assert.Equal(100 + 1800 + 600, ConcealedHoldRules.SavedDeadline(100, -5));
-            Assert.True(ConcealedHoldRules.KeepFromSave(deadline - 1, deadline, false, false));
-            Assert.False(ConcealedHoldRules.KeepFromSave(deadline, deadline, false, false));
-            Assert.False(ConcealedHoldRules.KeepFromSave(200, deadline, true, false));
-            Assert.False(ConcealedHoldRules.KeepFromSave(200, deadline, false, true));
+            Assert.Equal(SavedVerdict.Keep, ConcealedHoldRules.JudgeFromSave(deadline - 1, deadline, true, false, false));
+            Assert.Equal(SavedVerdict.LetGo, ConcealedHoldRules.JudgeFromSave(deadline, deadline, true, false, false));
         }
+
+        [Theory]
+        [InlineData(false, false, false, SavedVerdict.LetGo)] // Concealment switched off: it will never conceal the craft
+        [InlineData(true, true, false, SavedVerdict.LetGo)] // a player near
+        [InlineData(true, false, true, SavedVerdict.LetGoAtRest)] // moved or changed: the old speed is not its own
+        [InlineData(true, true, true, SavedVerdict.LetGoAtRest)]
+        [InlineData(true, false, false, SavedVerdict.Keep)]
+        public void A_grid_held_from_a_save_is_let_go_when_Concealment_will_not_conceal_it(bool concealmentOn, bool playerNear, bool changed, SavedVerdict verdict) =>
+            Assert.Equal(verdict, ConcealedHoldRules.JudgeFromSave(200, 5000, concealmentOn, playerNear, changed));
 
         [Fact]
         public void A_grid_held_from_a_save_keeps_its_saved_speed_once_concealed()
