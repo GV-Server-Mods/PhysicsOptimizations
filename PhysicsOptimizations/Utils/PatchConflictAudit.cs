@@ -153,6 +153,16 @@ namespace PhysicsOptimizer.Utils
             }
         }
 
+        /// <summary>Who has a raw Harmony patch on this method, or null when nobody does.</summary>
+        public static string HarmonyOwners(MethodBase target)
+        {
+            var getPatchInfo = FindHarmonyType()?.GetMethod("GetPatchInfo", BindingFlags.Public | BindingFlags.Static, null, [typeof(MethodBase)], null);
+            var info = getPatchInfo?.Invoke(null, [target]);
+            if (info == null) return null;
+            var owners = GetOwners(info).ToArray();
+            return owners.Length == 0 ? null : string.Join(", ", owners);
+        }
+
         /// <summary>
         /// Boot log marker for interop plugins whose compatibility was manually audited (README Design Notes).
         /// </summary>

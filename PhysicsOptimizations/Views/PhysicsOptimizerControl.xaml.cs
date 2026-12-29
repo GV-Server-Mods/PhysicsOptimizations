@@ -43,6 +43,7 @@ namespace PhysicsOptimizer.Views
                 Plugin?.Telemetry?.NotifyAllPropertiesChanged();
                 Plugin?.DefenseStats?.NotifyAll();
                 Plugin?.VanillaTrim?.RefreshStatus();
+                Plugin?.CostMeter?.RefreshStatus();
 
                 if (PhysicsOptimizerPlugin.IsServerOnline)
                 {
@@ -249,6 +250,58 @@ namespace PhysicsOptimizer.Views
             catch (Exception ex)
             {
                 MessageBox.Show($"Failed to copy diagnostics: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void MeasureStartButton_OnClick(object sender, RoutedEventArgs e)
+        {
+            if (Plugin?.CostMeter == null) return;
+            if (!int.TryParse(MeasureSecondsBox.Text, out int seconds)) seconds = Modules.CostMeter.DefaultSeconds;
+            bool wasRunning = Plugin.CostMeter.IsRunning;
+            string answer = Plugin.CostMeter.RequestStart(seconds);
+            if (wasRunning || !Plugin.CostMeter.IsRunning) MessageBox.Show(answer, "Server Costs", MessageBoxButton.OK, MessageBoxImage.Information);
+            Plugin.CostMeter.RefreshStatus();
+        }
+
+        private void MeasureStopButton_OnClick(object sender, RoutedEventArgs e)
+        {
+            if (Plugin?.CostMeter == null) return;
+            bool wasRunning = Plugin.CostMeter.IsRunning;
+            string answer = Plugin.CostMeter.RequestStop();
+            if (!wasRunning) MessageBox.Show(answer, "Server Costs", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void CopyCostReportButton_OnClick(object sender, RoutedEventArgs e)
+        {
+            string report = Plugin?.CostMeter?.Report;
+            if (string.IsNullOrEmpty(report))
+            {
+                MessageBox.Show("No report yet. Press Start first.", "Server Costs", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            try
+            {
+                Clipboard.SetText(report);
+                MessageBox.Show("Report copied to the clipboard.", "Server Costs", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Could not copy the report: {ex.Message}", "Server Costs", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void OpenCostFolderButton_OnClick(object sender, RoutedEventArgs e)
+        {
+            string folder = Plugin?.CostMeter?.Folder;
+            if (folder == null) return;
+            try
+            {
+                System.IO.Directory.CreateDirectory(folder);
+                System.Diagnostics.Process.Start("explorer.exe", $"\"{folder}\"");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Could not open {folder}: {ex.Message}", "Server Costs", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
