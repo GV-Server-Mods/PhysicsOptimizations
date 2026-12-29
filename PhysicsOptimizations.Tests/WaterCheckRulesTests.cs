@@ -63,5 +63,17 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal((3L, 13L, 2L, 12L, 30L, 1L, 7L), (stations.Updates, stations.Time, stations.Checks, stations.CheckTime, stations.BlocksChecked, stations.LostChecks, stations.LostCheckTime));
             Assert.Equal(0, costs.Kind(WaterGridKind.LargeShip).Updates);
         }
+
+        [Fact]
+        public void A_skipped_update_is_wanted_and_timed_but_no_check()
+        {
+            var costs = new WaterCosts();
+            var a = new WaterGridCounts { EntityId = 1, Kind = WaterGridKind.Station };
+            costs.AddSkipped(a, 2);
+            costs.Add(a, WaterCheck.Scheduled, 5, 10);
+            WaterCounts stations = costs.Kind(WaterGridKind.Station);
+            Assert.Equal((2L, 1L, 7L, 1L), (stations.Updates, stations.Skipped, stations.Time, stations.Checks));
+            Assert.Equal(1, a.Skipped);
+        }
     }
 }

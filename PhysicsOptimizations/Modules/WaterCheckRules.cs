@@ -76,7 +76,10 @@ namespace PhysicsOptimizer.Modules
     /// <summary>Counts for one grid, or for one kind of grid. Times are Stopwatch ticks.</summary>
     public class WaterCounts
     {
+        /// <summary>Every update Water Mod asked for, the skipped ones included.</summary>
         public long Updates;
+        /// <summary>Updates WaterTrim kept from running. Their time is what deciding that took.</summary>
+        public long Skipped;
         public long Time;
         public long Checks;
         public long CheckTime;
@@ -104,9 +107,16 @@ namespace PhysicsOptimizer.Modules
             else if (check == WaterCheck.OtherForced) OtherForcedChecks++;
         }
 
+        public void AddSkipped(long time)
+        {
+            Updates++;
+            Skipped++;
+            Time += time;
+        }
+
         public virtual void Clear()
         {
-            Updates = Time = Checks = CheckTime = BlocksChecked = 0;
+            Updates = Skipped = Time = Checks = CheckTime = BlocksChecked = 0;
             LostChecks = LostCheckTime = AddedChecks = OtherForcedChecks = 0;
         }
     }
@@ -140,6 +150,12 @@ namespace PhysicsOptimizer.Modules
             grid.Add(check, time, blocksChecked);
             _kinds[(int)grid.Kind].Add(check, time, blocksChecked);
             if (check != WaterCheck.None && grid.Kind == WaterGridKind.Station) _stationChecksThisTick++;
+        }
+
+        public void AddSkipped(WaterGridCounts grid, long time)
+        {
+            grid.AddSkipped(time);
+            _kinds[(int)grid.Kind].AddSkipped(time);
         }
 
         public void EndTick()

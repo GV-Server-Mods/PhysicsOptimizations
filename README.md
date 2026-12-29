@@ -72,11 +72,12 @@ All patches are registered through **Torch PatchManager** (`PatchContext.GetPatt
 | **Fix Rules** | [`Modules/GameFixRules.cs`](PhysicsOptimizations/Modules/GameFixRules.cs) | Game-free decisions for both, unit tested in [`PhysicsOptimizations.Tests`](PhysicsOptimizations.Tests) (`dotnet test`). |
 | **Server Costs** | [`Modules/CostMeter.cs`](PhysicsOptimizations/Modules/CostMeter.cs) | Starts, ends and saves a measurement (System 18). [`CostHooks.cs`](PhysicsOptimizations/Modules/CostHooks.cs) and [`WaterModHooks.cs`](PhysicsOptimizations/Modules/WaterModHooks.cs) hold the on-demand patches, [`CostRun.cs`](PhysicsOptimizations/Modules/CostRun.cs) collects. |
 | **Server Costs Rules** | [`Modules/CostReport.cs`](PhysicsOptimizations/Modules/CostReport.cs) | Game-free and unit tested: the report text, the nested stopwatch ([`CostTally.cs`](PhysicsOptimizations/Modules/CostTally.cs)), and reading Water Mod's block checks ([`WaterCheckRules.cs`](PhysicsOptimizations/Modules/WaterCheckRules.cs)). |
+| **Water Mod** | [`Modules/WaterTrim.cs`](PhysicsOptimizations/Modules/WaterTrim.cs) | Station block check limit and dry land skip (System 19). [`WaterTrimRules.cs`](PhysicsOptimizations/Modules/WaterTrimRules.cs) holds the game-free, unit tested schedule and height rule, [`WaterModCode.cs`](PhysicsOptimizations/Modules/WaterModCode.cs) recognizes the Water Mod version. |
 | **Logging Facade** | [`Utils/Log.cs`](PhysicsOptimizations/Utils/Log.cs) | Centralized logging facade with standard `[{tag}] message` formatting. |
 | **Patch Conflict Audit** | [`Utils/PatchConflictAudit.cs`](PhysicsOptimizations/Utils/PatchConflictAudit.cs) | One-shot first-tick audit of all 13 targets: checks Torch PatchManager rewrite patterns for foreign detours and raw-Harmony patch ownership. Also warns at registration when a target is so small (16 bytes of IL or less, not virtual) that the runtime copies it into its callers, where a patch never runs. |
 | **Grid Utilities** | [`Utils/GridUtils.cs`](PhysicsOptimizations/Utils/GridUtils.cs) | High-performance grid size queries, linear speed calculations, and mechanical/logical grouping checks. |
 | **Admin Commands** | [`Commands/PhysicsOptimizerCommands.cs`](PhysicsOptimizations/Commands/PhysicsOptimizerCommands.cs) | In-game and Torch console admin commands under the `!phys` prefix using culture-invariant parsing and plain ASCII. |
-| **WPF GUI Control** | [`Views/PhysicsOptimizerControl.xaml`](PhysicsOptimizations/Views/PhysicsOptimizerControl.xaml) | 5-tab WPF interface: **Physics Optimizations** (Wheel Optimizer, Rigid Body Sleep, Ore Merge, Subgrid Stabilizer, Adaptive Collision, and Thruster Clearance sections), **Grid Defender**, **Vanilla Trim**, **Live Telemetry**, and **Server Costs**. |
+| **WPF GUI Control** | [`Views/PhysicsOptimizerControl.xaml`](PhysicsOptimizations/Views/PhysicsOptimizerControl.xaml) | 5-tab WPF interface: **Physics Optimizations** (Wheel Optimizer, Rigid Body Sleep, Ore Merge, Subgrid Stabilizer, Adaptive Collision, Thruster Clearance, and Water Mod sections), **Grid Defender**, **Vanilla Trim**, **Live Telemetry**, and **Server Costs**. |
 
 ---
 
@@ -377,6 +378,18 @@ Limits:
 * A mod's `elsewhere` time is a lower limit: the game's timers drop up to a microsecond per call.
 * When another plugin or a game update blocks one part, the report says so under NOTES and shows the other parts.
 
+### 🌊 System 19: Water Mod Checks
+Cuts the time Water Mod (Workshop 2200451495) spends on grids that its physics cannot move. Water Mod goes through every block of a grid near water several times a second to work out lift, drag, crush damage and which blocks run under water. Nothing happens in a world without Water Mod, or when its code is not the version this plugin was written for (3.25): the settings tab and `!phys status` then say so.
+
+* **Station checks** (`EnableWaterStationLimit`, on by default): a station gets its block check every `WaterStationCheckSeconds` (10) instead of four times a second. Each station has its own tick, so they are not all checked at once. In between, Water Mod does its light depth and pressure maths on a station once a second.
+  * When blocks are added or lost, or a block must be switched on or off by the water, the station is checked within a second. Water Mod does this on the next tick. The limit keeps a station under fire from being checked on every tick.
+  * What a station notices later, by up to 10 seconds: the sea level, tide or waves reaching a block that must stop or start in water, and crush damage. Crush damage comes in bigger, rarer steps at the same rate.
+  * A station that becomes a ship gets its check on its next update.
+* **Dry land skip** (`EnableWaterDryLandSkip`, off by default): skips Water Mod's update on grids whose lowest point is above the highest wave and tide, weather included. The height is read on every tick, so a grid that drives, falls or jumps to the sea gets its updates back before it can touch a wave. One update in ten still runs, so depth readings for parachutes and displays are up to 10 ticks old.
+  * It looks at height, not terrain. To Water Mod the sea is a sphere that also runs under the hills, so a basement below sea level counts as in the water, and stays checked.
+
+Both switches are live, and Water Mod is back to its own timing within 15 ticks of switching off. Server Costs shows how many updates were skipped and what the rest cost.
+
 ---
 
 ## 6. In-Game & Console Admin Commands (`!phys`)
@@ -434,6 +447,8 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `timerlimit` (`triggerlimit`) | Timer Trigger Now limit (`EnableTimerTriggerLimit`). |
 | `trees` (`treephysics`) | Tree & flora physics removal (`DisableTreePhysics`); applies to tree sectors as they load. |
 | `trim` (`vanillatrim`) | Vanilla Trim master (`EnableVanillaTrim`); the turret trim follows at once, skipped components and encounter density at the next restart. |
+| `waterstations` | Water Mod station check limit (`EnableWaterStationLimit`). |
+| `waterdryland` | Water Mod dry land skip (`EnableWaterDryLandSkip`). |
 
 ---
 
@@ -561,6 +576,13 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `DisableProceduralEncounters` | `bool` | `true` | Load the procedural generator without its encounter module (`EncounterDensity` read as 0; the world keeps its own value in the save), and stop entity tracking while economy is off and asteroid density is 0 too. Restart required. |
 | `TrimWcVanillaTurretLogic` | `bool` | `true` | Skip vanilla target search and conveyor ammo pull on vanilla turret types, and target search on AI-off Custom Turret Controllers. Only while WeaponCore is loaded (checked per world load). Live. |
 
+### Water Mod
+| Setting | Type | Default | Description |
+| :--- | :---: | :---: | :--- |
+| `EnableWaterStationLimit` | `bool` | `true` | Check stations every `WaterStationCheckSeconds` instead of four times a second. Live. |
+| `WaterStationCheckSeconds` | `int` | `10` | Seconds between two block checks of a station (1 to 60). Live. |
+| `EnableWaterDryLandSkip` | `bool` | `false` | Skip Water Mod's update on grids above the highest wave and tide. Live. |
+
 ### Server Grid Conversion
 | Setting | Type | Default | Description |
 | :--- | :---: | :---: | :--- |
@@ -584,7 +606,7 @@ Players are told about the Trigger Now limit in a written note only, with no in-
 The Torch server window hosts the plugin's management UI across 5 tabs:
 
 ### Tab 1: Physics Optimizations
-Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrical wheel well collision filtering, parked rover suspension sleeping), Rigid Body Sleep (linear/angular velocity thresholds, idle countdown), Ore Merge (proximity radius, interval tick rate, floating object density), Subgrid Stabilizer (joint angular velocity threshold, motionless frame window, small utility subgrid collision masking), Adaptive Collision (discrete demotion / continuous promotion speed thresholds, grid-size overrides, terrain altitude floor, dynamic grid proximity bubbles), and Thruster Clearance.
+Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrical wheel well collision filtering, parked rover suspension sleeping), Rigid Body Sleep (linear/angular velocity thresholds, idle countdown), Ore Merge (proximity radius, interval tick rate, floating object density), Subgrid Stabilizer (joint angular velocity threshold, motionless frame window, small utility subgrid collision masking), Adaptive Collision (discrete demotion / continuous promotion speed thresholds, grid-size overrides, terrain altitude floor, dynamic grid proximity bubbles), Thruster Clearance, and Water Mod (station checks, dry land skip, status line).
 
 ### Tab 2: Grid Defender
 Comprehensive defense controls: collision speed floor/ceiling, structural protection checkboxes (ramming, voxels, stations, subgrids, debris), voxel normal force arbitrator, PMW missile sizing and velocity gating, layered armor occlusion, anti-clang vibration arrest, push-apart separation, vehicle self-rescue, server grid conversion, and voxel cutout suppression.
@@ -696,6 +718,13 @@ Server Costs patches these only during a run and takes them off at its end; they
 * Profiler wraps every static call whose name matches its patterns (`UpdateBeforeSimulation`, `Simulate`, `RunCallbacks` and the like). Keep those words out of the names in `CostHooks`.
 * Never use `PostTranspilers` in an on-demand patch: Torch's `PatchContext.RemoveAll` does not remove them.
 * Each part has its own patch context, and a method that carries a raw Harmony patch is skipped, since Torch would rewrite it from the original code.
+* Never give a patch that is added on demand a higher `[PatchPriority]` than one that may already be on the same method: Torch's sort (`MethodRewritePattern.MergeSort`) then throws and the commit fails. `WaterTrim`'s prefix calls the report's timer itself for that reason.
+
+`WaterTrim` patches the same `WaterPhysicsComponentGrid.UpdateAfter1` for as long as one of its switches is on in a world with Water Mod.
+
+### Updating for a new Water Mod version
+
+The settings tab shows the new code's fingerprint. Before putting it into `WaterModCode.KnownFingerprint`, compare the methods listed there with 3.25: when a check runs, what `_nextRecalculate`, `_recalculateFrequency` and `NeedsRecalculateBuoyancy` do, and what adds to the water's height (`WaterComponent.GetClosestSurfacePointFromNormalLocal`).
 
 ### Compatibility: Concealment (TorchAPI / Bishbash777)
 

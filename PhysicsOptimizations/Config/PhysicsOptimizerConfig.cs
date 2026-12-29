@@ -56,6 +56,11 @@ namespace PhysicsOptimizer.Config
         private float _oreMergeRadiusMeters = 3.0f;
         private int _oreMergeIntervalTicks = 120;
 
+        // --- Water Mod ---
+        private bool _enableWaterStationLimit = true;
+        private int _waterStationCheckSeconds = 10;
+        private bool _enableWaterDryLandSkip = false;
+
         // --- Module 4: Subgrid Constraints ---
         private bool _enableSubgridStabilizer = true;
         private bool _enableSubgridStabilization = true;
@@ -444,6 +449,15 @@ namespace PhysicsOptimizer.Config
             get => _timerTriggerMinIntervalTicks;
             set => SetValue(ref _timerTriggerMinIntervalTicks, Math.Max(1, Math.Min(600, value)));
         }
+
+        // --- Water Mod ---
+        public bool EnableWaterStationLimit { get => _enableWaterStationLimit; set => SetValue(ref _enableWaterStationLimit, value); }
+        public int WaterStationCheckSeconds
+        {
+            get => _waterStationCheckSeconds;
+            set => SetValue(ref _waterStationCheckSeconds, Math.Max(1, Math.Min(60, value)));
+        }
+        public bool EnableWaterDryLandSkip { get => _enableWaterDryLandSkip; set => SetValue(ref _enableWaterDryLandSkip, value); }
 
         // --- Vanilla Trim ---
         public bool EnableVanillaTrim { get => _enableVanillaTrim; set => SetValue(ref _enableVanillaTrim, value); }

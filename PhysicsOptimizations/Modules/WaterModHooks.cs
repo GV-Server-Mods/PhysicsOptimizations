@@ -15,7 +15,7 @@ namespace PhysicsOptimizer.Modules
     /// </summary>
     internal static class WaterModHooks
     {
-        private const string GridClass = "Jakaria.Components.WaterPhysicsComponentGrid";
+        private const string GridClass = WaterModCode.GridClass;
         private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
         private static Func<object, bool> _asked;
@@ -26,19 +26,15 @@ namespace PhysicsOptimizer.Modules
         private static Func<object, object> _blocks;
         private static CostRow _row;
         private static WaterTimer _before;
+        private static MyGameLogicComponent _open;
 
         /// <summary>Finds the class among the world's mod scripts, and says so in the report when it is not there.</summary>
         public static Type FindGridClass(CostRun run)
         {
-            foreach (Assembly assembly in run.ModAssemblies)
-            {
-                Type type = assembly.GetType(GridClass, false);
-                if (type == null) continue;
-                run.Data.WaterLabel = run.LabelOf(assembly);
-                return type;
-            }
-            run.Data.WaterStatus = "Not loaded in this world.";
-            return null;
+            Type type = WaterModCode.FindGridClass(run.ModAssemblies);
+            if (type == null) run.Data.WaterStatus = "Not loaded in this world.";
+            else run.Data.WaterLabel = run.LabelOf(type.Assembly);
+            return type;
         }
 
         public static void Register(PatchContext ctx, CostRun run, Type type)
@@ -63,12 +59,17 @@ namespace PhysicsOptimizer.Modules
         private static FieldInfo Field(Type type, string name) =>
             type.GetField(name, Any) ?? throw new MissingFieldException($"this version has no {name}");
 
-        private static void GridStart(MyGameLogicComponent __instance)
+        /// <summary>
+        /// WaterTrim's prefix calls this first too, so what that costs is in the numbers, and so are the updates it skips.
+        /// A [PatchPriority] can't order the two: Torch throws while it sorts a higher one that was added later.
+        /// </summary>
+        internal static void GridStart(MyGameLogicComponent __instance)
         {
             CostRun run = CostHooks.Run;
-            if (run == null || Thread.CurrentThread.ManagedThreadId != run.GameThread) return;
+            if (run?.Data.Water == null || ReferenceEquals(_open, __instance) || Thread.CurrentThread.ManagedThreadId != run.GameThread) return;
             try
             {
+                _open = __instance;
                 _before = new WaterTimer(_asked(__instance), _countdown(__instance));
                 run.Tally.Open(_row, __instance, Stopwatch.GetTimestamp());
             }
@@ -80,6 +81,7 @@ namespace PhysicsOptimizer.Modules
 
         private static void GridStop(MyGameLogicComponent __instance)
         {
+            _open = null;
             CostRun run = CostHooks.Run;
             if (run == null || Thread.CurrentThread.ManagedThreadId != run.GameThread) return;
             try
@@ -92,10 +94,18 @@ namespace PhysicsOptimizer.Modules
                     water.Grids[grid.EntityId] = counts = new WaterGridCounts { EntityId = grid.EntityId, Name = grid.DisplayName };
 
                 int blocks = grid.BlocksCount;
+                counts.Kind = WaterCheckRules.KindOf(grid.IsStatic, grid.GridSizeEnum == MyCubeSize.Large);
+                if (WaterTrim.LastSkipped)
+                {
+                    // Block losses since then are blamed on the check that follows
+                    water.AddSkipped(counts, took);
+                    return;
+                }
+                // WaterTrim sets the countdown itself when a station's turn has come
+                if (WaterTrim.LastCheckDue) _before = new WaterTimer(_before.Asked, 1);
                 bool near = grid.Physics != null && _water(__instance) != null && _depth(__instance) < grid.PositionComp.WorldVolume.Radius;
                 var after = new WaterTimer(_asked(__instance), _countdown(__instance));
                 WaterCheck check = WaterCheckRules.Classify(_before, after, _interval(__instance), near, counts.Blocks, blocks);
-                counts.Kind = WaterCheckRules.KindOf(grid.IsStatic, grid.GridSizeEnum == MyCubeSize.Large);
                 counts.Blocks = blocks;
                 int looped = check == WaterCheck.None ? 0 : (_blocks(__instance) as Array)?.Length ?? 0;
                 water.Add(counts, check, took, looped);

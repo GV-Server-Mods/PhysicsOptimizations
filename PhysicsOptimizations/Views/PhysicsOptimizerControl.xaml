@@ -728,6 +728,48 @@
                                                                            TextWrapping="Wrap"/>
                                                         </StackPanel>
                                                 </GroupBox>
+
+                                                <!-- Water Mod -->
+                                                <GroupBox Header="🌊 Water Mod (Workshop 2200451495)">
+                                                        <StackPanel>
+                                                                <TextBlock Text="{Binding WaterTrim.StatusText, Mode=OneWay}"
+                                                                           Foreground="#EEEEEE"
+                                                                           Margin="0,0,0,8"
+                                                                           TextWrapping="Wrap"/>
+                                                                <WrapPanel VerticalAlignment="Center">
+                                                                        <CheckBox Content="Check station blocks against the water only every"
+                                                                                  IsChecked="{Binding Config.EnableWaterStationLimit}"
+                                                                                  FontWeight="SemiBold"
+                                                                                  VerticalAlignment="Center"
+                                                                                  ToolTip="Water Mod goes through every block of a station four times a second, although a station cannot float or sink. This does it at the pace set here, each station on its own tick. Changes at once, no restart."/>
+                                                                        <TextBox Text="{Binding Config.WaterStationCheckSeconds}"
+                                                                                 Width="45"
+                                                                                 HorizontalContentAlignment="Center"
+                                                                                 Margin="5,0"
+                                                                                 VerticalAlignment="Center"
+                                                                                 IsEnabled="{Binding Config.EnableWaterStationLimit}"
+                                                                                 ToolTip="1 to 60 seconds. Default: 10."/>
+                                                                        <TextBlock Text="Seconds."
+                                                                                   Foreground="#CCCCCC"
+                                                                                   VerticalAlignment="Center"/>
+                                                                </WrapPanel>
+                                                                <TextBlock Text="A block the tide covers switches off up to that much later. Blocks built, destroyed or switched on by a player are still handled within a second. Ships are not touched."
+                                                                           Foreground="#9CA3AF"
+                                                                           FontSize="11"
+                                                                           Margin="16,2,0,10"
+                                                                           TextWrapping="Wrap"/>
+                                                                <CheckBox Content="Skip grids on dry land and in the air"
+                                                                          IsChecked="{Binding Config.EnableWaterDryLandSkip}"
+                                                                          FontWeight="SemiBold"
+                                                                          Margin="0,0,0,2"
+                                                                          ToolTip="Skips nine of ten Water Mod updates for grids whose lowest point is above the highest possible wave and tide. The height is read every tick, so a grid that reaches the sea floats at once. Changes at once, no restart."/>
+                                                                <TextBlock Text="Goes by height above the sea, not by terrain: Water Mod floods anything below sea level, tunnels under a mountain included, so those grids are never skipped."
+                                                                           Foreground="#9CA3AF"
+                                                                           FontSize="11"
+                                                                           Margin="16,0,0,4"
+                                                                           TextWrapping="Wrap"/>
+                                                        </StackPanel>
+                                                </GroupBox>
                                         </StackPanel>
                                         </StackPanel>
                                 </ScrollViewer>
