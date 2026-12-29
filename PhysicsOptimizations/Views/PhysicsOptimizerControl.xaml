@@ -131,7 +131,7 @@
                                 <WrapPanel Orientation="Horizontal"
                                            VerticalAlignment="Center"
                                            Margin="0,4,20,4">
-                                        <TextBlock Text="⚡ Physics Optimizer v2.4.0"
+                                        <TextBlock Text="⚡ Physics Optimizer v2.5.0"
                                                    FontSize="18"
                                                    FontWeight="Bold"
                                                    Foreground="#4CAF50"
