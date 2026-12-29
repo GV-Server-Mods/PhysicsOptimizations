@@ -43,6 +43,7 @@ namespace PhysicsOptimizer.Views
                 Plugin?.Telemetry?.NotifyAllPropertiesChanged();
                 Plugin?.DefenseStats?.NotifyAll();
                 Plugin?.VanillaTrim?.RefreshStatus();
+                Plugin?.WaterTrim?.RefreshStatus();
                 Plugin?.CostMeter?.RefreshStatus();
 
                 if (PhysicsOptimizerPlugin.IsServerOnline)

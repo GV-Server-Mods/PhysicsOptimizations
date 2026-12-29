@@ -47,6 +47,8 @@ namespace PhysicsOptimizer.Modules
         public WaterCosts Water;
         public string WaterLabel;
         public string WaterStatus = "";
+        /// <summary>What Physics Optimizer itself did to Water Mod during the run.</summary>
+        public string WaterSwitches = "";
 
         /// <summary>Entity counts and the like, one per line.</summary>
         public List<string> World = new();
@@ -284,6 +286,13 @@ namespace PhysicsOptimizer.Modules
                     (double)c.BlocksChecked / d.Ticks, nsPerBlock, PerTick(d, c.Time - c.CheckTime), grids.Count(g => g.Checks > 0), grids.Length, KindName(kind));
             }
             Line(sb, "  Most stations checked in one tick: {0}", w.MostStationChecksInOneTick);
+
+            if (d.WaterSwitches.Length > 0) sb.AppendLine().AppendLine("  " + d.WaterSwitches);
+            if (AllKinds.Any(k => w.Kind(k).Skipped > 0))
+            {
+                sb.AppendLine("  Updates skipped per tick: " + string.Join(", ", AllKinds.Select(k => string.Format(CultureInfo.InvariantCulture, "{0:N1} of {1:N1} for {2}",
+                    (double)w.Kind(k).Skipped / d.Ticks, (double)w.Kind(k).Updates / d.Ticks, KindName(k)))));
+            }
 
             long lost = AllKinds.Sum(k => w.Kind(k).LostChecks);
             long total = AllKinds.Sum(k => w.Kind(k).Checks);

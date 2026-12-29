@@ -85,6 +85,22 @@ namespace PhysicsOptimizer.Tests
         }
 
         [Fact]
+        public void Skipped_water_updates_show_with_the_switches_that_were_on()
+        {
+            CostData data = Data();
+            data.WaterLabel = Water;
+            data.Water = new WaterCosts();
+            data.WaterSwitches = "Physics Optimizer: station block checks every 10 s, dry land skip off.";
+            var dock = new WaterGridCounts { EntityId = 42, Name = "Dock", Kind = WaterGridKind.Station, Blocks = 5000 };
+            data.Water.Grids[42] = dock;
+            for (int i = 0; i < data.Ticks; i++) data.Water.AddSkipped(dock, 1);
+            string report = CostReport.Build(data);
+
+            Assert.Contains("  " + data.WaterSwitches, report);
+            Assert.Contains("Updates skipped per tick: 1.0 of 1.0 for ", report);
+        }
+
+        [Fact]
         public void A_server_without_water_mod_says_so()
         {
             CostData data = Data();

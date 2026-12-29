@@ -90,6 +90,7 @@ namespace PhysicsOptimizer
         public GridDefender GridDefender { get; private set; }
         public TreePhysicsOptimizer TreePhysicsOptimizer { get; private set; }
         public VanillaTrim VanillaTrim { get; private set; }
+        public WaterTrim WaterTrim { get; private set; }
         public CostMeter CostMeter { get; private set; }
 
         private readonly List<IPhysicsOptimizer> _optimizers = [];
@@ -174,7 +175,7 @@ namespace PhysicsOptimizer
                 sessionMgr.SessionStateChanged += OnSessionStateChanged;
             }
 
-            Log.Info(LogSource, "Plugin v2.3.0 initialized successfully. Unified Havok engine is ACTIVE.");
+            Log.Info(LogSource, "Plugin v2.4.0 initialized successfully. Unified Havok engine is ACTIVE.");
         }
 
         private void InitializeOptimizers()
@@ -187,6 +188,7 @@ namespace PhysicsOptimizer
             GridDefender = new GridDefender();
             TreePhysicsOptimizer = new TreePhysicsOptimizer();
             VanillaTrim = new VanillaTrim();
+            WaterTrim = new WaterTrim();
 
             _optimizers.Add(WheelOptimizer);
             _optimizers.Add(RigidBodySleep);
@@ -196,6 +198,7 @@ namespace PhysicsOptimizer
             _optimizers.Add(GridDefender);
             _optimizers.Add(TreePhysicsOptimizer);
             _optimizers.Add(VanillaTrim);
+            _optimizers.Add(WaterTrim);
 
             foreach (var optimizer in _optimizers)
             {
@@ -224,6 +227,7 @@ namespace PhysicsOptimizer
                     TimerTriggerLimit.RegisterPatches(ctx);
                     SleepWakeTracer.Init(patchManager);
                     CostMeter.Init(patchManager);
+                    WaterTrim.Init(patchManager);
 
                     patchManager.Commit();
                     Log.Info(LogSource, "All patches successfully registered with Torch PatchManager.");
@@ -285,6 +289,7 @@ namespace PhysicsOptimizer
             WheelOptimizer?.Update(_frameCounter);
             RigidBodySleep?.Update(_frameCounter);
             AdaptiveCollision?.Update(_frameCounter);
+            WaterTrim?.Update(_frameCounter);
 
             if (Config == null || !Config.Enabled)
             {
@@ -416,7 +421,11 @@ namespace PhysicsOptimizer
 
         private void OnSessionStateChanged(ITorchSession session, TorchSessionState newState)
         {
-            if (newState == TorchSessionState.Unloading) CostMeter?.StopNow("the world was unloaded");
+            if (newState == TorchSessionState.Unloading)
+            {
+                CostMeter?.StopNow("the world was unloaded");
+                WaterTrim?.OnWorldUnloading();
+            }
 
             // Torch raises Loading after Keen has already registered session components, so reset on Unloaded instead.
             if (newState == TorchSessionState.Unloaded)

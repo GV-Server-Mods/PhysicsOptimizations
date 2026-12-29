@@ -42,6 +42,7 @@ namespace PhysicsOptimizer.Modules
         private int _warmUpLeft = WarmUpTicks;
         private bool _tickRan;
         private int _logicOffThread;
+        private string _waterSwitches;
 
         /// <summary>Stopwatch time the measured part began, or 0 during the warm-up.</summary>
         public long MeasuringSince { get; private set; }
@@ -117,6 +118,7 @@ namespace PhysicsOptimizer.Modules
         {
             Tally.Clear();
             Data.Water?.Clear();
+            _waterSwitches = WaterTrim.Describe();
             _timers.Clear();
             _logicOffThread = 0;
             for (int i = 0; i < _collectionsBefore.Length; i++) _collectionsBefore[i] = GC.CollectionCount(i);
@@ -149,6 +151,11 @@ namespace PhysicsOptimizer.Modules
         public void Finish(bool gameTimersRead)
         {
             Data.Finished = DateTime.Now;
+            if (Data.Water != null)
+            {
+                string switches = WaterTrim.Describe();
+                Data.WaterSwitches = switches == _waterSwitches ? switches : switches + " This changed during the run, so the Water Mod numbers are mixed.";
+            }
             if (MeasuringSince == 0) Data.Ticks = 0;
             Data.Seconds = MeasuringSince == 0 ? 0 : (_lastTickEnd - MeasuringSince) / (double)Stopwatch.Frequency;
             if (Data.Ticks == 0) return;
