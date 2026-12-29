@@ -50,6 +50,9 @@ namespace PhysicsOptimizer.Config
         private float _sleepAngularVelocityThreshold = 0.01f; // rad/s
         private int _idleSecondsBeforeSleep = 3;
 
+        // --- Concealed Craft Hold (needs the Concealment plugin) ---
+        private bool _enableConcealedHold = false;
+
         // --- Module 3: Floating Objects & Ore ---
         private bool _enableOreMerge = true;
         private bool _autoMergeNearbyOre = true;
@@ -216,6 +219,8 @@ namespace PhysicsOptimizer.Config
         public float SleepLinearVelocityThreshold { get => _sleepLinearVelocityThreshold; set => SetValue(ref _sleepLinearVelocityThreshold, value); }
         public float SleepAngularVelocityThreshold { get => _sleepAngularVelocityThreshold; set => SetValue(ref _sleepAngularVelocityThreshold, value); }
         public int IdleSecondsBeforeSleep { get => _idleSecondsBeforeSleep; set => SetValue(ref _idleSecondsBeforeSleep, value); }
+
+        public bool EnableConcealedHold { get => _enableConcealedHold; set => SetValue(ref _enableConcealedHold, value); }
 
         public bool EnableOreMerge { get => _enableOreMerge; set => SetValue(ref _enableOreMerge, value); }
         public bool AutoMergeNearbyOre { get => _autoMergeNearbyOre; set => SetValue(ref _autoMergeNearbyOre, value); }

@@ -106,6 +106,12 @@ namespace PhysicsOptimizer.Modules
                                 continue;
                             }
 
+                            // Concealed and held: its speed is zero and setting it would wake it
+                            if (ConcealedHold.IsHeld(grid.EntityId))
+                            {
+                                continue;
+                            }
+
                             if (!_trackedJoints.TryGetValue(mechBlock.EntityId, out var state))
                             {
                                 state = new()

@@ -366,7 +366,26 @@
                                                         </StackPanel>
                                                 </GroupBox>
 
-
+                                                <!-- Concealed Craft Hold -->
+                                                <GroupBox Header="🧊 Concealed Craft Hold (Concealment plugin)">
+                                                        <StackPanel>
+                                                                <CheckBox Content="Hold concealed craft where they were"
+                                                                          IsChecked="{Binding Config.EnableConcealedHold}"
+                                                                          FontWeight="SemiBold"
+                                                                          Margin="0,0,0,2"
+                                                                          ToolTip="When Concealment conceals a craft, its speed is kept aside, it is stopped, its gravity is switched off and it is put to sleep, with every grid joined to it. On reveal it gets its gravity and speed back in the same tick. Off lets every held craft go at once. Changes at once, no restart."/>
+                                                                <TextBlock Text="Without it Concealment stops a craft's engines but not its gravity, so craft in the air fall and craft afloat drift. Works for air, space, water and land craft. Craft joined to a station are left to the station. A held craft that is hit is revealed. Does nothing without Concealment."
+                                                                           Foreground="#9CA3AF"
+                                                                           FontSize="11"
+                                                                           Margin="16,0,0,2"
+                                                                           TextWrapping="Wrap"/>
+                                                                <TextBlock Text="{Binding ConcealedHold.StatusText, Mode=OneWay}"
+                                                                           Foreground="#EEEEEE"
+                                                                           FontSize="11"
+                                                                           Margin="16,0,0,4"
+                                                                           TextWrapping="Wrap"/>
+                                                        </StackPanel>
+                                                </GroupBox>
 
                                                 <!-- Floating Objects & Ore -->
                                                 <GroupBox Header="⛏️ Ore Merge">

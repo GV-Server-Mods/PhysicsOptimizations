@@ -39,6 +39,10 @@ namespace PhysicsOptimizer.Commands
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Enabled: {0}", cfg.EnableRigidBodySleep));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Thresholds: Lin < {0:F2} m/s, Ang < {1:F3} rad/s for {2}s", cfg.SleepLinearVelocityThreshold, cfg.SleepAngularVelocityThreshold, cfg.IdleSecondsBeforeSleep));
             sb.AppendLine();
+            sb.AppendLine("* Concealed Craft Hold:");
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Enabled: {0} | Held now: {1:N0}", cfg.EnableConcealedHold, Plugin.ConcealedHold?.HeldCount ?? 0));
+            sb.AppendLine("  - " + (Plugin.ConcealedHold?.StatusText ?? "Not running."));
+            sb.AppendLine();
             sb.AppendLine("* Ore Merge:");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Enabled: {0}", cfg.EnableOreMerge));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Auto-Merge: {0} (Radius: {1:F1}m, Interval: {2} ticks)", cfg.AutoMergeNearbyOre, cfg.OreMergeRadiusMeters, cfg.OreMergeIntervalTicks));
@@ -117,6 +121,7 @@ namespace PhysicsOptimizer.Commands
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Sleeping Rigid Bodies: {0:N0}", t.SleepingRigidBodies));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Parked Rovers Asleep: {0:N0} / {1:N0} ({2:N0} / {3:N0} wheels)", t.ParkedRoversAsleep, t.TrackedRoversCount, t.SleepingWheelsCount, t.TotalRoverWheelsCount));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Dynamic Grids Asleep: {0:N0} / {1:N0} (Total Sleep Events: {2:N0})", t.GridsCurrentlyForcedSleep, t.TrackedGridsCount, t.ForcedSleepEventsTotal));
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Concealed Grids Held: {0:N0}", Plugin?.ConcealedHold?.HeldCount ?? 0));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Subgrid Joints Stabilized: {0:N0} / {1:N0}", t.StabilizedSubgridConstraints, t.TrackedSubgridConstraints));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - TOI Grids: {0:N0} Discrete, {1:N0} Continuous, {2:N0} asleep", t.DiscreteTOIGridsCount, t.ContinuousTOIGridsCount, t.AsleepTOIGridsCount));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Floating Objects: {0:N0} (Merged: {1:N0} stacks, {2:N0} eliminated)", t.ActiveFloatingObjectsCount, t.OreStacksMergedTotal, t.OreEntitiesEliminatedTotal));
@@ -184,7 +189,7 @@ namespace PhysicsOptimizer.Commands
             Context.Respond(string.Format(CultureInfo.InvariantCulture, "[PhysicsOptimizer] Proximity merge complete: eliminated {0} redundant floating entities.", eliminated));
         }
 
-        [Command("toggle", "Toggles an individual optimization or feature. Usage: !phys toggle <all|wheels|mask|parkedsleep|sleep|ore|subgridstabilizer|subgrids|utilitymask|toi|defender|speedthresholds|discretelarge|discretesmall|pmw|armor|pushapart|pushstation|rescue|normal|voxelarbdebug|thruster|thrustermode|cutout|debug|telemetry|wheelpushapart|wheelstabilizer|serverconvert|palette|modupdate|refineryqueue|timerlimit|trees|trim>")]
+        [Command("toggle", "Toggles an individual optimization or feature. Usage: !phys toggle <all|wheels|mask|parkedsleep|sleep|ore|subgridstabilizer|subgrids|utilitymask|toi|defender|speedthresholds|discretelarge|discretesmall|pmw|armor|pushapart|pushstation|rescue|normal|voxelarbdebug|thruster|thrustermode|cutout|debug|telemetry|wheelpushapart|wheelstabilizer|serverconvert|palette|modupdate|refineryqueue|timerlimit|trees|trim|concealhold>")]
         [Permission(MyPromoteLevel.Admin)]
         public void Toggle(string featureName)
         {
@@ -389,13 +394,18 @@ namespace PhysicsOptimizer.Commands
                     cfg.EnableWaterFastCheck = !cfg.EnableWaterFastCheck;
                     stateMsg = string.Format(CultureInfo.InvariantCulture, "Water Mod faster block check is now {0}.", cfg.EnableWaterFastCheck ? "ENABLED" : "DISABLED");
                     break;
+                case "concealhold":
+                case "hold":
+                    cfg.EnableConcealedHold = !cfg.EnableConcealedHold;
+                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Concealed craft hold is now {0}{1}.", cfg.EnableConcealedHold ? "ENABLED" : "DISABLED", cfg.EnableConcealedHold ? "" : " (every held craft gets its gravity and speed back)");
+                    break;
                 case "trim":
                 case "vanillatrim":
                     cfg.EnableVanillaTrim = !cfg.EnableVanillaTrim;
                     stateMsg = string.Format(CultureInfo.InvariantCulture, "Vanilla Trim is now {0} (turret trim at once, skipped components and encounter density at the next restart).", cfg.EnableVanillaTrim ? "ENABLED" : "DISABLED");
                     break;
                 default:
-                    Context.Respond(string.Format(CultureInfo.InvariantCulture, "Unknown setting '{0}'. Valid options: all, wheels, mask, parkedsleep, sleep, ore, subgridstabilizer, subgrids, utilitymask, toi, defender, speedthresholds, discretelarge, discretesmall, pmw, armor, pushapart, pushstation, rescue, normal, voxelarbdebug, thruster, thrustermode, cutout, debug, telemetry, wheelpushapart, wheelstabilizer, serverconvert, palette, modupdate, refineryqueue, timerlimit, trees, trim, waterstations, waterdryland, waterships, waterhalfrate, waterfastcheck.", featureName));
+                    Context.Respond(string.Format(CultureInfo.InvariantCulture, "Unknown setting '{0}'. Valid options: all, wheels, mask, parkedsleep, sleep, ore, subgridstabilizer, subgrids, utilitymask, toi, defender, speedthresholds, discretelarge, discretesmall, pmw, armor, pushapart, pushstation, rescue, normal, voxelarbdebug, thruster, thrustermode, cutout, debug, telemetry, wheelpushapart, wheelstabilizer, serverconvert, palette, modupdate, refineryqueue, timerlimit, trees, trim, waterstations, waterdryland, waterships, waterhalfrate, waterfastcheck, concealhold.", featureName));
                     return;
             }
 

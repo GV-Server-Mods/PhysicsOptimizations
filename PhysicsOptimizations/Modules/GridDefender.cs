@@ -2078,6 +2078,8 @@ namespace PhysicsOptimizer.Modules
         {
             PhysicsOptimizerConfig config = _plugin?.Config;
             if (config == null || grid == null || otherEntity == null || grid.MarkedForClose || grid.Closed || otherEntity.MarkedForClose || otherEntity.Closed) return;
+            // Concealed and held where it was: it stays put until Concealment reveals it
+            if (ConcealedHold.IsHeld(grid.EntityId)) return;
 
             // Never move or station a construct that includes a station: GetMainGrid can pick the station itself
             // when a piston or rotor rig is the grid touching terrain (GVK-Settings#916)
@@ -2621,6 +2623,12 @@ namespace PhysicsOptimizer.Modules
                 return false;
             }
 
+            if (ConcealedHold.IsHeld(topGrid.EntityId))
+            {
+                failureReason = "Target vehicle is concealed and held where it was; it is revealed when a player comes near.";
+                return false;
+            }
+
             if (topGrid.IsStatic && !isAdmin && !GridUtils.IsRoverOrAircraftOrVehicle(topGrid))
             {
                 failureReason = "Static stations cannot be rescued. Only rovers and aircraft/vehicles can be rescued.";
@@ -2993,6 +3001,9 @@ namespace PhysicsOptimizer.Modules
                     }
 
                     if (grid.MarkedForClose || grid.Closed) continue;
+
+                    // Held while concealed since queueing (rescues too): moving it would leave it hanging somewhere else
+                    if (ConcealedHold.IsHeld(grid.EntityId) || ConcealedHold.IsHeld((GridUtils.GetMainGrid(grid) ?? grid).EntityId)) continue;
 
                     // Push-apart switched off (Grid Defender or its own switch) since queueing: drop it; player rescues still run.
                     // The master switch stops both: UpdateConfig empties the queue when it goes off.
