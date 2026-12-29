@@ -131,7 +131,7 @@
                                 <WrapPanel Orientation="Horizontal"
                                            VerticalAlignment="Center"
                                            Margin="0,4,20,4">
-                                        <TextBlock Text="⚡ Physics Optimizer v2.4.0"
+                                        <TextBlock Text="⚡ Physics Optimizer v2.5.0"
                                                    FontSize="18"
                                                    FontWeight="Bold"
                                                    Foreground="#4CAF50"
@@ -753,7 +753,7 @@
                                                                                    Foreground="#CCCCCC"
                                                                                    VerticalAlignment="Center"/>
                                                                 </WrapPanel>
-                                                                <TextBlock Text="A block the tide covers switches off up to that much later. Blocks built, destroyed or switched on by a player are still handled within a second. Ships are not touched."
+                                                                <TextBlock Text="A block the tide covers switches off up to that much later. Blocks built, destroyed or switched on by a player are still handled within a second."
                                                                            Foreground="#9CA3AF"
                                                                            FontSize="11"
                                                                            Margin="16,2,0,10"
@@ -765,6 +765,51 @@
                                                                           ToolTip="Skips nine of ten Water Mod updates for grids whose lowest point is above the highest possible wave and tide. The height is read every tick, so a grid that reaches the sea floats at once. Changes at once, no restart."/>
                                                                 <TextBlock Text="Goes by height above the sea, not by terrain: Water Mod floods anything below sea level, tunnels under a mountain included, so those grids are never skipped."
                                                                            Foreground="#9CA3AF"
+                                                                           FontSize="11"
+                                                                           Margin="16,0,0,10"
+                                                                           TextWrapping="Wrap"/>
+                                                                <CheckBox Content="Don't check a ship again for every block it loses"
+                                                                           IsChecked="{Binding Config.EnableWaterShipDamageLimit}"
+                                                                           FontWeight="SemiBold"
+                                                                           Margin="0,0,0,2"
+                                                                           ToolTip="Water Mod goes through every block of a ship on the next tick each time it loses or gains one, so a ship under fire is checked on every tick. This leaves it to the ship's next scheduled check. Changes at once, no restart."/>
+                                                                <TextBlock Text="A hit changes a ship's lift up to a tenth of a second later (a quarter of a second at 30,000 blocks). It sinks just the same."
+                                                                           Foreground="#9CA3AF"
+                                                                           FontSize="11"
+                                                                           Margin="16,0,0,2"
+                                                                           TextWrapping="Wrap"/>
+                                                                <TextBlock Text="{Binding WaterTrim.ShipLimitStatusText, Mode=OneWay}"
+                                                                           Foreground="#EEEEEE"
+                                                                           FontSize="11"
+                                                                           Margin="16,0,0,10"
+                                                                           TextWrapping="Wrap"/>
+                                                                <CheckBox Content="Check large ships of 500 blocks or more half as often"
+                                                                           IsChecked="{Binding Config.EnableWaterHalfRateShips}"
+                                                                           FontWeight="SemiBold"
+                                                                           Margin="0,0,0,2"
+                                                                           ToolTip="Water Mod checks such a ship 10 to 15 times a second, less often when it is very large. This doubles the time between two scheduled checks. Small grids and smaller ships keep their pace. Changes at once, no restart."/>
+                                                                <TextBlock Text="Lift and drag follow waves and turns a little later. Sail a ship before leaving this on: look for rocking that grows."
+                                                                           Foreground="#9CA3AF"
+                                                                           FontSize="11"
+                                                                           Margin="16,0,0,2"
+                                                                           TextWrapping="Wrap"/>
+                                                                <TextBlock Text="{Binding WaterTrim.HalfRateStatusText, Mode=OneWay}"
+                                                                           Foreground="#EEEEEE"
+                                                                           FontSize="11"
+                                                                           Margin="16,0,0,10"
+                                                                           TextWrapping="Wrap"/>
+                                                                <CheckBox Content="Do the block checks here, faster"
+                                                                           IsChecked="{Binding Config.EnableWaterFastCheck}"
+                                                                           FontWeight="SemiBold"
+                                                                           Margin="0,0,0,2"
+                                                                           ToolTip="Water Mod works out the waves at every block of a grid. This does the same check and works out the waves only at blocks near the waterline. Works with all the switches above. Changes at once, no restart."/>
+                                                                <TextBlock Text="Lift, damage and blocks switching off in water stay the same. Water Mod still does some of the checks itself: if one ever differs, this switches itself off and says so below."
+                                                                           Foreground="#9CA3AF"
+                                                                           FontSize="11"
+                                                                           Margin="16,0,0,2"
+                                                                           TextWrapping="Wrap"/>
+                                                                <TextBlock Text="{Binding WaterTrim.FastCheckStatusText, Mode=OneWay}"
+                                                                           Foreground="#EEEEEE"
                                                                            FontSize="11"
                                                                            Margin="16,0,0,4"
                                                                            TextWrapping="Wrap"/>

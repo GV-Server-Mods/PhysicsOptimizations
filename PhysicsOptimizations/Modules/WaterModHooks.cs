@@ -101,6 +101,11 @@ namespace PhysicsOptimizer.Modules
                     water.AddSkipped(counts, took);
                     return;
                 }
+                if (WaterTrim.LastCheckHeld)
+                {
+                    water.AddHeld(counts, took);
+                    return;
+                }
                 // WaterTrim sets the countdown itself when a station's turn has come
                 if (WaterTrim.LastCheckDue) _before = new WaterTimer(_before.Asked, 1);
                 bool near = grid.Physics != null && _water(__instance) != null && _depth(__instance) < grid.PositionComp.WorldVolume.Radius;

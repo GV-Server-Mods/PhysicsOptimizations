@@ -294,6 +294,9 @@ namespace PhysicsOptimizer.Modules
                     (double)w.Kind(k).Skipped / d.Ticks, (double)w.Kind(k).Updates / d.Ticks, KindName(k)))));
             }
 
+            if (AllKinds.Any(k => w.Kind(k).Held > 0))
+                sb.AppendLine("  Ship checks put off per second: " + string.Join(", ", AllKinds.Skip(1).Select(k => string.Format(CultureInfo.InvariantCulture, "{0:N1} for {1}", w.Kind(k).Held / d.Seconds, KindName(k)))));
+
             long lost = AllKinds.Sum(k => w.Kind(k).LostChecks);
             long total = AllKinds.Sum(k => w.Kind(k).Checks);
             sb.AppendLine().AppendLine("  Extra checks, ahead of a grid's own interval:");

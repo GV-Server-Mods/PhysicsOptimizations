@@ -94,6 +94,74 @@ namespace PhysicsOptimizer.Modules
         }
     }
 
+    /// <summary>What becomes of a ship's block check on this tick.</summary>
+    public enum ShipStep
+    {
+        /// <summary>Water Mod decides, as without the plugin.</summary>
+        AsIs,
+
+        /// <summary>A check that lost or added blocks asked for early is left to the next scheduled one.</summary>
+        HoldRequest,
+
+        /// <summary>The scheduled check is put off by one more interval.</summary>
+        Wait,
+
+        /// <summary>The check that was put off runs, and stands for two intervals.</summary>
+        LateCheck
+    }
+
+    /// <summary>
+    /// When a ship's blocks are checked. Water Mod works out lift, drag and centre of lift afresh from the blocks at each
+    /// check and applies them every tick in between, so a later check delays a change and never loses one.
+    /// </summary>
+    public static class ShipRules
+    {
+        /// <summary>From this size on, Water Mod itself spaces a large grid's checks 4 ticks or more apart.</summary>
+        public const int HalfRateBlocks = 500;
+
+        /// <summary>
+        /// True when a check was asked for although the scheduled one is still to come. The scheduled one sees the same
+        /// blocks, at most one interval later. A grid that just appeared has no countdown yet, so its first check is never early.
+        /// </summary>
+        public static bool IsEarly(bool asked, int countdown) => asked && countdown > 1;
+    }
+
+    /// <summary>One large ship at half rate, for as long as it is in or near the water.</summary>
+    public sealed class ShipPace
+    {
+        private bool _waited;
+        private bool _asked;
+
+        // The first check after reaching the water is not put off
+        private bool _ready = true;
+
+        /// <param name="asked">Water Mod wants a check now: blocks were lost or added.</param>
+        /// <param name="countdown">Ticks to Water Mod's own scheduled check. At 1 or less it is due.</param>
+        /// <param name="limitRequests">Early checks wait for Water Mod's own interval, never for the doubled one.</param>
+        public ShipStep Next(bool asked, int countdown, bool limitRequests)
+        {
+            bool due = countdown <= 1;
+            if (!asked && !due) return ShipStep.AsIs;
+            if (!_ready && !_waited)
+            {
+                if (!due && limitRequests)
+                {
+                    _asked = true;
+                    return ShipStep.HoldRequest;
+                }
+                if (!asked && !_asked)
+                {
+                    _waited = true;
+                    return ShipStep.Wait;
+                }
+            }
+
+            bool late = _waited;
+            _ready = _waited = _asked = false;
+            return late ? ShipStep.LateCheck : ShipStep.AsIs;
+        }
+    }
+
     /// <summary>
     /// Which grids no water can reach. Water Mod knows no terrain: to it the sea is a sphere with waves and a tide, also
     /// under the hills. So the height of a grid's lowest point is all that counts, not what is below it.
@@ -104,7 +172,7 @@ namespace PhysicsOptimizer.Modules
         public const int RefreshTicks = 10;
 
         /// <summary>Water Mod's wave noise stays within -1 to 1; this leaves room.</summary>
-        private const double NoiseLimit = 1.25;
+        internal const double NoiseLimit = 1.25;
         private const double Margin = 1.0;
 
         /// <summary>Distance from the planet's centre that no wave can pass.</summary>
