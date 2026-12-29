@@ -93,6 +93,12 @@ namespace PhysicsOptimizer.Modules
                                 continue;
                             }
 
+                            // Concealed and held: its speed is zero, and setting it or refreshing its filter would wake it
+                            if (ConcealedHold.IsHeld(grid.EntityId) || (topGrid != null && ConcealedHold.IsHeld(topGrid.EntityId)))
+                            {
+                                continue;
+                            }
+
                             if (config.MaskSmallUtilitySubgrids && topGrid?.Physics?.RigidBody != null && grid.Physics?.RigidBody != null)
                             {
                                 if (topGrid.BlocksCount <= config.MaskSmallUtilitySubgridMaxBlocks)
@@ -102,12 +108,6 @@ namespace PhysicsOptimizer.Modules
                             }
 
                             if (!config.EnableSubgridStabilization)
-                            {
-                                continue;
-                            }
-
-                            // Concealed and held: its speed is zero and setting it would wake it
-                            if (ConcealedHold.IsHeld(grid.EntityId))
                             {
                                 continue;
                             }

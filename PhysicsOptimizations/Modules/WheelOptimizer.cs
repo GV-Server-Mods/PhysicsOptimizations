@@ -169,7 +169,12 @@ namespace PhysicsOptimizer.Modules
                 bool isHandbrakeOn = wheelSystem.HandBrake;
                 state.IsParked = isHandbrakeOn;
 
-                if (_plugin.Config.SleepParkedRovers && isHandbrakeOn)
+                if (ConcealedHold.IsHeld(grid.EntityId))
+                {
+                    // Held where it was: standing still says nothing about being parked
+                    state.StationaryTicks = 0;
+                }
+                else if (_plugin.Config.SleepParkedRovers && isHandbrakeOn)
                 {
                     float linSpeedSq = (float)grid.Physics.LinearVelocity.LengthSquared();
                     float angSpeedSq = (float)grid.Physics.AngularVelocity.LengthSquared();
