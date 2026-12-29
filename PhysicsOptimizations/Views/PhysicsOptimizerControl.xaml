@@ -1168,6 +1168,23 @@
 
                                                                                 <WrapPanel Margin="16,2,0,2"
                                                                                            VerticalAlignment="Center">
+                                                                                        <TextBlock Text="Ships stuck in a ship or station: push each by"
+                                                                                                   Foreground="#FFFFFF"
+                                                                                                   VerticalAlignment="Center"
+                                                                                                   Margin="0,0,5,0"/>
+                                                                                        <TextBox Text="{Binding Config.PushApartSizePercent, StringFormat={}{0:F0}}"
+                                                                                                 Width="55"
+                                                                                                 HorizontalContentAlignment="Center"
+                                                                                                 Margin="0,0,5,0"
+                                                                                                 VerticalAlignment="Center"
+                                                                                                 ToolTip="The first push. The second goes twice as far, the third and later ones three times, from 0.25 m to 20 m a push, and never past just clear. Width is the middle one of the ship's length, width and height. At 10%, two ships up to 100 m wide are apart after three pushes if there is room around them. A ship that has to get out alone (of a station, or of a ship with locked landing gear) goes at least the distances above. 0 = the distances above for every ship. Default: 10%."/>
+                                                                                        <TextBlock Text="% of its width (0 = the distances above)."
+                                                                                                   Foreground="#FFFFFF"
+                                                                                                   VerticalAlignment="Center"/>
+                                                                                </WrapPanel>
+
+                                                                                <WrapPanel Margin="16,2,0,2"
+                                                                                           VerticalAlignment="Center">
                                                                                         <TextBlock Text="Trigger separation after remaining in continuous contact for"
                                                                                                    Foreground="#FFFFFF"
                                                                                                    VerticalAlignment="Center"

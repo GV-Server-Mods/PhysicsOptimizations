@@ -36,8 +36,20 @@ namespace PhysicsOptimizer.Modules
         }
 
         public bool IsLift => !(MovesFirst && MovesSecond);
-        /// <summary>A lift goes just clear, so the ship does not drop far; other ways use the whole push.</summary>
-        public double PushMeters(double meters) => IsLift ? Clearance + PairExitRules.LiftGap : meters;
+    }
+
+    /// <summary>The way chosen and how far each ship goes on it, in metres. All zero: neither can move.</summary>
+    public readonly struct PairMove
+    {
+        public readonly PairExit Exit;
+        public readonly double First, Second;
+
+        public PairMove(PairExit exit, double first, double second)
+        {
+            Exit = exit;
+            First = first;
+            Second = second;
+        }
     }
 
     /// <summary>Which way two ships stuck in each other leave each other: the shortest first.</summary>
@@ -47,17 +59,21 @@ namespace PhysicsOptimizer.Modules
         /// <summary>Each way tried costs a free-space check for both ships.</summary>
         public const int MaxExits = 3;
         private const double FollowsSlope = 0.35;
+        /// <summary>Ships whose boxes are hardly in each other still get this much between them.</summary>
+        private const double MinApart = 0.5;
+
+        /// <summary>How far one of the two ships can go along a way before anything is in it, at most the metres asked for.</summary>
+        public delegate double FreeMeters(bool first, (double X, double Y, double Z) way, double meters);
 
         /// <summary>
-        /// Fills <paramref name="exits"/>, shortest first. Up counts only when this push clears it at once: gravity
-        /// takes a ship back down between smaller ones. No gravity: <paramref name="up"/> is zero.
+        /// Fills <paramref name="exits"/>, shortest first. Up counts only when one short lift clears it: gravity takes a
+        /// ship back down between smaller ones, and a high one would drop it far. No gravity: <paramref name="up"/> is zero.
         /// </summary>
         /// <param name="axes">The directions of both hulls, unit length.</param>
         public static void Find(IReadOnlyList<(double X, double Y, double Z)> axes, (double X, double Y, double Z) up,
-            Func<(double X, double Y, double Z), PairSpan> spanAlong, double pushMeters, List<PairExit> exits)
+            Func<(double X, double Y, double Z), PairSpan> spanAlong, double liftMeters, List<PairExit> exits)
         {
             exits.Clear();
-            if (pushMeters <= 0.0) return;
             bool gravity = Dot(up, up) > 0.5;
             var all = new List<PairExit>();
             foreach (var axis in axes)
@@ -76,7 +92,7 @@ namespace PhysicsOptimizer.Modules
                 bool liftFirst = first <= second;
                 double lift = Math.Min(first, second);
                 int sign = liftFirst ? 1 : -1;
-                if (lift + LiftGap <= pushMeters) all.Add(new PairExit(sign * up.X, sign * up.Y, sign * up.Z, lift, liftFirst, !liftFirst));
+                if (lift + LiftGap <= liftMeters) all.Add(new PairExit(sign * up.X, sign * up.Y, sign * up.Z, lift, liftFirst, !liftFirst));
             }
 
             // Insertion order breaks ties, so an exact overlap keeps its way from one push to the next
@@ -85,6 +101,37 @@ namespace PhysicsOptimizer.Modules
                 if (exits.Count == MaxExits) return;
                 if (!exits.Exists(e => e.IsLift == exit.IsLift && e.X * exit.X + e.Y * exit.Y + e.Z * exit.Z > 0.95)) exits.Add(exit);
             }
+        }
+
+        /// <summary>
+        /// Takes the first way on which both ships have room for their whole push, or else the one that leaves the least to
+        /// clear. Never moves them further than just clear of each other, and lifts one only if it gets all the way.
+        /// </summary>
+        /// <param name="first">The first ship's push in metres, 0 if it must stay. The second's likewise.</param>
+        public static PairMove Choose(IReadOnlyList<PairExit> exits, double first, double second, FreeMeters free)
+        {
+            var best = default(PairMove);
+            double least = double.PositiveInfinity;
+            foreach (PairExit exit in exits)
+            {
+                double apart = exit.Clearance + LiftGap;
+                if (!exit.IsLift) apart = Math.Max(apart, MinApart);
+                double a = exit.MovesFirst ? first : 0.0, b = exit.MovesSecond ? second : 0.0;
+                if (a + b <= 0.0) continue;
+                if (exit.IsLift || a + b > apart) a *= apart / (a + b);
+                double movedA = a > 0.0 ? free(true, (exit.X, exit.Y, exit.Z), a) : 0.0;
+                b = exit.IsLift ? (b > 0.0 ? apart : 0.0) : Math.Min(b, apart - movedA);
+                double movedB = b > 1e-6 ? free(false, (-exit.X, -exit.Y, -exit.Z), b) : 0.0;
+                bool whole = movedA >= a - 1e-6 && movedB >= b - 1e-6;
+                double left = exit.Clearance - movedA - movedB;
+                if (movedA + movedB > 0.0 && left < least && (whole || !exit.IsLift))
+                {
+                    best = new PairMove(exit, movedA, movedB);
+                    least = left;
+                }
+                if (whole) break;
+            }
+            return best;
         }
 
         /// <summary>Hull directions near level stay as they are, along the slope the ship stands on; tilted ones are made level, upright ones dropped.</summary>

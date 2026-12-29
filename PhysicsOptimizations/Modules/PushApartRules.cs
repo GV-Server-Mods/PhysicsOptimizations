@@ -196,6 +196,41 @@ namespace PhysicsOptimizer.Modules
             return maxMeters > 0.0 ? System.Math.Min(meters, maxMeters) : meters;
         }
 
+        /// <summary>A shorter push would not undo the 0.1 to 0.25 m that count as stuck.</summary>
+        public const double MinSizedPushMeters = 0.25;
+        /// <summary>Keeps the free-space check of one push affordable.</summary>
+        public const double MaxSizedPushMeters = 20.0;
+
+        /// <summary>
+        /// Push length for a ship (GVK-Settings#972): one, two, then three times this share of its width. At a tenth, two
+        /// ships up to 100 m wide are apart after three pushes, however deep in each other. No percentage: the fixed length.
+        /// </summary>
+        /// <param name="alone">What it is stuck in stays put. Never less than the fixed length then: that must do for both.</param>
+        public static double ShipPushMeters(double percentOfWidth, double width, double fixedMeters, int attempt, bool alone)
+        {
+            if (percentOfWidth <= 0.0) return fixedMeters;
+            double meters = width * percentOfWidth / 100.0 * System.Math.Min(System.Math.Max(1, attempt), 3);
+            meters = System.Math.Max(MinSizedPushMeters, System.Math.Min(meters, MaxSizedPushMeters));
+            return alone ? System.Math.Max(meters, fixedMeters) : meters;
+        }
+
+        /// <summary>A ship's width: the middle one of its length, width and height. A long ship leaves another sideways.</summary>
+        public static double WidthOf(double x, double y, double z) =>
+            System.Math.Max(System.Math.Min(x, y), System.Math.Min(System.Math.Max(x, y), z));
+
+        /// <summary>
+        /// Fills <paramref name="stops"/> with the places on the way of a push where it is checked for obstacles, the end
+        /// last. The first is no further than a fixed-length push, so a ship close to a wall still gets that much.
+        /// </summary>
+        public static void FillStops(double meters, double firstMeters, double stride, System.Collections.Generic.List<double> stops)
+        {
+            stops.Clear();
+            if (meters <= 0.0) return;
+            double at = firstMeters > 0.0 ? System.Math.Min(firstMeters, stride) : stride;
+            for (; at < meters - 1e-6; at += stride) stops.Add(at);
+            stops.Add(meters);
+        }
+
         /// <summary>How long the heartbeat keeps showing a clanger's last push-apart decision: 30 s.</summary>
         public const ulong VerdictFrames = 1800;
 

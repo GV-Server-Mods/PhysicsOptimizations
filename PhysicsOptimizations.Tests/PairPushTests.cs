@@ -199,9 +199,9 @@ namespace PhysicsOptimizer.Tests
         [Fact]
         public void Only_the_ship_with_locked_landing_gear_stays_put()
         {
-            string push = Method(Source("Modules", "GridDefender.cs"), "private bool TryPushOffShip(");
-            Assert.Contains("HasLockedLandingGear(grid)", push);
-            Assert.DoesNotContain("HasLockedLandingGear(other)", push);
+            string source = Source("Modules", "GridDefender.cs");
+            Assert.Contains("HasLockedLandingGear(grid)", source.Substring(source.IndexOf("private bool MustStay(", StringComparison.Ordinal), 200));
+            Assert.Contains("stayA ? 0.0 : LengthOf(a, stayB), stayB ? 0.0 : LengthOf(b, stayA)", Method(source, "private string PushShipsApart("));
             Assert.DoesNotContain("LandingGear", Method(Source("Modules", "StuckShipWorld.cs"), "public PairHold HoldFor("));
         }
 
@@ -239,8 +239,8 @@ namespace PhysicsOptimizer.Tests
         public void The_free_space_check_has_a_limit_and_then_finds_no_room()
         {
             string source = Source("Modules", "StuckShipWorld.cs");
-            Assert.Contains("_cellTests = 0;", Method(source, "public bool HasRoom("));
-            Assert.Contains("if (++_cellTests > MaxCellTests) return true;", Method(source, "private bool EntersGrid("));
+            Assert.Contains("_cellTests = 0;", Method(source, "private int FreeStops("));
+            Assert.Contains("if (++_cellTests > MaxCellTests) return 0;", Method(source, "private int StopsBeforeGrid("));
         }
 
         [Fact]
@@ -346,7 +346,7 @@ namespace PhysicsOptimizer.Tests
         private static readonly (double X, double Y, double Z)[] Upright = { (1, 0, 0), (0, 1, 0), (0, 0, 1) };
 
         /// <summary>Two level boxes of one size; the first one's centre is at the offset from the second's.</summary>
-        private static List<PairExit> Exits(double length, double height, double width, double dx, double dy, double dz, double push, bool gravity = true)
+        private static List<PairExit> Exits(double length, double height, double width, double dx, double dy, double dz, double lift, bool gravity = true)
         {
             var exits = new List<PairExit>();
             PairExitRules.Find(Upright.Concat(Upright).ToList(), gravity ? (0.0, 1.0, 0.0) : (0.0, 0.0, 0.0), w =>
@@ -354,19 +354,23 @@ namespace PhysicsOptimizer.Tests
                 double half = (Math.Abs(w.X) * length + Math.Abs(w.Y) * height + Math.Abs(w.Z) * width) / 2;
                 double at = w.X * dx + w.Y * dy + w.Z * dz;
                 return new PairSpan(at - half, at + half, -half, half);
-            }, push, exits);
+            }, lift, exits);
             return exits;
         }
+
+        private static PairMove Choose(IReadOnlyList<PairExit> exits, double first, double second) =>
+            PairExitRules.Choose(exits, first, second, (_, way, meters) => meters);
 
         [Fact]
         public void Long_rovers_nose_to_tail_go_sideways_not_forward()
         {
             // '[AKI] Babylon 2', 135 x 35 x 60 m, seen in game 2026-12-27: pushed 52 m lengthwise and still stuck
-            PairExit best = Exits(135, 35, 60, dx: 0.5, dy: 0, dz: 0, push: 4)[0];
+            PairExit best = Exits(135, 35, 60, dx: 0.5, dy: 0, dz: 0, lift: 4)[0];
             Assert.Equal(60, best.Clearance, 6);
             Assert.Equal(1.0, Math.Abs(best.Z), 6);
             Assert.True(best.MovesFirst && best.MovesSecond);
-            Assert.Equal(4.0, best.PushMeters(4));
+            PairMove move = Choose(new[] { best }, 4, 4);
+            Assert.Equal((4.0, 4.0), (move.First, move.Second));
         }
 
         [Fact]
@@ -388,22 +392,23 @@ namespace PhysicsOptimizer.Tests
         [Fact]
         public void Up_counts_only_when_one_push_clears_it_and_moves_the_upper_ship_alone()
         {
-            PairExit lift = Exits(40, 10, 20, 0, dy: 9, 0, push: 1.5)[0];
+            PairExit lift = Exits(40, 10, 20, 0, dy: 9, 0, lift: 1.5)[0];
             Assert.True(lift.IsLift && lift.MovesFirst && lift.Y > 0);
-            Assert.Equal(1.1, lift.PushMeters(1.5), 6);
+            PairMove move = Choose(new[] { lift }, 1.5, 1.5);
+            Assert.Equal((1.1, 0.0), (Math.Round(move.First, 6), move.Second));
 
-            PairExit secondIsUpper = Exits(40, 10, 20, 0, dy: -9, 0, push: 1.5)[0];
+            PairExit secondIsUpper = Exits(40, 10, 20, 0, dy: -9, 0, lift: 1.5)[0];
             Assert.True(secondIsUpper.IsLift && secondIsUpper.MovesSecond && !secondIsUpper.MovesFirst);
             Assert.Equal(-1.0, secondIsUpper.Y, 6); // the second goes the opposite way: up
 
-            Assert.DoesNotContain(Exits(40, 10, 20, 0, 9, 0, push: 1.0), e => e.IsLift);
-            Assert.DoesNotContain(Exits(40, 10, 20, 0, 9, 0, push: 1.0), e => Math.Abs(e.Y) > 0.35);
+            Assert.DoesNotContain(Exits(40, 10, 20, 0, 9, 0, lift: 1.0), e => e.IsLift);
+            Assert.DoesNotContain(Exits(40, 10, 20, 0, 9, 0, lift: 1.0), e => Math.Abs(e.Y) > 0.35);
         }
 
         [Fact]
         public void In_space_any_side_will_do_and_both_ships_move()
         {
-            PairExit best = Exits(40, 10, 20, 1, 0, 0, push: 0.5, gravity: false)[0];
+            PairExit best = Exits(40, 10, 20, 1, 0, 0, lift: 0.5, gravity: false)[0];
             Assert.Equal(1.0, Math.Abs(best.Y), 6);
             Assert.True(best.MovesFirst && best.MovesSecond);
         }
@@ -411,7 +416,7 @@ namespace PhysicsOptimizer.Tests
         [Fact]
         public void Blocked_ways_leave_a_few_others_to_try_shortest_first()
         {
-            List<PairExit> exits = Exits(40, 10, 20, 3, 0, 2, push: 0.5);
+            List<PairExit> exits = Exits(40, 10, 20, 3, 0, 2, lift: 0.5);
             Assert.Equal(PairExitRules.MaxExits, exits.Count);
             Assert.Equal(new[] { 18.0, 22.0, 37.0 }, exits.Select(e => Math.Round(e.Clearance, 6)));
         }
@@ -500,7 +505,10 @@ namespace PhysicsOptimizer.Tests
         [Fact]
         public void Every_ship_push_checks_for_free_space_and_every_hold_reason_is_asked_for()
         {
-            Assert.Contains("HasRoom(grid, other, direction * meters)", Method(Source("Modules", "GridDefender.cs"), "private bool TryPushOffShip("));
+            string push = Method(Source("Modules", "GridDefender.cs"), "private string PushShipsApart(");
+            Assert.Contains("_stuckShipWorld.FreeMeters(first ? a : b, first ? b : a,", push);
+            Assert.Contains("move.First, stayA", push);
+            Assert.Contains("move.Second, stayB", push);
             string holds = Method(Source("Modules", "StuckShipWorld.cs"), "public PairHold HoldFor(");
             foreach (string check in new[] { "AreHeldTogether", "HasStaticMember", "IsHeldByAnotherShip" })
             {

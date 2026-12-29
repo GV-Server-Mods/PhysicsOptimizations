@@ -71,7 +71,7 @@ namespace PhysicsOptimizer.Commands
             sb.AppendLine();
 
             sb.AppendLine("* Active Push-Apart Separation:");
-            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Enabled: {0} (Distance: {1:F2}m after {2} frames)", cfg.EnablePushApart, cfg.PushApartDistance, cfg.PushApartThreshold));
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Enabled: {0} (Ships: {3:F0}% of their width a push, terrain: {1:F2}m, after {2} frames)", cfg.EnablePushApart, cfg.PushApartDistance, cfg.PushApartThreshold, cfg.PushApartSizePercent));
             sb.AppendLine();
             sb.AppendLine("* Vehicle Self-Rescue (!unstuckit):");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Enabled: {0} | Cooldown: {1}s | Combat Cooldown: {2}s | Warmup: {3}s", cfg.EnablePlayerRescue, cfg.PlayerRescueCooldownSeconds, cfg.PlayerRescueCombatCooldownSeconds, cfg.PlayerRescueWarmupSeconds));

@@ -2411,8 +2411,7 @@ namespace PhysicsOptimizer.Modules
             switch (decision.Action)
             {
                 case PairAction.Push:
-                    double meters = PushApartRules.PairPushMeters(config.PushApartDistance, config.PushApartMaxNudgeDistance, decision.Attempt);
-                    string result = PushShipsApart(a, b, meters, decision.Attempt);
+                    string result = PushShipsApart(a, b, config, decision.Attempt);
                     // With a high or no attempt limit this repeats for as long as they stay stuck
                     if (decision.Attempt <= 5 || decision.Attempt % 100 == 0)
                     {
@@ -2481,17 +2480,20 @@ namespace PhysicsOptimizer.Modules
         private string PushOutOfStation(MyCubeGrid ship, MyCubeGrid station, PhysicsOptimizerConfig config, int attempt)
         {
             if (!_pushedOffStation.Add(ship.EntityId)) return "already pushed off another station";
-            double meters = PushApartRules.PairPushMeters(config.PushApartDistance, config.PushApartMaxNudgeDistance, attempt);
-            double reach = StationExitRules.ReachMeters(config.PushApartDistance, config.PushApartMaxNudgeDistance, attempt, config.PushApartMaxAttempts);
+            double width = StuckShipWorld.WidthOf(ship);
+            double LengthOf(int push) => PushApartRules.ShipPushMeters(config.PushApartSizePercent, width, FixedPushMeters(config, push), push, alone: true);
+            double shortMeters = FixedPushMeters(config, attempt);
+            double reach = StationExitRules.ReachMeters(LengthOf, attempt, config.PushApartMaxAttempts);
             Vector3D up = UpAt(ship);
-            bool inside = _stationProbe.FindExits(ship, station, up, meters, reach, _pairExits);
+            bool inside = _stationProbe.FindExits(ship, station, up, shortMeters, reach, _pairExits);
+            double meters = inside ? LengthOf(attempt) : shortMeters;
             foreach (PairExit exit in _pairExits)
             {
                 var direction = new Vector3D(exit.X, exit.Y, exit.Z);
                 double step = StationExitRules.StepMeters(exit, meters);
                 // A ship that only leans on the station must not end up in it; the search tested a lift already
                 MyCubeGrid stuckIn = inside || Vector3D.Dot(direction, up) > 0.9 ? station : null;
-                if (!_stuckShipWorld.HasRoom(ship, stuckIn, direction * step)) continue;
+                if (_stuckShipWorld.FreeMeters(ship, stuckIn, direction, step, shortMeters) < step) continue;
                 EnqueuePush(ship, direction, false, step, AStation);
                 return string.Format(CultureInfo.InvariantCulture, double.IsInfinity(exit.Clearance)
                     ? "pushed {0:F1} m where it touches less, no way clears it" : "pushed {0:F1} m, {1:F1} m to clear that way", step, exit.Clearance);
@@ -2512,42 +2514,46 @@ namespace PhysicsOptimizer.Modules
             NotePushVerdict(decision.Pair.High, verdict);
         }
 
-        /// <summary>Pushes the two apart the shortest way that has free space, both of them where they can move.</summary>
-        private string PushShipsApart(MyCubeGrid a, MyCubeGrid b, double meters, int attempt)
+        private static double FixedPushMeters(PhysicsOptimizerConfig config, int attempt) =>
+            PushApartRules.PairPushMeters(config.PushApartDistance, config.PushApartMaxNudgeDistance, attempt);
+
+        /// <summary>Pushes the two apart the shortest way that has free space, each by a share of its own width, if it can move.</summary>
+        private string PushShipsApart(MyCubeGrid a, MyCubeGrid b, PhysicsOptimizerConfig config, int attempt)
         {
-            StuckShipWorld.FindExits(a, b, UpAt(a), meters, _pairExits);
-            foreach (PairExit exit in _pairExits)
-            {
-                var direction = new Vector3D(exit.X, exit.Y, exit.Z);
-                double step = exit.PushMeters(meters);
-                bool pushedA = exit.MovesFirst && TryPushOffShip(a, b, direction, step, attempt);
-                bool pushedB = exit.MovesSecond && TryPushOffShip(b, a, -direction, step, attempt);
-                if (!pushedA && !pushedB) continue;
-                string who = pushedA && pushedB ? "both" : pushedA ? "the first" : "the second";
-                return string.Format(CultureInfo.InvariantCulture, "{0} {1:F1} m {2}, {3:F0} m to clear that way", who, step, exit.IsLift ? "up" : "sideways or lengthwise", exit.Clearance);
-            }
-            return "neither, no free space around them or landing gear locked";
+            double shortMeters = FixedPushMeters(config, attempt);
+            bool stayA = MustStay(a), stayB = MustStay(b);
+            double LengthOf(MyCubeGrid grid, bool alone) =>
+                PushApartRules.ShipPushMeters(config.PushApartSizePercent, StuckShipWorld.WidthOf(grid), shortMeters, attempt, alone);
+
+            StuckShipWorld.FindExits(a, b, UpAt(a), shortMeters, _pairExits);
+            PairMove move = PairExitRules.Choose(_pairExits, stayA ? 0.0 : LengthOf(a, stayB), stayB ? 0.0 : LengthOf(b, stayA),
+                (first, way, meters) => _stuckShipWorld.FreeMeters(first ? a : b, first ? b : a, new Vector3D(way.X, way.Y, way.Z), meters, shortMeters));
+
+            PairExit exit = move.Exit;
+            var direction = new Vector3D(exit.X, exit.Y, exit.Z);
+            bool any = move.First > 0.0 || move.Second > 0.0;
+            // A lift moves the upper ship only: nothing to say about the other one
+            if (move.First > 0.0 || !any || !exit.IsLift) QueuePushOffShip(a, direction, move.First, stayA, attempt);
+            if (move.Second > 0.0 || !any || !exit.IsLift) QueuePushOffShip(b, -direction, move.Second, stayB, attempt);
+            if (!any) return "neither, no free space around them or landing gear locked";
+            return string.Format(CultureInfo.InvariantCulture, "the first {0:F1} m, the second {1:F1} m {2}, {3:F1} m to clear that way",
+                move.First, move.Second, exit.IsLift ? "up" : "sideways or lengthwise", exit.Clearance);
         }
 
-        /// <summary>Queues a push of the whole build off the ship it is stuck in, if there is free space that way.</summary>
-        private bool TryPushOffShip(MyCubeGrid grid, MyCubeGrid other, Vector3D direction, double meters, int attempt)
-        {
-            if (_pushedOffStation.Contains(grid.EntityId)) return false;
-            // The gear would pull it back or tear off. The other ship can still be moved.
-            if (GridUtils.HasLockedLandingGear(grid))
-            {
-                NotePushVerdict(grid.EntityId, "stuck in another ship, its landing gear is locked, only the other one is pushed");
-                return false;
-            }
-            if (!_stuckShipWorld.HasRoom(grid, other, direction * meters))
-            {
-                NotePushVerdict(grid.EntityId, "stuck in another ship, no free space to push it");
-                return false;
-            }
+        /// <summary>Its gear would pull it back or tear off, or it was just moved off a station. The other ship can still be moved.</summary>
+        private bool MustStay(MyCubeGrid grid) => _pushedOffStation.Contains(grid.EntityId) || GridUtils.HasLockedLandingGear(grid);
 
-            NotePushVerdict(grid.EntityId, string.Format(CultureInfo.InvariantCulture, "pushed {0:F1} m off another ship (attempt {1})", meters, attempt));
-            EnqueuePush(grid, direction, false, meters, AnotherShip);
-            return true;
+        /// <summary>Queues a push of the whole build off the ship it is stuck in.</summary>
+        private void QueuePushOffShip(MyCubeGrid grid, Vector3D direction, double meters, bool mustStay, int attempt)
+        {
+            if (_pushedOffStation.Contains(grid.EntityId)) return;
+            if (meters > 0.0)
+            {
+                NotePushVerdict(grid.EntityId, string.Format(CultureInfo.InvariantCulture, "pushed {0:F1} m off another ship (attempt {1})", meters, attempt));
+                EnqueuePush(grid, direction, false, meters, AnotherShip);
+                return;
+            }
+            NotePushVerdict(grid.EntityId, mustStay ? "stuck in another ship, its landing gear is locked, only the other one is pushed" : "stuck in another ship, no free space to push it");
         }
 
         /// <summary>Keeps the last push-apart decision about a clanging construct for the heartbeat.</summary>

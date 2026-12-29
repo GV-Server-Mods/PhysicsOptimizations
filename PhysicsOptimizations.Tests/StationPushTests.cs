@@ -293,7 +293,7 @@ namespace PhysicsOptimizer.Tests
         [InlineData(1, 1000, 32.0)]
         public void It_looks_no_further_than_the_pushes_left_can_move_it(int attempt, int maxAttempts, double reach)
         {
-            Assert.Equal(reach, StationExitRules.ReachMeters(0.5, 2.0, attempt, maxAttempts), 6);
+            Assert.Equal(reach, StationExitRules.ReachMeters(i => PushApartRules.PairPushMeters(0.5, 2.0, i), attempt, maxAttempts), 6);
         }
 
         [Fact]
@@ -307,7 +307,7 @@ namespace PhysicsOptimizer.Tests
             Assert.Contains("EnqueuePush(ship, ", push);
             Assert.DoesNotContain("EnqueuePush(station", push);
             Assert.Contains("inside || Vector3D.Dot(direction, up) > 0.9 ? station : null", push); // a ship that only leans in may not enter it
-            Assert.Contains("HasRoom(ship, stuckIn, ", push);
+            Assert.Contains("FreeMeters(ship, stuckIn, direction, step, shortMeters) < step) continue;", push);
 
             // One search a tick, however many ships are stuck in stations
             Assert.Contains("while (_dueDecisions.Count > 0 && !searched)", Method(source, "private void UpdateStuckShips("));

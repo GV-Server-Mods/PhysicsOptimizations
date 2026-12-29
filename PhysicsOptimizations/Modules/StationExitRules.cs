@@ -26,11 +26,12 @@ namespace PhysicsOptimizer.Modules
         public delegate int HitsAt((double X, double Y, double Z) way, double meters, bool touching, int limit);
 
         /// <summary>How far the pushes left, this one included, can move the ship. No attempt limit: the full reach.</summary>
-        public static double ReachMeters(double baseMeters, double maxMeters, int attempt, int maxAttempts)
+        /// <param name="lengthOf">The push length for an attempt.</param>
+        public static double ReachMeters(Func<int, double> lengthOf, int attempt, int maxAttempts)
         {
             if (maxAttempts <= 0) return MaxReachMeters;
             double sum = 0.0;
-            for (int i = Math.Max(1, attempt); i <= maxAttempts && sum < MaxReachMeters; i++) sum += PushApartRules.PairPushMeters(baseMeters, maxMeters, i);
+            for (int i = Math.Max(1, attempt); i <= maxAttempts && sum < MaxReachMeters; i++) sum += lengthOf(i);
             return Math.Min(sum, MaxReachMeters);
         }
 
@@ -39,16 +40,17 @@ namespace PhysicsOptimizer.Modules
 
         /// <summary>
         /// Fills <paramref name="exits"/>: the ways that clear the station within reach, shortest first, never through a
-        /// wall. None if the pushes left cannot free it. Never down, and up only when this one push clears it.
+        /// wall. None if the pushes left cannot free it. Never down, and up only when one short lift clears it.
         /// </summary>
+        /// <param name="shortMeters">The fixed push length: the most for a lift and for a ship that only leans in.</param>
         /// <param name="nextWay">Called before each way is searched.</param>
         /// <returns>False if the ship is too shallow in for the sample points to see. It then only leans on the station
         /// and must not enter it anywhere; a way that just leaves it touching less has an endless clearance.</returns>
         public static bool Find(IReadOnlyList<(double X, double Y, double Z)> axes, (double X, double Y, double Z) up,
-            HitsAt hits, double pushMeters, double reachMeters, List<PairExit> exits, Action nextWay = null)
+            HitsAt hits, double shortMeters, double reachMeters, List<PairExit> exits, Action nextWay = null)
         {
             exits.Clear();
-            if (pushMeters <= 0.0) return false;
+            if (reachMeters <= 0.0) return false;
             bool gravity = PairExitRules.Dot(up, up) > 0.5;
             var ways = new List<(double X, double Y, double Z)>();
             foreach (var axis in axes)
@@ -59,13 +61,13 @@ namespace PhysicsOptimizer.Modules
             }
 
             int now = hits(up, 0.0, false, CountAll);
-            if (now == 0) FindOffLeaning(ways, up, gravity, hits, pushMeters, exits, nextWay);
-            else FindOutOf(now, ways, up, gravity, hits, pushMeters, reachMeters, exits, nextWay);
+            if (now == 0) FindOffLeaning(ways, up, gravity, hits, shortMeters, exits, nextWay);
+            else FindOutOf(now, ways, up, gravity, hits, shortMeters, reachMeters, exits, nextWay);
             return now > 0;
         }
 
         private static void FindOutOf(int now, List<(double X, double Y, double Z)> ways, (double X, double Y, double Z) up, bool gravity,
-            HitsAt hits, double pushMeters, double reachMeters, List<PairExit> exits, Action nextWay)
+            HitsAt hits, double shortMeters, double reachMeters, List<PairExit> exits, Action nextWay)
         {
             var found = new List<PairExit>();
             foreach (var way in ways)
@@ -79,7 +81,7 @@ namespace PhysicsOptimizer.Modules
                 }
             }
             nextWay?.Invoke();
-            for (int i = 1; gravity && i * LiftStep + PairExitRules.LiftGap <= pushMeters + 1e-9; i++)
+            for (int i = 1; gravity && i * LiftStep + PairExitRules.LiftGap <= shortMeters + 1e-9; i++)
             {
                 if (hits(up, i * LiftStep, false, 1) > 0) continue;
                 found.Add(new PairExit(up.X, up.Y, up.Z, i * LiftStep, true, false));
@@ -97,7 +99,7 @@ namespace PhysicsOptimizer.Modules
         }
 
         private static void FindOffLeaning(List<(double X, double Y, double Z)> ways, (double X, double Y, double Z) up, bool gravity,
-            HitsAt hits, double pushMeters, List<PairExit> exits, Action nextWay)
+            HitsAt hits, double shortMeters, List<PairExit> exits, Action nextWay)
         {
             int now = hits(up, 0.0, true, CountAll);
             if (now == 0) return;
@@ -107,7 +109,7 @@ namespace PhysicsOptimizer.Modules
             {
                 nextWay?.Invoke();
                 double free = 0.0;
-                for (int i = 1; free == 0.0 && i * LiftStep + PairExitRules.LiftGap <= pushMeters + 1e-9; i++)
+                for (int i = 1; free == 0.0 && i * LiftStep + PairExitRules.LiftGap <= shortMeters + 1e-9; i++)
                 {
                     if (hits(way, i * LiftStep, true, 1) == 0) free = i * LiftStep;
                 }
@@ -117,8 +119,8 @@ namespace PhysicsOptimizer.Modules
                     continue;
                 }
                 if (gravity && way == up) continue;
-                int left = hits(way, pushMeters, true, now);
-                if (left < now && NeverOver(0, way, pushMeters, LeaningSteps, LeaningSteps, hits)) less.Add((new PairExit(way.X, way.Y, way.Z, double.PositiveInfinity, true, false), left));
+                int left = hits(way, shortMeters, true, now);
+                if (left < now && NeverOver(0, way, shortMeters, LeaningSteps, LeaningSteps, hits)) less.Add((new PairExit(way.X, way.Y, way.Z, double.PositiveInfinity, true, false), left));
             }
             exits.AddRange(clear.OrderBy(e => e.Clearance).Concat(less.OrderBy(l => l.Left).Select(l => l.Exit)).Take(PairExitRules.MaxExits));
         }

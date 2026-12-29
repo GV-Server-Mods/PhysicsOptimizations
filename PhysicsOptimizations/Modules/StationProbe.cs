@@ -26,7 +26,7 @@ namespace PhysicsOptimizer.Modules
         private readonly List<(double, double, double)> _others = new List<(double, double, double)>();
 
         /// <returns>False if the ship only leans on the station: it must then not enter it anywhere.</returns>
-        public bool FindExits(MyCubeGrid ship, MyCubeGrid station, Vector3D up, double pushMeters, double reachMeters, List<PairExit> exits)
+        public bool FindExits(MyCubeGrid ship, MyCubeGrid station, Vector3D up, double shortMeters, double reachMeters, List<PairExit> exits)
         {
             exits.Clear();
             GridUtils.GetMechanicalGroupMembers(ship, _ship);
@@ -53,7 +53,7 @@ namespace PhysicsOptimizer.Modules
                 foreach (var (walked, tested, sign) in _near) AddPair(walked, tested, sign, reachMeters, _near.Count);
                 if (_samples.Count == 0) return false;
                 _samples.ShareCells();
-                return StationExitRules.Find(axes, (up.X, up.Y, up.Z), _samples.Hits, pushMeters, reachMeters, exits, _samples.NextWay);
+                return StationExitRules.Find(axes, (up.X, up.Y, up.Z), _samples.Hits, shortMeters, reachMeters, exits, _samples.NextWay);
             }
             finally
             {
