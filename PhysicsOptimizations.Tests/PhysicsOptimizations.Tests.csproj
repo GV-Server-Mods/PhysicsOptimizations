@@ -33,6 +33,8 @@
     <Compile Include="..\PhysicsOptimizations\Modules\CostTally.cs" Link="Linked\CostTally.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\WaterCheckRules.cs" Link="Linked\WaterCheckRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\WaterTrimRules.cs" Link="Linked\WaterTrimRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\WaterSea.cs" Link="Linked\WaterSea.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\WaveNoise.cs" Link="Linked\WaveNoise.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\CostReport.cs" Link="Linked\CostReport.cs" />
   </ItemGroup>
 

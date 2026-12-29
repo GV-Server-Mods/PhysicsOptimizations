@@ -62,6 +62,7 @@ namespace PhysicsOptimizer.Config
         private bool _enableWaterDryLandSkip = false;
         private bool _enableWaterShipDamageLimit = true;
         private bool _enableWaterHalfRateShips = false;
+        private bool _enableWaterFastCheck = false;
 
         // --- Module 4: Subgrid Constraints ---
         private bool _enableSubgridStabilizer = true;
@@ -462,6 +463,7 @@ namespace PhysicsOptimizer.Config
         public bool EnableWaterDryLandSkip { get => _enableWaterDryLandSkip; set => SetValue(ref _enableWaterDryLandSkip, value); }
         public bool EnableWaterShipDamageLimit { get => _enableWaterShipDamageLimit; set => SetValue(ref _enableWaterShipDamageLimit, value); }
         public bool EnableWaterHalfRateShips { get => _enableWaterHalfRateShips; set => SetValue(ref _enableWaterHalfRateShips, value); }
+        public bool EnableWaterFastCheck { get => _enableWaterFastCheck; set => SetValue(ref _enableWaterFastCheck, value); }
 
         // --- Vanilla Trim ---
         public bool EnableVanillaTrim { get => _enableVanillaTrim; set => SetValue(ref _enableVanillaTrim, value); }

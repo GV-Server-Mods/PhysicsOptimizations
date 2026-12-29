@@ -20,7 +20,7 @@ namespace PhysicsOptimizer.Modules
     /// <summary>
     /// Cuts what Water Mod (Workshop 2200451495) spends on grids its physics cannot move (stations, and grids no water can
     /// reach), and how often it goes through a ship's blocks. One prefix decides, per grid and tick, whether the mod's own
-    /// update runs and whether that update may check the blocks. It never replaces a calculation.
+    /// update runs and whether that update may check the blocks. Doing the check itself is <see cref="WaterFastCheck"/>'s part.
     /// The patch exists only while a switch is on in a world with a Water Mod version it knows, and Water Mod's fields are
     /// always left as the mod itself could have set them, so taking the patch off restores it within 15 ticks.
     /// Game thread only: the mod updates its grids from its session component.
@@ -37,6 +37,7 @@ namespace PhysicsOptimizer.Modules
         private static bool _shipLimit;
         private static bool _halfRate;
         private static StationSchedule _schedule;
+        private static Type _gridClass;
         private static readonly Dictionary<MyCubeGrid, StationPace> Paces = new();
         private static readonly Dictionary<MyCubeGrid, ShipPace> ShipPaces = new();
         private static readonly WaterLevel Level = new();
@@ -62,12 +63,14 @@ namespace PhysicsOptimizer.Modules
         private volatile string _status = "Not running.";
         private volatile string _shipLimitStatus = "Not running.";
         private volatile string _halfRateStatus = "Not running.";
+        private volatile string _fastCheckStatus = "Not running.";
 
         public string Name => "Water Mod";
         public bool IsEnabled => AnyWanted(_plugin?.Config);
         public string StatusText => _status;
         public string ShipLimitStatusText => _shipLimitStatus;
         public string HalfRateStatusText => _halfRateStatus;
+        public string FastCheckStatusText => _fastCheckStatus;
 
         /// <summary>For the cost report: the update that just ended was skipped.</summary>
         internal static bool LastSkipped { get; private set; }
@@ -83,14 +86,15 @@ namespace PhysicsOptimizer.Modules
         private static bool DryLandWanted(PhysicsOptimizerConfig cfg) => Master(cfg) && cfg.EnableWaterDryLandSkip;
         private static bool ShipLimitWanted(PhysicsOptimizerConfig cfg) => Master(cfg) && cfg.EnableWaterShipDamageLimit;
         private static bool HalfRateWanted(PhysicsOptimizerConfig cfg) => Master(cfg) && cfg.EnableWaterHalfRateShips;
-        private static bool AnyWanted(PhysicsOptimizerConfig cfg) => StationsWanted(cfg) || DryLandWanted(cfg) || ShipLimitWanted(cfg) || HalfRateWanted(cfg);
+        private static bool FastCheckWanted(PhysicsOptimizerConfig cfg) => Master(cfg) && cfg.EnableWaterFastCheck;
+        private static bool AnyWanted(PhysicsOptimizerConfig cfg) => StationsWanted(cfg) || DryLandWanted(cfg) || ShipLimitWanted(cfg) || HalfRateWanted(cfg) || FastCheckWanted(cfg);
 
         /// <summary>What was in force, for the cost report.</summary>
         internal static string Describe()
         {
             if (_ctx == null) return "Physics Optimizer changes nothing here: its Water Mod switches are off or inactive.";
-            return string.Format(CultureInfo.InvariantCulture, "Physics Optimizer: station block checks {0}, dry land skip {1}, ship damage check limit {2}, large ships at {3} rate.",
-                _stations ? $"every {_schedule.IntervalTicks / StationSchedule.LightTicks} s" : "as Water Mod does them", _dryLand ? "on" : "off", _shipLimit ? "on" : "off", _halfRate ? "half" : "full");
+            return string.Format(CultureInfo.InvariantCulture, "Physics Optimizer: station block checks {0}, dry land skip {1}, ship damage check limit {2}, large ships at {3} rate, faster block check {4}.",
+                _stations ? $"every {_schedule.IntervalTicks / StationSchedule.LightTicks} s" : "as Water Mod does them", _dryLand ? "on" : "off", _shipLimit ? "on" : "off", _halfRate ? "half" : "full", WaterFastCheck.IsOn ? "on" : "off");
         }
 
         public void Init(PhysicsOptimizerPlugin plugin) => _plugin = plugin;
@@ -110,6 +114,7 @@ namespace PhysicsOptimizer.Modules
             if (entity is not MyCubeGrid grid) return;
             Paces.Remove(grid);
             ShipPaces.Remove(grid);
+            WaterFastCheck.Forget(grid);
         }
 
         public void RefreshStatus()
@@ -117,6 +122,7 @@ namespace PhysicsOptimizer.Modules
             OnPropertyChanged(nameof(StatusText));
             OnPropertyChanged(nameof(ShipLimitStatusText));
             OnPropertyChanged(nameof(HalfRateStatusText));
+            OnPropertyChanged(nameof(FastCheckStatusText));
         }
 
         /// <summary>Every tick, between world updates, whatever the switches say.</summary>
@@ -126,6 +132,7 @@ namespace PhysicsOptimizer.Modules
             Drive(cfg);
             _shipLimitStatus = SwitchStatus(ShipLimitWanted(cfg), _shipLimitStatus);
             _halfRateStatus = SwitchStatus(HalfRateWanted(cfg), _halfRateStatus);
+            _fastCheckStatus = SwitchStatus(FastCheckWanted(cfg), WaterFastCheck.StatusText);
         }
 
         /// <summary>Keeps the numbers of the last second while the switch works.</summary>
@@ -133,7 +140,7 @@ namespace PhysicsOptimizer.Modules
         {
             if (!wanted) return "Off.";
             if (_ctx == null) return "On, but Water Mod is not patched now: see the line above.";
-            return latest.StartsWith("Active", StringComparison.Ordinal) ? latest : "Active.";
+            return latest.StartsWith("Active", StringComparison.Ordinal) || latest.StartsWith("Switched itself off", StringComparison.Ordinal) ? latest : "Active.";
         }
 
         private void Drive(PhysicsOptimizerConfig cfg)
@@ -170,6 +177,7 @@ namespace PhysicsOptimizer.Modules
             _shipLimit = ShipLimitWanted(cfg);
             _halfRate = HalfRateWanted(cfg);
             if (!_halfRate && ShipPaces.Count > 0) ShipPaces.Clear();
+            WaterFastCheck.Drive(FastCheckWanted(cfg), _patches, _gridClass);
             Sample();
         }
 
@@ -231,6 +239,7 @@ namespace PhysicsOptimizer.Modules
                 pattern.Suffixes.Add(typeof(WaterTrim).GetMethod(nameof(GridUpdateEnds), Any));
                 _patches.Commit();
                 _ctx = ctx;
+                _gridClass = type;
                 _failure = null;
                 _updates = _skipped = _updatesBefore = _skippedBefore = 0;
                 _requestsHeld = _checksHalved = _requestsHeldBefore = _checksHalvedBefore = 0;
@@ -253,6 +262,8 @@ namespace PhysicsOptimizer.Modules
             Paces.Clear();
             ShipPaces.Clear();
             Level.Forget();
+            WaterFastCheck.Release();
+            _gridClass = null;
             LastSkipped = LastCheckDue = LastCheckHeld = false;
             if (_ctx == null) return;
             Free(_ctx);
@@ -375,9 +386,10 @@ namespace PhysicsOptimizer.Modules
             return false;
         }
 
-        /// <summary>Puts the grid's own interval back after a check that stood for more ticks.</summary>
-        private static void GridUpdateEnds(ref int __field__nextRecalculate, ref int __field__recalculateFrequency)
+        /// <summary>After WaterPhysicsComponentGrid.UpdateAfter1: puts the grid's own interval back when a check stood for more ticks.</summary>
+        private static void GridUpdateEnds(MyGameLogicComponent __instance, ref int __field__nextRecalculate, ref int __field__recalculateFrequency)
         {
+            WaterFastCheck.UpdateEnds(__instance);
             if (_ownInterval < 0) return;
             __field__recalculateFrequency = _ownInterval;
             if (__field__nextRecalculate > _ownInterval) __field__nextRecalculate = _ownInterval;

@@ -796,6 +796,21 @@
                                                                 <TextBlock Text="{Binding WaterTrim.HalfRateStatusText, Mode=OneWay}"
                                                                            Foreground="#EEEEEE"
                                                                            FontSize="11"
+                                                                           Margin="16,0,0,10"
+                                                                           TextWrapping="Wrap"/>
+                                                                <CheckBox Content="Do the block checks here, faster"
+                                                                           IsChecked="{Binding Config.EnableWaterFastCheck}"
+                                                                           FontWeight="SemiBold"
+                                                                           Margin="0,0,0,2"
+                                                                           ToolTip="Water Mod works out the waves at every block of a grid. This does the same check and works out the waves only at blocks near the waterline. Works with all the switches above. Changes at once, no restart."/>
+                                                                <TextBlock Text="Lift, damage and blocks switching off in water stay the same. Water Mod still does some of the checks itself: if one ever differs, this switches itself off and says so below."
+                                                                           Foreground="#9CA3AF"
+                                                                           FontSize="11"
+                                                                           Margin="16,0,0,2"
+                                                                           TextWrapping="Wrap"/>
+                                                                <TextBlock Text="{Binding WaterTrim.FastCheckStatusText, Mode=OneWay}"
+                                                                           Foreground="#EEEEEE"
+                                                                           FontSize="11"
                                                                            Margin="16,0,0,4"
                                                                            TextWrapping="Wrap"/>
                                                         </StackPanel>

@@ -23,6 +23,9 @@ namespace PhysicsOptimizer.Modules
         /// <summary>Water Mod 3.25.</summary>
         public const string KnownFingerprint = "713edbc8931952ed";
 
+        /// <summary>Water Mod 3.25, <see cref="FastCheckMethods"/> with their conditions.</summary>
+        public const string KnownFastCheckFingerprint = "e850cdcd20c9501d";
+
         private const BindingFlags Declared = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
         /// <summary>Everything the station and dry land rules rest on: when a check runs, what it does, and how high the water is.</summary>
@@ -35,20 +38,34 @@ namespace PhysicsOptimizer.Modules
             new[] { "Jakaria.Utils.WaterUtils", "CalculateUpdateFrequency" }
         };
 
+        /// <summary>What WaterFastCheck does in Water Mod's place. A change that only shows here stops only that.</summary>
+        internal static readonly string[][] FastCheckMethods =
+        {
+            new[] { GridClass, "UpdateAfter1", "CanCrushBlock", "RecalculateAirtightness" },
+            new[] { "Jakaria.Components.WaterComponent", "GetDepthGlobal", "GetDepthLocal", "GetDepthSquaredGlobal", "GetDepthSquaredLocal", "GetClosestSurfacePointFromNormalLocal", "NormalizeFixed" },
+            new[] { "Jakaria.SessionComponents.BlockDamageComponent", "DoDamage" },
+            new[] { "FastNoiseLite", "GetNoise" }
+        };
+
         public static Type FindGridClass(IEnumerable<Assembly> modAssemblies) =>
             modAssemblies.Select(a => a?.GetType(GridClass, false)).FirstOrDefault(t => t != null);
 
-        public static string Fingerprint(Assembly mod)
+        public static string Fingerprint(Assembly mod) => Fingerprint(mod, Methods, false);
+
+        public static string FastCheckFingerprint(Assembly mod) => Fingerprint(mod, FastCheckMethods, true);
+
+        /// <param name="conditions">Tell "and" from "or" and "less" from "more" too.</param>
+        private static string Fingerprint(Assembly mod, string[][] methods, bool conditions)
         {
             var text = new StringBuilder();
-            foreach (string[] entry in Methods)
+            foreach (string[] entry in methods)
             {
                 Type type = mod.GetType(entry[0], false) ?? throw new MissingMemberException("this version has no " + entry[0]);
                 foreach (string name in entry.Skip(1))
                 {
                     MethodBase[] parts = Parts(type, name).ToArray();
                     if (parts.Length == 0) throw new MissingMethodException($"this version has no {type.Name}.{name}");
-                    foreach (MethodBase part in parts) Describe(part, text.Append('\n').Append(name).Append(':'));
+                    foreach (MethodBase part in parts) Describe(part, text.Append('\n').Append(name).Append(':'), conditions);
                 }
             }
             using SHA256 sha = SHA256.Create();
@@ -64,7 +81,7 @@ namespace PhysicsOptimizer.Modules
                 .OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => m.GetParameters().Length);
         }
 
-        private static void Describe(MethodBase method, StringBuilder text)
+        private static void Describe(MethodBase method, StringBuilder text, bool conditions)
         {
             var uses = new List<string>();
             foreach (MsilInstruction instruction in PatchUtilities.ReadInstructions(method))
@@ -87,11 +104,18 @@ namespace PhysicsOptimizer.Modules
                 string op = instruction.OpCode.Name;
                 if (op.StartsWith("ldc.", StringComparison.Ordinal)) uses.Add("#" + Number(instruction));
                 else if (Arithmetic.Contains(instruction.OpCode)) uses.Add(op);
+                // A long and a short jump are the same condition
+                else if (conditions && (instruction.OpCode.FlowControl == FlowControl.Cond_Branch || Logic.Contains(instruction.OpCode))) uses.Add(op.EndsWith(".s", StringComparison.Ordinal) ? op.Substring(0, op.Length - 2) : op);
             }
             foreach (string use in uses) text.Append(use).Append(' ');
         }
 
         private static readonly HashSet<OpCode> Arithmetic = new() { OpCodes.Add, OpCodes.Sub, OpCodes.Mul, OpCodes.Div, OpCodes.Rem, OpCodes.Neg };
+
+        private static readonly HashSet<OpCode> Logic = new()
+        {
+            OpCodes.Ceq, OpCodes.Cgt, OpCodes.Cgt_Un, OpCodes.Clt, OpCodes.Clt_Un, OpCodes.And, OpCodes.Or, OpCodes.Xor, OpCodes.Not, OpCodes.Shl, OpCodes.Shr, OpCodes.Shr_Un
+        };
 
         /// <summary>The number a ldc instruction loads.</summary>
         private static string Number(MsilInstruction instruction) => instruction.Operand switch

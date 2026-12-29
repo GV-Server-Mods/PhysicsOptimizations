@@ -89,6 +89,7 @@ namespace PhysicsOptimizer.Commands
             sb.AppendLine("  - " + (Plugin.WaterTrim?.StatusText ?? "Not running."));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Ship Damage Check Limit: {0}. {1}", cfg.EnableWaterShipDamageLimit, Plugin.WaterTrim?.ShipLimitStatusText));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Large Ships at Half Rate: {0}. {1}", cfg.EnableWaterHalfRateShips, Plugin.WaterTrim?.HalfRateStatusText));
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Faster Block Check: {0}. {1}", cfg.EnableWaterFastCheck, Plugin.WaterTrim?.FastCheckStatusText));
             sb.AppendLine();
             sb.AppendLine("* Keen Fixes & Timer Limit (since plugin load):");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Palette Guard: {0} ({1} refused) | Mod Update Check: {2} ({3} found) | Refinery Queue Trim: {4} ({5} skipped)", cfg.EnableColorPaletteGuard, Modules.KeenFixes.PaletteRequestsRefused, cfg.EnableModUpdateCheckFix, Modules.KeenFixes.StaleModsFound, cfg.EnableRefineryQueueTrim, Modules.KeenFixes.RefineryBroadcastsSkipped));
@@ -384,13 +385,17 @@ namespace PhysicsOptimizer.Commands
                     cfg.EnableWaterHalfRateShips = !cfg.EnableWaterHalfRateShips;
                     stateMsg = string.Format(CultureInfo.InvariantCulture, "Water Mod half rate for large ships is now {0}.", cfg.EnableWaterHalfRateShips ? "ENABLED" : "DISABLED");
                     break;
+                case "waterfastcheck":
+                    cfg.EnableWaterFastCheck = !cfg.EnableWaterFastCheck;
+                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Water Mod faster block check is now {0}.", cfg.EnableWaterFastCheck ? "ENABLED" : "DISABLED");
+                    break;
                 case "trim":
                 case "vanillatrim":
                     cfg.EnableVanillaTrim = !cfg.EnableVanillaTrim;
                     stateMsg = string.Format(CultureInfo.InvariantCulture, "Vanilla Trim is now {0} (turret trim at once, skipped components and encounter density at the next restart).", cfg.EnableVanillaTrim ? "ENABLED" : "DISABLED");
                     break;
                 default:
-                    Context.Respond(string.Format(CultureInfo.InvariantCulture, "Unknown setting '{0}'. Valid options: all, wheels, mask, parkedsleep, sleep, ore, subgridstabilizer, subgrids, utilitymask, toi, defender, speedthresholds, discretelarge, discretesmall, pmw, armor, pushapart, pushstation, rescue, normal, voxelarbdebug, thruster, thrustermode, cutout, debug, telemetry, wheelpushapart, wheelstabilizer, serverconvert, palette, modupdate, refineryqueue, timerlimit, trees, trim, waterstations, waterdryland, waterships, waterhalfrate.", featureName));
+                    Context.Respond(string.Format(CultureInfo.InvariantCulture, "Unknown setting '{0}'. Valid options: all, wheels, mask, parkedsleep, sleep, ore, subgridstabilizer, subgrids, utilitymask, toi, defender, speedthresholds, discretelarge, discretesmall, pmw, armor, pushapart, pushstation, rescue, normal, voxelarbdebug, thruster, thrustermode, cutout, debug, telemetry, wheelpushapart, wheelstabilizer, serverconvert, palette, modupdate, refineryqueue, timerlimit, trees, trim, waterstations, waterdryland, waterships, waterhalfrate, waterfastcheck.", featureName));
                     return;
             }
 

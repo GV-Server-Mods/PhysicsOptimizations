@@ -172,7 +172,7 @@ namespace PhysicsOptimizer.Modules
         public const int RefreshTicks = 10;
 
         /// <summary>Water Mod's wave noise stays within -1 to 1; this leaves room.</summary>
-        private const double NoiseLimit = 1.25;
+        internal const double NoiseLimit = 1.25;
         private const double Margin = 1.0;
 
         /// <summary>Distance from the planet's centre that no wave can pass.</summary>
