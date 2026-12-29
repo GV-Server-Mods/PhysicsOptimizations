@@ -62,7 +62,7 @@ namespace PhysicsOptimizer.Tests
         [InlineData(0.30f)]
         [InlineData(1.00f)]
         [InlineData(0f)]
-        public void Every_contact_push_apart_would_act_on_keeps_the_ship_awake(float pushApartDepth)
+        public void Every_depth_push_apart_acts_on_counts_as_deep(float pushApartDepth)
         {
             // Push-apart rescues a hull pressed in to its embedded depth (any penetration when it is 0),
             // and a hull with its centre in rock pressed in to 0.10 m. Whatever the quiet depth is set to,
@@ -90,8 +90,71 @@ namespace PhysicsOptimizer.Tests
         public void A_gap_is_never_deep() => Assert.False(SleepContactRules.IsDeep(0.02f, 0f));
 
         [Fact]
-        public void Hard_contact_is_remembered_across_a_whole_sleep_check() =>
-            Assert.True(SleepContactRules.HardContactFrames >= 60, "the sleep check runs every 60 frames");
+        public void Hard_contact_is_remembered_across_a_whole_sleep_check()
+        {
+            // The sleep check runs every 60 frames: a stamp just after one check is still there at the next
+            const ulong stamped = 1001;
+            Assert.True(SleepContactRules.IsWithin(stamped, stamped + 59, SleepContactRules.HardContactFrames));
+            Assert.True(SleepContactRules.IsWithin(stamped, stamped + 60, SleepContactRules.HardContactFrames));
+            Assert.False(SleepContactRules.IsWithin(stamped, stamped + 61, SleepContactRules.HardContactFrames));
+            Assert.False(SleepContactRules.IsWithin(stamped, stamped - 1, SleepContactRules.HardContactFrames));
+        }
+
+        /// <summary>The game tells the warm-up every frame from <paramref name="from"/> to <paramref name="to"/>.</summary>
+        private static void Frames(QuietWarmUp warmUp, bool noting, ulong from, ulong to)
+        {
+            for (ulong frame = from; frame <= to; frame++) warmUp.Observe(noting, frame);
+        }
+
+        [Fact]
+        public void Switched_on_the_quiet_rule_waits_a_whole_contact_window()
+        {
+            // No deep or moving contact is noted before the switch: a stuck ship has none yet when it goes on
+            var warmUp = new QuietWarmUp();
+            Frames(warmUp, false, 1000, 1059);
+            Assert.False(warmUp.Ready(1060));
+            Frames(warmUp, true, 1060, 1119);
+            Assert.False(warmUp.Ready(1119));
+            Frames(warmUp, true, 1120, 1120);
+            Assert.True(warmUp.Ready(1120));
+            Assert.True(warmUp.Ready(1121));
+        }
+
+        [Fact]
+        public void Switched_off_and_on_again_the_quiet_rule_waits_again()
+        {
+            var warmUp = new QuietWarmUp();
+            Frames(warmUp, true, 1000, 1100);
+            Assert.True(warmUp.Ready(1100));
+            Frames(warmUp, false, 1101, 1101);
+            Assert.False(warmUp.Ready(1101));
+            Frames(warmUp, true, 1102, 1150);
+            Assert.False(warmUp.Ready(1150));
+            Frames(warmUp, true, 1151, 1162);
+            Assert.True(warmUp.Ready(1162));
+        }
+
+        [Fact]
+        public void After_the_master_switch_was_off_the_quiet_rule_waits_again()
+        {
+            // The plugin's update does not run with the master switch off, and nothing is noted meanwhile
+            var warmUp = new QuietWarmUp();
+            Frames(warmUp, true, 1000, 1100);
+            Assert.False(warmUp.Ready(1300));
+            Frames(warmUp, true, 1300, 1359);
+            Assert.False(warmUp.Ready(1359));
+            Frames(warmUp, true, 1360, 1360);
+            Assert.True(warmUp.Ready(1360));
+        }
+
+        [Fact]
+        public void Sleep_checks_pausing_do_not_restart_the_wait()
+        {
+            // Noting goes on while every grid is moving and no sleep check asks
+            var warmUp = new QuietWarmUp();
+            Frames(warmUp, true, 1000, 1500);
+            Assert.True(warmUp.Ready(1501));
+        }
 
         [Fact]
         public void Only_terrain_reasons_count_as_terrain()
@@ -157,6 +220,18 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal("900 blocks  Hauler (1), large ship grid: piloted or on autopilot", lines[at + 1].Trim());
             Assert.Contains("Buggy (3)", lines[at + 2]);
             Assert.Equal(at + 3, lines.Count);
+        }
+
+        [Fact]
+        public void Grid_names_stay_on_one_line_of_the_report()
+        {
+            var tally = new AwakeTally();
+            tally.AddGrid(1, "Ore\nHauler `2`", 900, AwakeKind.LargeShip, AwakeReason.Piloted);
+            tally.AddGrid(2, null, 10, AwakeKind.SmallShip, AwakeReason.Moving);
+            tally.AddGrid(3, "\uE001", 5, AwakeKind.SmallShip, AwakeReason.Moving);
+            Assert.Equal("Ore Hauler 2", tally.Grids[0].Name);
+            Assert.Equal("(no name)", tally.Grids[1].Name);
+            Assert.Equal("(no name)", tally.Grids[2].Name);
         }
 
         [Fact]

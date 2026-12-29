@@ -70,6 +70,9 @@ namespace PhysicsOptimizer.Modules
             return Math.Min(limit, pushApartEmbeddedDepth > 0f ? pushApartEmbeddedDepth : 0.001f);
         }
 
+        /// <summary>Stamped at <paramref name="last"/>, and no more than <paramref name="window"/> frames before <paramref name="now"/>.</summary>
+        public static bool IsWithin(ulong last, ulong now, ulong window) => now >= last && now - last <= window;
+
         /// <summary>Pressed in at least <paramref name="deepMeters"/>. Havok distance below 0 is penetration.</summary>
         public static bool IsDeep(float havokDistance, float deepMeters) => havokDistance < 0f && -havokDistance >= deepMeters;
 
@@ -136,6 +139,35 @@ namespace PhysicsOptimizer.Modules
         }
     }
 
+    /// <summary>
+    /// Deep and moving contact is noted only while the switches allow it. Until they have allowed it for a whole contact
+    /// window, a ship stuck in the rock has no such notes yet, so the old any-contact rule decides. Told every frame whether
+    /// noting is on; a gap in the frames (the master switch off) starts the wait over. Game thread.
+    /// </summary>
+    public sealed class QuietWarmUp
+    {
+        /// <summary>Frames the game may skip between two updates without it counting as a gap.</summary>
+        public const ulong AllowedGapFrames = 10;
+
+        private ulong _since;
+        private ulong _seen;
+
+        public void Observe(bool noting, ulong now)
+        {
+            if (!noting || now == 0)
+            {
+                _since = 0;
+                return;
+            }
+            if (_since == 0 || !SleepContactRules.IsWithin(_seen, now, AllowedGapFrames)) _since = now;
+            _seen = now;
+        }
+
+        /// <summary>Deep and moving contact has been noted for a whole window, up to now.</summary>
+        public bool Ready(ulong now) =>
+            _since != 0 && SleepContactRules.IsWithin(_seen, now, AllowedGapFrames) && now - _since >= SleepContactRules.HardContactFrames;
+    }
+
     /// <summary>One awake grid in the awake list.</summary>
     public sealed class AwakeGrid
     {
@@ -168,7 +200,9 @@ namespace PhysicsOptimizer.Modules
         public bool AddGrid(long id, string name, int blocks, AwakeKind kind, AwakeReason reason)
         {
             if (!_seen.Add(id)) return false;
-            Grids.Add(new AwakeGrid { Id = id, Name = name, Blocks = blocks, Kind = kind, Reason = reason });
+            // Player names go into the Server Costs report and chat: the report's cleaning keeps them on one line
+            string clean = CostReport.Clean(name);
+            Grids.Add(new AwakeGrid { Id = id, Name = clean.Length > 0 ? clean : "(no name)", Blocks = blocks, Kind = kind, Reason = reason });
             return true;
         }
 

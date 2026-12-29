@@ -378,6 +378,16 @@ namespace PhysicsOptimizer.Modules
             return touching ? AwakeReason.TerrainContact : AwakeReason.None;
         }
 
+        /// <summary>Still enough to sleep, by the sleep check's limits. Parked rovers jitter on their suspension and get the rover limits.</summary>
+        private static bool IsStill(MyCubeGrid grid, PhysicsOptimizerConfig config, out bool isParkedRover)
+        {
+            var wheelSystem = grid.GridSystems?.WheelSystem;
+            isParkedRover = wheelSystem != null && wheelSystem.WheelCount > 0 && wheelSystem.HandBrake;
+            float lin = isParkedRover ? Math.Max(0f, config.RoverSleepLinearThreshold) : config.SleepLinearVelocityThreshold;
+            float ang = isParkedRover ? Math.Max(0f, config.RoverSleepAngularThreshold) : config.SleepAngularVelocityThreshold;
+            return grid.Physics.LinearVelocity.LengthSquared() <= lin * lin && grid.Physics.AngularVelocity.LengthSquared() <= ang * ang;
+        }
+
         private static void CountTerrainBlock(AwakeReason reason, ref int deep, ref int moving, ref int rescue)
         {
             if (reason == AwakeReason.DeepTerrainContact) deep++;
@@ -648,19 +658,33 @@ namespace PhysicsOptimizer.Modules
             int sleptCount = 0;
             try
             {
+                var config = _plugin.Config;
                 var entities = MyEntities.GetEntities();
                 foreach (var entity in entities)
                 {
                     if (entity is MyCubeGrid grid && !grid.IsStatic && !grid.MarkedForClose && grid.Physics?.RigidBody != null)
                     {
+                        // The same tests as the sleep check, without the wait. Moving craft stay awake: quiet contact says
+                        // nothing about a rover rolling along or a ship sliding over the ground.
                         if (!IsGridPiloted(grid) && grid.Physics.RigidBody.IsActive
                             && !GridDefender.IsWheelSubgrid(grid, out _) // wheels follow the chassis island
                             && !ConcealedHold.IsHeld(grid.EntityId)
+                            && IsStill(grid, config, out bool isParkedRover)
                             && IsGridSafelySupportedOrNotInGravity(grid)
-                            && TerrainVerdict(grid, false, _plugin.Config.EnableQuietTerrainSleep) == AwakeReason.None
+                            && TerrainVerdict(grid, isParkedRover, config.EnableQuietTerrainSleep) == AwakeReason.None
                             && _support.IsHeldUp(grid))
                         {
+                            bool touchingTerrain = isParkedRover ? GridDefender.HadRecentOwnVoxelContact(grid.EntityId) : GridDefender.HadRecentVoxelContact(grid.EntityId);
                             ForceDeactivate(grid);
+                            // Tracked like the sleep check's own: the check wakes it if it starts moving, and stats count it
+                            var tracker = _trackers.GetOrAdd(grid.EntityId, _ => new() { GridEntityId = grid.EntityId, GridRef = new(grid) });
+                            tracker.IsForcedSleep = true;
+                            tracker.SleptAsParkedRover = isParkedRover;
+                            tracker.SleptOnTerrain = touchingTerrain;
+                            tracker.Reason = AwakeReason.None;
+                            tracker.SleptAtSimFrame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
+                            tracker.WakeLogged = false;
+                            if (touchingTerrain) _quietTerrainSleepsTotal++;
                             sleptCount++;
                             _plugin.Telemetry?.IncrementForcedSleepEvents();
                         }

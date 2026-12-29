@@ -20,7 +20,10 @@ namespace PhysicsOptimizer.Modules
         public static AwakeTally Take(RigidBodySleep sleep)
         {
             var tally = new AwakeTally();
-            foreach (object world in MyPhysics.Clusters.GetList())
+            // No physics while a world loads or unloads
+            var clusters = MyPhysics.Clusters?.GetList();
+            if (clusters == null) return tally;
+            foreach (object world in clusters)
             {
                 if (world is not HkWorld havok) continue;
                 tally.Clusters++;
@@ -32,7 +35,7 @@ namespace PhysicsOptimizer.Modules
                         AwakeKind kind = KindOf(grid);
                         tally.AddBody(kind);
                         AwakeReason reason = sleep != null ? sleep.ReasonFor(grid) : AwakeReason.SleepOff;
-                        tally.AddGrid(grid.EntityId, grid.DisplayName ?? "(no name)", grid.BlocksCount, kind, reason);
+                        tally.AddGrid(grid.EntityId, grid.DisplayName, grid.BlocksCount, kind, reason);
                     }
                     else if (entity is MyCharacter) tally.AddBody(AwakeKind.Character);
                     else if (entity is MyFloatingObject) tally.AddBody(AwakeKind.FloatingObject);
