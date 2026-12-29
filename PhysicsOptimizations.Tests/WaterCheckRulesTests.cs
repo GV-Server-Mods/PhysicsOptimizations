@@ -75,5 +75,18 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal((2L, 1L, 7L, 1L), (stations.Updates, stations.Skipped, stations.Time, stations.Checks));
             Assert.Equal(1, a.Skipped);
         }
+
+        [Fact]
+        public void A_check_put_off_is_an_update_without_a_check()
+        {
+            var costs = new WaterCosts();
+            var a = new WaterGridCounts { EntityId = 1, Kind = WaterGridKind.LargeShip };
+            costs.AddHeld(a, 2);
+            costs.Add(a, WaterCheck.BlocksLost, 5, 10);
+            WaterCounts ships = costs.Kind(WaterGridKind.LargeShip);
+            Assert.Equal((2L, 1L, 7L, 1L), (ships.Updates, ships.Held, ships.Time, ships.Checks));
+            costs.Clear();
+            Assert.Equal(0, ships.Held);
+        }
     }
 }

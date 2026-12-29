@@ -80,6 +80,8 @@ namespace PhysicsOptimizer.Modules
         public long Updates;
         /// <summary>Updates WaterTrim kept from running. Their time is what deciding that took.</summary>
         public long Skipped;
+        /// <summary>Updates that ran without their block check, because WaterTrim put it off.</summary>
+        public long Held;
         public long Time;
         public long Checks;
         public long CheckTime;
@@ -114,9 +116,15 @@ namespace PhysicsOptimizer.Modules
             Time += time;
         }
 
+        public void AddHeld(long time)
+        {
+            Add(WaterCheck.None, time, 0);
+            Held++;
+        }
+
         public virtual void Clear()
         {
-            Updates = Skipped = Time = Checks = CheckTime = BlocksChecked = 0;
+            Updates = Skipped = Held = Time = Checks = CheckTime = BlocksChecked = 0;
             LostChecks = LostCheckTime = AddedChecks = OtherForcedChecks = 0;
         }
     }
@@ -156,6 +164,12 @@ namespace PhysicsOptimizer.Modules
         {
             grid.AddSkipped(time);
             _kinds[(int)grid.Kind].AddSkipped(time);
+        }
+
+        public void AddHeld(WaterGridCounts grid, long time)
+        {
+            grid.AddHeld(time);
+            _kinds[(int)grid.Kind].AddHeld(time);
         }
 
         public void EndTick()

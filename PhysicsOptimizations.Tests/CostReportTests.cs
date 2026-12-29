@@ -101,6 +101,18 @@ namespace PhysicsOptimizer.Tests
         }
 
         [Fact]
+        public void Ship_checks_put_off_show_per_second()
+        {
+            CostData data = Data();
+            data.WaterLabel = Water;
+            data.Water = new WaterCosts();
+            Assert.DoesNotContain("put off", CostReport.Build(data));
+            var ship = new WaterGridCounts { EntityId = 7, Name = "Golo", Kind = WaterGridKind.LargeShip };
+            for (int i = 0; i < 3 * data.Seconds; i++) data.Water.AddHeld(ship, 1);
+            Assert.Contains("Ship checks put off per second: 3.0 for large ships, 0.0 for small grids", CostReport.Build(data));
+        }
+
+        [Fact]
         public void A_server_without_water_mod_says_so()
         {
             CostData data = Data();

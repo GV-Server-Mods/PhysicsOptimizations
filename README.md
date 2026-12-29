@@ -72,7 +72,7 @@ All patches are registered through **Torch PatchManager** (`PatchContext.GetPatt
 | **Fix Rules** | [`Modules/GameFixRules.cs`](PhysicsOptimizations/Modules/GameFixRules.cs) | Game-free decisions for both, unit tested in [`PhysicsOptimizations.Tests`](PhysicsOptimizations.Tests) (`dotnet test`). |
 | **Server Costs** | [`Modules/CostMeter.cs`](PhysicsOptimizations/Modules/CostMeter.cs) | Starts, ends and saves a measurement (System 18). [`CostHooks.cs`](PhysicsOptimizations/Modules/CostHooks.cs) and [`WaterModHooks.cs`](PhysicsOptimizations/Modules/WaterModHooks.cs) hold the on-demand patches, [`CostRun.cs`](PhysicsOptimizations/Modules/CostRun.cs) collects. |
 | **Server Costs Rules** | [`Modules/CostReport.cs`](PhysicsOptimizations/Modules/CostReport.cs) | Game-free and unit tested: the report text, the nested stopwatch ([`CostTally.cs`](PhysicsOptimizations/Modules/CostTally.cs)), and reading Water Mod's block checks ([`WaterCheckRules.cs`](PhysicsOptimizations/Modules/WaterCheckRules.cs)). |
-| **Water Mod** | [`Modules/WaterTrim.cs`](PhysicsOptimizations/Modules/WaterTrim.cs) | Station block check limit and dry land skip (System 19). [`WaterTrimRules.cs`](PhysicsOptimizations/Modules/WaterTrimRules.cs) holds the game-free, unit tested schedule and height rule, [`WaterModCode.cs`](PhysicsOptimizations/Modules/WaterModCode.cs) recognizes the Water Mod version. |
+| **Water Mod** | [`Modules/WaterTrim.cs`](PhysicsOptimizations/Modules/WaterTrim.cs) | Station block check limit, dry land skip, ship damage check limit and half rate for large ships (System 19). [`WaterTrimRules.cs`](PhysicsOptimizations/Modules/WaterTrimRules.cs) holds the game-free, unit tested schedules and height rule, [`WaterModCode.cs`](PhysicsOptimizations/Modules/WaterModCode.cs) recognizes the Water Mod version. |
 | **Logging Facade** | [`Utils/Log.cs`](PhysicsOptimizations/Utils/Log.cs) | Centralized logging facade with standard `[{tag}] message` formatting. |
 | **Patch Conflict Audit** | [`Utils/PatchConflictAudit.cs`](PhysicsOptimizations/Utils/PatchConflictAudit.cs) | One-shot first-tick audit of all 13 targets: checks Torch PatchManager rewrite patterns for foreign detours and raw-Harmony patch ownership. Also warns at registration when a target is so small (16 bytes of IL or less, not virtual) that the runtime copies it into its callers, where a patch never runs. |
 | **Grid Utilities** | [`Utils/GridUtils.cs`](PhysicsOptimizations/Utils/GridUtils.cs) | High-performance grid size queries, linear speed calculations, and mechanical/logical grouping checks. |
@@ -379,7 +379,7 @@ Limits:
 * When another plugin or a game update blocks one part, the report says so under NOTES and shows the other parts.
 
 ### 🌊 System 19: Water Mod Checks
-Cuts the time Water Mod (Workshop 2200451495) spends on grids that its physics cannot move. Water Mod goes through every block of a grid near water several times a second to work out lift, drag, crush damage and which blocks run under water. Nothing happens in a world without Water Mod, or when its code is not the version this plugin was written for (3.25): the settings tab and `!phys status` then say so.
+Cuts the time Water Mod (Workshop 2200451495) spends on grids that its physics cannot move, and on ships. Water Mod goes through every block of a grid near water several times a second to work out lift, drag, crush damage and which blocks run under water. Nothing happens in a world without Water Mod, or when its code is not the version this plugin was written for (3.25): the settings tab and `!phys status` then say so.
 
 * **Station checks** (`EnableWaterStationLimit`, on by default): a station gets its block check every `WaterStationCheckSeconds` (10) instead of four times a second. Each station has its own tick, so they are not all checked at once. In between, Water Mod does its light depth and pressure maths on a station once a second.
   * When blocks are added or lost, or a block must be switched on or off by the water, the station is checked within a second. Water Mod does this on the next tick. The limit keeps a station under fire from being checked on every tick.
@@ -387,8 +387,13 @@ Cuts the time Water Mod (Workshop 2200451495) spends on grids that its physics c
   * A station that becomes a ship gets its check on its next update.
 * **Dry land skip** (`EnableWaterDryLandSkip`, off by default): skips Water Mod's update on grids whose lowest point is above the highest wave and tide, weather included. The height is read on every tick, so a grid that drives, falls or jumps to the sea gets its updates back before it can touch a wave. One update in ten still runs, so depth readings for parachutes and displays are up to 10 ticks old.
   * It looks at height, not terrain. To Water Mod the sea is a sphere that also runs under the hills, so a basement below sea level counts as in the water, and stays checked.
+* **Ship damage check limit** (`EnableWaterShipDamageLimit`, on by default): Water Mod goes through a ship's blocks every few ticks (large ships: 4 from 500 blocks on, one more per 3,000 blocks; small grids: 1 to 3, and more from 3,000 blocks on). It also does so on the next tick whenever the ship loses or gains a block, so a ship under fire is checked on every tick. With the limit, the next scheduled check covers the loss.
+  * A hit changes the ship's lift, drag and trim less than one interval later: at most 3 ticks (0.05 s) up to 3,000 blocks, 6 ticks (0.1 s) at 9,000, 13 ticks (0.22 s) at 30,000. Each check works everything out afresh from the blocks that are left, so a holed ship ends up at the same depth and sinks the same way. The first check of a new grid, such as a piece that breaks off, is never put off.
+  * Water Mod deals crush damage per check, so it used to crush a deep ship faster while that ship lost blocks. With the limit it deals the damage at the ship's normal rate.
+* **Half rate for large ships** (`EnableWaterHalfRateShips`, off by default): doubles the time between two scheduled checks of large-grid ships of 500 blocks or more: 8 ticks instead of 4 up to 3,000 blocks, 28 instead of 14 at 30,000. Lift and drag follow waves and turns that much later, so sail a ship before you leave it on. Crush damage keeps its rate.
+  * Damage is not slowed further: with the limit above on, a hit still gets its check within the ship's own interval; with it off, on the next tick. A ship that has just reached the water is checked as without the switch.
 
-Both switches are live, and Water Mod is back to its own timing within 15 ticks of switching off. Server Costs shows how many updates were skipped and what the rest cost.
+All switches are live, and Water Mod is back to its own timing within 15 ticks of switching off. `!phys status` and the settings tab have a line for each ship switch. Server Costs shows how many updates were skipped, how many ship checks were put off, and what the rest cost.
 
 ---
 
@@ -449,6 +454,8 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `trim` (`vanillatrim`) | Vanilla Trim master (`EnableVanillaTrim`); the turret trim follows at once, skipped components and encounter density at the next restart. |
 | `waterstations` | Water Mod station check limit (`EnableWaterStationLimit`). |
 | `waterdryland` | Water Mod dry land skip (`EnableWaterDryLandSkip`). |
+| `waterships` | Water Mod ship damage check limit (`EnableWaterShipDamageLimit`). |
+| `waterhalfrate` | Water Mod half rate for large ships (`EnableWaterHalfRateShips`). |
 
 ---
 
@@ -582,6 +589,8 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `EnableWaterStationLimit` | `bool` | `true` | Check stations every `WaterStationCheckSeconds` instead of four times a second. Live. |
 | `WaterStationCheckSeconds` | `int` | `10` | Seconds between two block checks of a station (1 to 60). Live. |
 | `EnableWaterDryLandSkip` | `bool` | `false` | Skip Water Mod's update on grids above the highest wave and tide. Live. |
+| `EnableWaterShipDamageLimit` | `bool` | `true` | Leave the check after a lost or added block to the ship's next scheduled one. Live. |
+| `EnableWaterHalfRateShips` | `bool` | `false` | Double the time between two scheduled checks of large ships of 500 blocks or more. Live. |
 
 ### Server Grid Conversion
 | Setting | Type | Default | Description |
@@ -606,7 +615,7 @@ Players are told about the Trigger Now limit in a written note only, with no in-
 The Torch server window hosts the plugin's management UI across 5 tabs:
 
 ### Tab 1: Physics Optimizations
-Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrical wheel well collision filtering, parked rover suspension sleeping), Rigid Body Sleep (linear/angular velocity thresholds, idle countdown), Ore Merge (proximity radius, interval tick rate, floating object density), Subgrid Stabilizer (joint angular velocity threshold, motionless frame window, small utility subgrid collision masking), Adaptive Collision (discrete demotion / continuous promotion speed thresholds, grid-size overrides, terrain altitude floor, dynamic grid proximity bubbles), Thruster Clearance, and Water Mod (station checks, dry land skip, status line).
+Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrical wheel well collision filtering, parked rover suspension sleeping), Rigid Body Sleep (linear/angular velocity thresholds, idle countdown), Ore Merge (proximity radius, interval tick rate, floating object density), Subgrid Stabilizer (joint angular velocity threshold, motionless frame window, small utility subgrid collision masking), Adaptive Collision (discrete demotion / continuous promotion speed thresholds, grid-size overrides, terrain altitude floor, dynamic grid proximity bubbles), Thruster Clearance, and Water Mod (station checks, dry land skip, ship damage limit, half rate for large ships, status lines).
 
 ### Tab 2: Grid Defender
 Comprehensive defense controls: collision speed floor/ceiling, structural protection checkboxes (ramming, voxels, stations, subgrids, debris), voxel normal force arbitrator, PMW missile sizing and velocity gating, layered armor occlusion, anti-clang vibration arrest, push-apart separation, vehicle self-rescue, server grid conversion, and voxel cutout suppression.

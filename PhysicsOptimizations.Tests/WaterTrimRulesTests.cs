@@ -6,7 +6,7 @@ using Xunit;
 
 namespace PhysicsOptimizer.Tests
 {
-    /// <summary>When a station gets its Water Mod block check, and which grids no water can reach.</summary>
+    /// <summary>When a station gets its Water Mod block check, and how a ship's checks are spaced, and which grids no water can reach.</summary>
     public class WaterTrimRulesTests
     {
         private static List<(long Tick, StationStep Step, int Covered)> Run(StationPace pace, long from, long to, Func<long, bool> asked = null)
@@ -76,6 +76,93 @@ namespace PhysicsOptimizer.Tests
             var checks = Run(new StationSchedule(10).Add(0), 1, 6001, now => now is > 1500 and < 1700 or 3333).Where(s => s.Step == StationStep.Check).ToList();
             Assert.Equal(checks.Last().Tick, checks.Sum(c => (long)c.Covered));
             Assert.All(checks, c => Assert.InRange(c.Covered, 1, 600));
+        }
+
+        /// <summary>
+        /// Plays Water Mod's own countdown for a ship in the water, with the steps applied as WaterTrim does. Returns the
+        /// ticks of its block checks and the intervals of crush damage each one deals.
+        /// </summary>
+        private static List<(long Tick, int Intervals)> Sail(int ticks, int interval, bool halfRate, bool limit, Func<long, bool> hit)
+        {
+            var checks = new List<(long, int)>();
+            var pace = new ShipPace();
+            bool asked = true;
+            int countdown = 0;
+            for (long now = 0; now < ticks; now++)
+            {
+                if (hit(now)) asked = true;
+                ShipStep step = ShipStep.AsIs;
+                if (halfRate) step = pace.Next(asked, countdown, limit);
+                else if (limit && ShipRules.IsEarly(asked, countdown)) step = ShipStep.HoldRequest;
+                if (step == ShipStep.HoldRequest) asked = false;
+                if (step == ShipStep.Wait) countdown = interval + 1;
+
+                countdown--;
+                if (!asked && countdown > 0) continue;
+                countdown = interval;
+                asked = false;
+                checks.Add((now, step == ShipStep.LateCheck ? 2 : 1));
+            }
+            return checks;
+        }
+
+        private static long[] Gaps(List<(long Tick, int Intervals)> checks) => checks.Zip(checks.Skip(1), (a, b) => b.Tick - a.Tick).ToArray();
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(4)]
+        [InlineData(14)]
+        public void A_ship_in_peace_keeps_its_pace_with_the_damage_limit(int interval) =>
+            Assert.Equal(Sail(500, interval, false, false, _ => false), Sail(500, interval, false, true, _ => false));
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(4)]
+        [InlineData(14)]
+        public void A_ship_hit_on_every_tick_is_checked_at_its_own_pace(int interval)
+        {
+            Assert.Equal(500, Sail(500, interval, false, false, _ => true).Count);
+            Assert.All(Gaps(Sail(500, interval, false, true, _ => true)), gap => Assert.Equal(interval, gap));
+        }
+
+        [Theory]
+        [InlineData(4, false)]
+        [InlineData(4, true)]
+        [InlineData(14, false)]
+        [InlineData(14, true)]
+        public void Every_hit_is_seen_less_than_one_interval_late(int interval, bool halfRate)
+        {
+            for (long hit = 1; hit < 200; hit++)
+            {
+                long seen = Sail(300, interval, halfRate, true, now => now == hit).First(c => c.Tick >= hit).Tick;
+                Assert.InRange(seen - hit, 0, interval - 1);
+            }
+        }
+
+        [Fact]
+        public void The_first_check_of_a_ship_is_never_put_off()
+        {
+            foreach (bool halfRate in new[] { false, true }) Assert.Equal(0, Sail(10, 4, halfRate, true, _ => false)[0].Tick);
+        }
+
+        [Theory]
+        [InlineData(4)]
+        [InlineData(14)]
+        public void Half_rate_doubles_the_time_between_checks_and_keeps_the_crush_damage(int interval)
+        {
+            List<(long Tick, int Intervals)> checks = Sail(1000, interval, true, true, _ => false);
+            Assert.All(Gaps(checks), gap => Assert.Equal(2 * interval, gap));
+            Assert.All(checks.Skip(1), c => Assert.Equal(2, c.Intervals));
+        }
+
+        [Fact]
+        public void Half_rate_under_fire_goes_back_to_the_ships_own_pace() =>
+            Assert.All(Gaps(Sail(500, 6, true, true, _ => true)), gap => Assert.Equal(6, gap));
+
+        [Fact]
+        public void Half_rate_alone_checks_a_hit_at_once()
+        {
+            for (long hit = 1; hit < 100; hit++) Assert.Contains(Sail(200, 6, true, false, now => now == hit), c => c.Tick == hit);
         }
 
         [Fact]
