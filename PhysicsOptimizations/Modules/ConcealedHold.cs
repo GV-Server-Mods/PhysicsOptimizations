@@ -2,15 +2,19 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
 using Sandbox;
+using Sandbox.Engine.Physics;
 using Sandbox.Game.Entities;
 using Sandbox.Game.World;
+using Sandbox.ModAPI;
 using Torch;
 using Torch.API.Managers;
 using Torch.Managers.PatchManager;
+using VRage.Game;
 using VRage.Game.Components;
 using VRage.Game.Components.Session;
 using VRage.Game.Entity;
@@ -41,6 +45,9 @@ namespace PhysicsOptimizer.Modules
             public MyCubeGrid Grid;
             public MyPhysicsComponentBase Physics;
             public Action<MyPhysicsComponentBase, bool> OnWake;
+            // Where it was held and its blocks then: a grid held from a save that is moved or rebuilt is let go
+            public Vector3D Spot;
+            public int Blocks;
         }
 
         private readonly struct Late
@@ -64,6 +71,9 @@ namespace PhysicsOptimizer.Modules
         private static readonly List<long> Ids = new();
         private static readonly List<long> GroupIds = new();
         private static readonly List<MyCubeGrid> GroupBuffer = new();
+        // Groups already dealt with while the start's adoption window is open
+        private static readonly HashSet<object> SeenGroups = new();
+        private static int _adoptTicks;
         private static readonly HashSet<long> PendingReveals = new();
         private static readonly List<long> RevealBuffer = new();
 
@@ -77,13 +87,20 @@ namespace PhysicsOptimizer.Modules
         private static MethodInfo _revealGroup;
         private static PhysicsOptimizerPlugin _owner;
 
-        private static int _heldEver, _released, _stationGroups, _reholds, _reveals, _lostTrack;
-        private static long _waterSkips;
-        private static bool _waterPatched;
+        private static int _heldEver, _released, _stationGroups, _reholds, _reveals, _lostTrack, _fromSave;
+        private static long _waterSkips, _pushesBlocked;
+        private static bool _waterPatched, _gravityPatched;
+        private static WaterHold _water;
+        // Concealment's own settings, for craft held from a save: when it would conceal them, and how soon
+        private static double _concealDistance;
+        private static long _concealInterval;
+        private static bool _concealmentOn;
+        // The session whose saves carry the held craft, and whether its save was read
+        private static MySession _hookedSession;
+        private static bool _saveRead;
 
         private PhysicsOptimizerPlugin _plugin;
         private bool _looked;
-        private bool _adoptAgain;
         private volatile bool _worldGone;
         private int _ticks;
         private volatile string _status = "Off.";
@@ -134,6 +151,7 @@ namespace PhysicsOptimizer.Modules
         /// <summary>Every tick, whatever the switches say: off lets every craft go.</summary>
         public void Update(ulong frameCounter)
         {
+            HookSaves();
             if (_worldGone)
             {
                 // The unload's stop is queued; a world that is gone or not loaded yet may start the hold again later
@@ -165,19 +183,20 @@ namespace PhysicsOptimizer.Modules
                     if (late.Conceal) HoldGroup(late.Group, now);
                     else ReleaseGroup(late.Group);
                 }
+                if (_adoptTicks > 0)
+                {
+                    // Concealment lists a group a few ticks after concealing it (Task.Run, then Torch.Invoke): one
+                    // concealed in the tick the hold started is caught as soon as it is listed
+                    AdoptConcealed();
+                    if (--_adoptTicks == 0) SeenGroups.Clear();
+                }
                 // A hit asks for the reveal before anything holds the grid again
                 ProcessHits(now);
                 ProcessWoken(now);
                 if (++_ticks < 60) return;
                 _ticks = 0;
-                if (_adoptAgain)
-                {
-                    // Concealment lists a group a tick or two after concealing it: one caught in between at the start
-                    _adoptAgain = false;
-                    AdoptConcealed();
-                }
                 Reconcile(now);
-                _status = ConcealedHoldRules.Status(Ledger.Count, _heldEver, _released, _stationGroups, _reholds, _reveals, _waterSkips);
+                _status = ConcealedHoldRules.Status(Ledger.Count, CountFromSave(), _heldEver, _released, _stationGroups, _reholds, _reveals, _waterSkips, Interlocked.Read(ref _pushesBlocked), _water);
             }
             catch (Exception ex)
             {
@@ -211,6 +230,8 @@ namespace PhysicsOptimizer.Modules
             OnGameThreadOrNow(() =>
             {
                 Stop("the plugin is unloading");
+                if (_hookedSession != null) _hookedSession.OnSavingCheckpoint -= OnSaving;
+                _hookedSession = null;
                 _owner = null;
             });
         }
@@ -246,36 +267,53 @@ namespace PhysicsOptimizer.Modules
                 _revealGroup = _concealment.GetType().GetMethod("RevealGroup", BindingFlags.Instance | BindingFlags.Public, null, new[] { group }, null)
                     ?? throw new MissingMethodException("ConcealmentPlugin has no RevealGroup");
 
-                // Water Mod lifts a ship afloat every tick: held without gravity, it would rise out of the water
+                // Water Mod lifts a ship afloat every tick: held without gravity, it would rise out of the water. Every
+                // push it makes goes through the game's AddForce, which is blocked for held grids on any version; a
+                // version this plugin knows has its whole update skipped as well, which also saves its block checks.
                 Type water = WaterModCode.FindGridClass(MyScriptManager.Static.Scripts.Values);
                 MethodInfo waterUpdate = null;
+                _water = WaterHold.None;
                 if (water != null)
                 {
                     string found = WaterModCode.Fingerprint(water.Assembly);
-                    if (found != WaterModCode.KnownFingerprint)
+                    if (found == WaterModCode.KnownFingerprint)
                     {
-                        _status = $"Water Mod's code has changed (fingerprint {found}), so nothing is held: a held ship afloat would rise. It needs a new Physics Optimizer version.";
-                        Log.Warn(LogSource, _status);
-                        return;
+                        waterUpdate = water.GetMethod("UpdateAfter1", Any | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+                        _water = WaterHold.UpdateSkipped;
                     }
-                    waterUpdate = water.GetMethod("UpdateAfter1", Any | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+                    else
+                    {
+                        _water = WaterHold.PushBlocked;
+                        Log.Warn(LogSource, $"Water Mod's code has changed (fingerprint {found}): its update is not skipped, but no push it makes reaches a held craft, so craft afloat are held too.");
+                    }
                 }
+                MethodInfo addForce = typeof(MyPhysicsBody).GetMethod(nameof(MyPhysicsBody.AddForce), BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+                    ?? throw new MissingMethodException("MyPhysicsBody has no AddForce");
+                // A grid held from a save is not concealed yet, so the game would give it its gravity back every 100 ticks
+                MethodInfo gravity = typeof(MyCubeGrid).GetMethod("UpdateGravity", BindingFlags.Instance | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
+                if (gravity == null) Log.Warn(LogSource, "MyCubeGrid.UpdateGravity was not found, so craft from the last save are not held after a restart.");
+                ReadConcealmentSettings();
 
                 ctx = _patches.AcquireContext();
                 ctx.GetPattern(conceal).Suffixes.Add(typeof(ConcealedHold).GetMethod(nameof(ConcealEnds), Any));
                 ctx.GetPattern(reveal).Prefixes.Add(typeof(ConcealedHold).GetMethod(nameof(RevealStarts), Any));
+                ctx.GetPattern(addForce).Prefixes.Add(typeof(ConcealedHold).GetMethod(nameof(ForceStarts), Any));
+                if (gravity != null) ctx.GetPattern(gravity).Prefixes.Add(typeof(ConcealedHold).GetMethod(nameof(GravityStarts), Any));
                 if (waterUpdate != null) CostHooks.Pattern(ctx, waterUpdate, "Water Mod's UpdateAfter1").Prefixes.Add(typeof(ConcealedHold).GetMethod(nameof(WaterUpdateStarts), Any));
                 _patches.Commit();
                 _ctx = ctx;
                 _waterPatched = waterUpdate != null;
-                _heldEver = _released = _stationGroups = _reholds = _reveals = _lostTrack = 0;
+                _gravityPatched = gravity != null;
+                _heldEver = _released = _stationGroups = _reholds = _reveals = _lostTrack = _fromSave = 0;
                 _waterSkips = 0;
+                Interlocked.Exchange(ref _pushesBlocked, 0);
                 _ticks = 0;
                 _on = true;
-                _adoptAgain = true;
+                _adoptTicks = (int)ConcealedHoldRules.AdoptTicks;
                 _status = "Active.";
                 int adopted = AdoptConcealed();
-                Log.Info(LogSource, $"Concealment found and patched{(_waterPatched ? ", Water Mod too" : "")}. Craft already concealed and now held: {adopted}.");
+                int fromSave = HoldFromSave(MySession.Static.GameplayFrameCounter);
+                Log.Info(LogSource, $"Concealment found and patched{(_waterPatched ? ", Water Mod too" : "")}. Craft already concealed and now held: {adopted}. Held again from the last save: {fromSave}.");
             }
             catch (Exception ex)
             {
@@ -297,8 +335,10 @@ namespace PhysicsOptimizer.Modules
             while (Hit.TryDequeue(out _)) { }
             while (LateEvents.TryDequeue(out _)) { }
             PendingReveals.Clear();
+            SeenGroups.Clear();
+            _adoptTicks = 0;
             _concealment = null;
-            _waterPatched = false;
+            _waterPatched = _gravityPatched = false;
             if (_ctx == null) return;
             Free(_ctx);
             _ctx = null;
@@ -357,6 +397,19 @@ namespace PhysicsOptimizer.Modules
             }
         }
 
+        /// <summary>Before the game's AddForce, which every mod's push goes through: a held grid is not pushed.</summary>
+        private static bool ForceStarts(MyPhysicsBody __instance)
+        {
+            if (Ledger.Count == 0) return true;
+            var entity = __instance.Entity;
+            if (entity == null || !Ledger.Contains(entity.EntityId)) return true;
+            Interlocked.Increment(ref _pushesBlocked);
+            return false;
+        }
+
+        /// <summary>Before the game's gravity update of a grid: a held grid gets none until it is let go.</summary>
+        private static bool GravityStarts(MyCubeGrid __instance) => Ledger.Count == 0 || !Ledger.Contains(__instance.EntityId);
+
         /// <summary>Before Water Mod's per-tick update of a grid: a held grid gets no lift or drag.</summary>
         private static bool WaterUpdateStarts(MyCubeGrid __field_Grid)
         {
@@ -374,7 +427,7 @@ namespace PhysicsOptimizer.Modules
             long now = MySession.Static.GameplayFrameCounter;
             foreach (object group in groups.Cast<object>().ToArray())
             {
-                if (true.Equals(_groupConcealed.GetValue(group))) HoldGroup(group, now);
+                if (!SeenGroups.Contains(group) && true.Equals(_groupConcealed.GetValue(group))) HoldGroup(group, now);
             }
             return Ledger.Count - before;
         }
@@ -382,6 +435,7 @@ namespace PhysicsOptimizer.Modules
         private static void HoldGroup(object group, long now)
         {
             if (group == null || _groupGrids.GetValue(group) is not IEnumerable<MyCubeGrid> grids) return;
+            if (_adoptTicks > 0) SeenGroups.Add(group);
             GroupBuffer.Clear();
             int stations = 0;
             foreach (MyCubeGrid grid in grids)
@@ -414,13 +468,20 @@ namespace PhysicsOptimizer.Modules
             Vector3 angular = physics.AngularVelocity;
             if (Ledger.TryHold(grid.EntityId, new HeldMotion(linear.X, linear.Y, linear.Z, angular.X, angular.Y, angular.Z), group, now))
             {
-                var held = new Held { Grid = grid };
-                Grids[grid.EntityId] = held;
-                Subscribe(held);
+                Track(grid);
                 _heldEver++;
-                _owner?.RigidBodySleep?.Forget(grid.EntityId);
             }
+            // Held from the save already: its saved speed stays, and it now belongs to the group Concealment concealed
+            else Ledger.Concealed(grid.EntityId, group);
             Freeze(grid);
+        }
+
+        private static void Track(MyCubeGrid grid)
+        {
+            var held = new Held { Grid = grid, Spot = grid.PositionComp.GetPosition(), Blocks = grid.BlocksCount };
+            Grids[grid.EntityId] = held;
+            Subscribe(held);
+            _owner?.RigidBodySleep?.Forget(grid.EntityId);
         }
 
         private static void ReleaseGroup(object group)
@@ -483,6 +544,7 @@ namespace PhysicsOptimizer.Modules
         /// <summary>A grid of a held group became a station: the whole group is let go, the station holds the rest.</summary>
         private static void ReleaseToStation(object group)
         {
+            if (group == null) return;
             GroupIds.Clear();
             foreach (long id in Ids)
             {
@@ -565,6 +627,7 @@ namespace PhysicsOptimizer.Modules
         private static void Reconcile(long now)
         {
             Ledger.CopyIds(Ids);
+            bool playersRead = false;
             foreach (long id in Ids)
             {
                 if (!Grids.TryGetValue(id, out Held held))
@@ -582,14 +645,31 @@ namespace PhysicsOptimizer.Modules
                         Unsubscribe(held);
                         continue;
                     }
+                    if (!Ledger.TryGet(id, out HoldLedger.Entry entry)) continue;
                     if (grid.IsStatic)
                     {
                         // Turned into a station while held (an admin, a mod)
-                        if (Ledger.TryGet(id, out HoldLedger.Entry stationEntry)) ReleaseToStation(stationEntry.Group);
-                        else Release(id);
+                        if (entry.Group != null) ReleaseToStation(entry.Group);
+                        else Release(id, groupHasStation: true);
                         continue;
                     }
-                    if (!ConcealedHoldRules.MayStayHeld(_on, (grid.Flags & ConcealedFlag) != 0))
+                    if (entry.FromSave)
+                    {
+                        // Held from the save, not concealed yet: let go with its speed when Concealment would not conceal it
+                        if (!playersRead)
+                        {
+                            ReadPlayers();
+                            playersRead = true;
+                        }
+                        bool changed = grid.BlocksCount != held.Blocks || Vector3D.DistanceSquared(grid.PositionComp.GetPosition(), held.Spot) > ConcealedHoldRules.SavedSpotMetres * ConcealedHoldRules.SavedSpotMetres;
+                        if (!ConcealedHoldRules.KeepFromSave(now, entry.SavedDeadline, PlayerNear(grid), changed))
+                        {
+                            _lostTrack++;
+                            Release(id);
+                            continue;
+                        }
+                    }
+                    else if (!ConcealedHoldRules.MayStayHeld(_on, (grid.Flags & ConcealedFlag) != 0))
                     {
                         _lostTrack++;
                         Release(id);
@@ -608,7 +688,7 @@ namespace PhysicsOptimizer.Modules
                         Freeze(grid);
                         Sleep(grid);
                         _reholds++;
-                        if (Ledger.TryGet(id, out HoldLedger.Entry entry)) entry.LastHeld = now;
+                        entry.LastHeld = now;
                     }
                 }
                 catch (Exception ex)
@@ -644,6 +724,13 @@ namespace PhysicsOptimizer.Modules
                         continue;
                 }
                 if (!Ledger.TryGet(id, out HoldLedger.Entry entry)) continue;
+                if (entry.FromSave)
+                {
+                    // Not concealed yet, so nothing to reveal: a hit lets it go
+                    Release(id);
+                    PendingReveals.Remove(id);
+                    continue;
+                }
                 if (AskReveal(entry.Group))
                 {
                     _reveals++;
@@ -705,6 +792,151 @@ namespace PhysicsOptimizer.Modules
             }
             held.OnWake = null;
             held.Physics = null;
+        }
+
+        // ---- Through a restart
+
+        /// <summary>Every save of the session gets the held craft, or none when the hold does not run.</summary>
+        private static void HookSaves()
+        {
+            MySession session = MySession.Static;
+            if (ReferenceEquals(session, _hookedSession)) return;
+            if (_hookedSession != null) _hookedSession.OnSavingCheckpoint -= OnSaving;
+            if (session != null) session.OnSavingCheckpoint += OnSaving;
+            _hookedSession = session;
+            _saveRead = false;
+        }
+
+        /// <summary>
+        /// In the save, before it is written: the held craft go into the checkpoint's script variables, with the save's
+        /// own game clock. The sector with the grids is taken in the same tick and written with it.
+        /// </summary>
+        private static void OnSaving(MyObjectBuilder_Checkpoint checkpoint)
+        {
+            try
+            {
+                var variables = checkpoint?.ScriptManagerData?.variables?.Dictionary;
+                if (variables == null) return;
+                if (!_on || Ledger.Count == 0)
+                {
+                    if (variables.ContainsKey(HoldSave.Variable)) variables.Remove(HoldSave.Variable);
+                    return;
+                }
+                var holds = new List<SavedHold>();
+                foreach (KeyValuePair<long, Held> pair in Grids)
+                {
+                    MyCubeGrid grid = pair.Value.Grid;
+                    if (grid == null || grid.MarkedForClose || grid.Closed || !Ledger.TryGet(pair.Key, out HoldLedger.Entry entry)) continue;
+                    Vector3D at = grid.PositionComp.GetPosition();
+                    holds.Add(new SavedHold(pair.Key, entry.Saved, at.X, at.Y, at.Z, grid.BlocksCount));
+                }
+                variables[HoldSave.Variable] = HoldSave.Encode(checkpoint.ElapsedGameTime, holds);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, LogSource, "Could not put the held craft into the save; after a restart they load at rest, as without the hold.");
+            }
+        }
+
+        /// <summary>
+        /// Once per world, as the hold starts: the craft the last save held are held again where they are, with the speed
+        /// they had. They are not concealed yet, so they are let go when Concealment does not conceal them in time.
+        /// </summary>
+        private static int HoldFromSave(long now)
+        {
+            if (_saveRead) return 0;
+            _saveRead = true;
+            if (MyAPIGateway.Utilities == null || !MyAPIGateway.Utilities.GetVariable(HoldSave.Variable, out string text)) return 0;
+            List<SavedHold> holds = HoldSave.Decode(text, MySession.Static.ElapsedGameTime.Ticks, HoldSave.LoadWindowTicks);
+            if (holds.Count == 0) return 0;
+            if (!_gravityPatched) return 0;
+            if (!_concealmentOn)
+            {
+                Log.Info(LogSource, $"The last save held {holds.Count} grids, but Concealment is off, so they are not held.");
+                return 0;
+            }
+            long deadline = ConcealedHoldRules.SavedDeadline(now, _concealInterval);
+            ReadPlayers();
+            int count = 0;
+            foreach (SavedHold hold in holds)
+            {
+                if (!MyEntities.TryGetEntityById(hold.Id, out MyEntity entity) || entity is not MyCubeGrid grid || grid.MarkedForClose || grid.Closed) continue;
+                double metres = Vector3D.Distance(grid.PositionComp.GetPosition(), new Vector3D(hold.X, hold.Y, hold.Z));
+                if (!ConcealedHoldRules.MatchesSave(!grid.IsStatic && grid.Physics?.RigidBody != null, grid.BlocksCount, hold.Blocks, metres) || PlayerNear(grid)) continue;
+                if (!Ledger.TryHoldFromSave(hold.Id, hold.Motion, now, deadline)) continue;
+                Track(grid);
+                Freeze(grid);
+                count++;
+            }
+            foreach (KeyValuePair<long, Held> pair in Grids)
+            {
+                if (Ledger.TryGet(pair.Key, out HoldLedger.Entry entry) && entry.FromSave) Sleep(pair.Value.Grid);
+            }
+            _fromSave += count;
+            _heldEver += count;
+            return count;
+        }
+
+        private static int CountFromSave()
+        {
+            int count = 0;
+            foreach (long id in Grids.Keys)
+            {
+                if (Ledger.TryGet(id, out HoldLedger.Entry entry) && entry.FromSave) count++;
+            }
+            return count;
+        }
+
+        private static readonly List<Vector3D> PlayerSpots = new();
+
+        private static void ReadPlayers()
+        {
+            PlayerSpots.Clear();
+            var players = MySession.Static?.Players?.GetOnlinePlayers();
+            if (players == null) return;
+            foreach (var player in players)
+            {
+                var entity = player?.Controller?.ControlledEntity?.Entity;
+                if (entity != null) PlayerSpots.Add(entity.PositionComp.GetPosition());
+            }
+        }
+
+        /// <summary>A player within Concealment's conceal distance: it will not conceal the grid.</summary>
+        private static bool PlayerNear(MyCubeGrid grid)
+        {
+            Vector3D at = grid.PositionComp.GetPosition();
+            double reach = _concealDistance * _concealDistance;
+            foreach (Vector3D spot in PlayerSpots)
+            {
+                if (Vector3D.DistanceSquared(at, spot) <= reach) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Concealment's distance, interval and switch. Unreadable: no craft is held from a save.</summary>
+        private static void ReadConcealmentSettings()
+        {
+            _concealmentOn = false;
+            try
+            {
+                object data = Member(Member(_concealment, "Settings"), "Data");
+                _concealDistance = Convert.ToDouble(Member(data, "ConcealDistance"), CultureInfo.InvariantCulture);
+                _concealInterval = Convert.ToInt64(Member(data, "ConcealInterval"), CultureInfo.InvariantCulture);
+                _concealmentOn = true.Equals(Member(data, "Enabled")) && _concealDistance > 0;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn(ex, LogSource, "Could not read Concealment's settings; craft from the last save are not held.");
+            }
+        }
+
+        private static object Member(object target, string name)
+        {
+            if (target == null) throw new MissingMemberException("no object for " + name);
+            PropertyInfo property = target.GetType().GetProperty(name, Any);
+            if (property != null) return property.GetValue(target);
+            FieldInfo field = target.GetType().GetField(name, Any) ?? throw new MissingMemberException(target.GetType().Name + " has no " + name);
+            return field.GetValue(target);
         }
 
         // ---- Finding Concealment
