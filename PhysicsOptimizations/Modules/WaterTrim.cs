@@ -295,6 +295,12 @@ namespace PhysicsOptimizer.Modules
             WaterModHooks.GridStart(__instance);
             LastSkipped = LastCheckDue = LastCheckHeld = false;
             _ownInterval = -1;
+            // The concealed craft hold skips this update: leave its schedule and pending checks as they are
+            if (__field_Grid != null && ConcealedHold.IsHeld(__field_Grid.EntityId))
+            {
+                LastSkipped = true;
+                return true;
+            }
             if (!_stations && !_dryLand && !_shipLimit && !_halfRate) return true;
             try
             {

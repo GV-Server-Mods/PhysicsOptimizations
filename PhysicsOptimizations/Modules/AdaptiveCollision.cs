@@ -85,7 +85,8 @@ namespace PhysicsOptimizer.Modules
                 {
                     var rb = grid.Physics.RigidBody;
 
-                    if (!rb.IsActive)
+                    // Held by the concealed craft hold: stopped for now, so its speed says nothing about its quality
+                    if (!rb.IsActive || ConcealedHold.IsHeld(grid.EntityId))
                     {
                         tally.Add(false, false);
                         continue; // Zero-Touch Sleep Guard

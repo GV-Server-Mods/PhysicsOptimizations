@@ -1,4 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using PhysicsOptimizer.Modules;
 using Xunit;
 
@@ -104,15 +108,6 @@ namespace PhysicsOptimizer.Tests
         [Fact]
         public void A_craft_that_is_not_held_is_never_held_again() => Assert.False(new HoldLedger().TakeRehold(1, true, 1000));
 
-        [Fact]
-        public void A_reveal_after_a_hit_is_asked_for_a_limited_number_of_times()
-        {
-            var ledger = new HoldLedger();
-            ledger.TryHold(1, Flying, Group, 100);
-            for (int i = 0; i < ConcealedHoldRules.RevealTries; i++) Assert.True(ledger.TakeRevealTry(1));
-            Assert.False(ledger.TakeRevealTry(1));
-            Assert.True(ledger.Contains(1));
-        }
 
         [Fact]
         public void The_group_is_kept_for_the_reveal()
@@ -132,12 +127,125 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal(expected, ConcealedHoldRules.Judge(stations, withPhysics));
 
         [Theory]
-        [InlineData(true, true, true, true)]
-        [InlineData(false, true, true, false)]
-        [InlineData(true, false, true, false)]
-        [InlineData(true, true, false, false)]
-        public void Losing_the_switch_the_concealed_mark_or_Concealment_lets_go(bool switchOn, bool concealed, bool known, bool stays) =>
-            Assert.Equal(stays, ConcealedHoldRules.MayStayHeld(switchOn, concealed, known));
+        [InlineData(true, true, true)]
+        [InlineData(false, true, false)]
+        [InlineData(true, false, false)]
+        public void Losing_the_switch_or_the_concealed_mark_lets_go(bool switchOn, bool concealed, bool stays) =>
+            Assert.Equal(stays, ConcealedHoldRules.MayStayHeld(switchOn, concealed));
+
+        [Fact]
+        public void The_count_never_waits_on_the_ledger_locks()
+        {
+            // Count is read on every contact and every Water Mod update, switch on or off. ConcurrentDictionary.Count
+            // takes every one of its locks, so a write on another thread would stall the reader.
+            var ledger = new HoldLedger();
+            ledger.TryHold(1, Flying, Group, 100);
+            object firstLock = DictionaryLocks(ledger)[0];
+            using var locked = new ManualResetEventSlim();
+            using var done = new ManualResetEventSlim();
+            var writer = new Thread(() =>
+            {
+                lock (firstLock)
+                {
+                    locked.Set();
+                    done.Wait(5000);
+                }
+            });
+            writer.Start();
+            try
+            {
+                Assert.True(locked.Wait(5000));
+                Task<int> read = Task.Run(() => ledger.Count);
+                Assert.True(read.Wait(1000), "Count waited on a lock another thread holds");
+                Assert.Equal(1, read.Result);
+            }
+            finally
+            {
+                done.Set();
+                writer.Join();
+            }
+        }
+
+        [Fact]
+        public void The_count_follows_holds_and_releases()
+        {
+            var ledger = new HoldLedger();
+            ledger.TryHold(1, Flying, Group, 100);
+            ledger.TryHold(1, Flying, Group, 100);
+            ledger.TryHold(2, Flying, Group, 100);
+            Assert.Equal(2, ledger.Count);
+            ledger.TryRelease(1, out _);
+            ledger.TryRelease(1, out _);
+            Assert.Equal(1, ledger.Count);
+            ledger.Clear();
+            Assert.Equal(0, ledger.Count);
+            ledger.TryHold(3, Flying, Group, 100);
+            Assert.Equal(1, ledger.Count);
+        }
+
+        [Fact]
+        public void A_hit_asks_for_a_reveal_at_once_then_once_a_second()
+        {
+            var ledger = new HoldLedger();
+            ledger.TryHold(1, Flying, Group, 100);
+            Assert.Equal(RevealAsk.Ask, ledger.TakeRevealTry(1, 200));
+            Assert.Equal(RevealAsk.Wait, ledger.TakeRevealTry(1, 200 + ConcealedHoldRules.RevealRetryTicks - 1));
+            Assert.Equal(RevealAsk.Ask, ledger.TakeRevealTry(1, 200 + ConcealedHoldRules.RevealRetryTicks));
+        }
+
+        [Fact]
+        public void A_reveal_is_asked_for_a_limited_number_of_times_then_the_craft_stays_held()
+        {
+            var ledger = new HoldLedger();
+            ledger.TryHold(1, Flying, Group, 100);
+            long now = 200;
+            for (int i = 0; i < ConcealedHoldRules.RevealTries; i++, now += ConcealedHoldRules.RevealRetryTicks)
+                Assert.Equal(RevealAsk.Ask, ledger.TakeRevealTry(1, now));
+            Assert.Equal(RevealAsk.GiveUp, ledger.TakeRevealTry(1, now));
+            Assert.True(ledger.Contains(1));
+        }
+
+        [Fact]
+        public void A_hit_long_after_the_last_request_asks_again()
+        {
+            var ledger = new HoldLedger();
+            ledger.TryHold(1, Flying, Group, 100);
+            long now = 200;
+            for (int i = 0; i < ConcealedHoldRules.RevealTries; i++, now += ConcealedHoldRules.RevealRetryTicks) ledger.TakeRevealTry(1, now);
+            long last = now - ConcealedHoldRules.RevealRetryTicks;
+
+            ledger.NoteHit(1, last + ConcealedHoldRules.RevealRestTicks - 1);
+            Assert.Equal(RevealAsk.GiveUp, ledger.TakeRevealTry(1, last + ConcealedHoldRules.RevealRestTicks - 1));
+            ledger.NoteHit(1, last + ConcealedHoldRules.RevealRestTicks);
+            Assert.Equal(RevealAsk.Ask, ledger.TakeRevealTry(1, last + ConcealedHoldRules.RevealRestTicks));
+        }
+
+        [Fact]
+        public void A_craft_no_longer_held_is_not_asked_for() => Assert.Equal(RevealAsk.GiveUp, new HoldLedger().TakeRevealTry(1, 200));
+
+        [Theory]
+        [InlineData(false, false, ReleaseKind.Full)]
+        [InlineData(true, false, ReleaseKind.GravityOnly)]
+        [InlineData(true, true, ReleaseKind.GravityOnly)]
+        [InlineData(false, true, ReleaseKind.Still)]
+        public void A_craft_turned_into_a_station_gets_gravity_back_and_its_group_is_let_go_at_rest(bool isStatic, bool groupHasStation, ReleaseKind expected) =>
+            Assert.Equal(expected, ConcealedHoldRules.Kind(isStatic, groupHasStation));
+
+        private static object[] DictionaryLocks(HoldLedger ledger)
+        {
+            object dictionary = typeof(HoldLedger).GetField("_held", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(ledger);
+            const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+            foreach (FieldInfo field in dictionary.GetType().GetFields(fields))
+            {
+                object tables = field.GetValue(dictionary);
+                if (tables == null) continue;
+                foreach (FieldInfo inner in tables.GetType().GetFields(fields))
+                {
+                    if (inner.FieldType == typeof(object[])) return (object[])inner.GetValue(tables);
+                }
+            }
+            throw new InvalidOperationException("ConcurrentDictionary keeps its locks elsewhere now");
+        }
 
         [Fact]
         public void The_status_line_counts_the_craft_held_now() =>
