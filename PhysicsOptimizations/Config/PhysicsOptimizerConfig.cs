@@ -49,6 +49,10 @@ namespace PhysicsOptimizer.Config
         private float _sleepLinearVelocityThreshold = 0.05f; // m/s
         private float _sleepAngularVelocityThreshold = 0.01f; // rad/s
         private int _idleSecondsBeforeSleep = 3;
+        // Quiet terrain sleep: only deep or moving terrain contact blocks sleep (off until proven on the test server)
+        private bool _enableQuietTerrainSleep = false;
+        private float _quietContactMaxDepth = 0.05f; // m, capped by push-apart's own depths
+        private float _quietContactMaxSpeed = 0.10f; // m/s
 
         // --- Concealed Craft Hold (needs the Concealment plugin) ---
         private bool _enableConcealedHold = false;
@@ -219,6 +223,17 @@ namespace PhysicsOptimizer.Config
         public float SleepLinearVelocityThreshold { get => _sleepLinearVelocityThreshold; set => SetValue(ref _sleepLinearVelocityThreshold, value); }
         public float SleepAngularVelocityThreshold { get => _sleepAngularVelocityThreshold; set => SetValue(ref _sleepAngularVelocityThreshold, value); }
         public int IdleSecondsBeforeSleep { get => _idleSecondsBeforeSleep; set => SetValue(ref _idleSecondsBeforeSleep, value); }
+        public bool EnableQuietTerrainSleep { get => _enableQuietTerrainSleep; set => SetValue(ref _enableQuietTerrainSleep, value); }
+        public float QuietContactMaxDepth
+        {
+            get => _quietContactMaxDepth;
+            set => SetValue(ref _quietContactMaxDepth, Math.Max(0.0f, Math.Min(0.10f, value)));
+        }
+        public float QuietContactMaxSpeed
+        {
+            get => _quietContactMaxSpeed;
+            set => SetValue(ref _quietContactMaxSpeed, Math.Max(0.01f, Math.Min(2.0f, value)));
+        }
 
         public bool EnableConcealedHold { get => _enableConcealedHold; set => SetValue(ref _enableConcealedHold, value); }
 

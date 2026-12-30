@@ -245,6 +245,15 @@ namespace PhysicsOptimizer.Modules
         private static readonly ConcurrentDictionary<long, ulong> _lastVoxelContactFrames = new();
         // Own-body voxel contact only (excludes wheel contact forwarded to the base grid); gates parked-rover sleep.
         private static readonly ConcurrentDictionary<long, ulong> _lastOwnVoxelContactFrames = new();
+        // Quiet terrain sleep (GVK-Settings#977): only deep or moving terrain contact, written while that rule is on.
+        // Same split as above: the plain maps include wheel contact forwarded to the vehicle, the own maps do not.
+        private static readonly ConcurrentDictionary<long, ulong> _lastDeepVoxelContactFrames = new();
+        private static readonly ConcurrentDictionary<long, ulong> _lastOwnDeepVoxelContactFrames = new();
+        private static readonly ConcurrentDictionary<long, ulong> _lastMovingVoxelContactFrames = new();
+        private static readonly ConcurrentDictionary<long, ulong> _lastOwnMovingVoxelContactFrames = new();
+        [ThreadStatic]
+        private static List<MyCubeGrid> _verdictGroupBuffer;
+        private readonly QuietWarmUp _quietWarmUp = new();
         private readonly ConcurrentDictionary<long, int> _consecutiveVoxelContactFrames = new();
         private readonly ConcurrentDictionary<long, ulong> _lastVoxelContactFrameTracker = new();
         private readonly ConcurrentDictionary<long, Vector3D> _voxelContactStartPositions = new();
@@ -267,6 +276,8 @@ namespace PhysicsOptimizer.Modules
 
         // Wheel subgrid cache: key=wheel subgrid id, value=base grid id (negative sentinel = not a wheel).
         private static readonly ConcurrentDictionary<long, long> _wheelBaseGridIds = new();
+        /// <summary>A wheel's grid is its wheel block, plus anything welded onto it; more than this is no wheel.</summary>
+        private const int MaxWheelGridBlocks = 4;
         private readonly ConcurrentDictionary<long, Vector3D> _contactStartPositions = new();
         private readonly ConcurrentDictionary<long, ulong> _lastPushApartGiveUpLogFrames = new();
 
@@ -369,6 +380,9 @@ namespace PhysicsOptimizer.Modules
         /// <summary>Game thread, master switch on. <paramref name="tick"/> paces the sweep; stamps compare with <paramref name="simFrame"/> (audit C3).</summary>
         public void Update(ulong tick, ulong simFrame)
         {
+            // Runs only with the master switch on, as does the contact stamping: the same switches as the callback
+            PhysicsOptimizerConfig config = _plugin?.Config;
+            _quietWarmUp.Observe(config != null && config.EnableQuietTerrainSleep && config.EnablePhysicsOptimizations && config.EnableRigidBodySleep, simFrame);
             SweepCaches(tick, simFrame);
         }
 
@@ -697,6 +711,7 @@ namespace PhysicsOptimizer.Modules
             _contactStartPositions.Clear();
             _lastVoxelContactFrames.Clear();
             _lastOwnVoxelContactFrames.Clear();
+            ClearHardContacts();
             _consecutiveVoxelContactFrames.Clear();
             _lastVoxelContactFrameTracker.Clear();
             _voxelContactStartPositions.Clear();
@@ -1661,6 +1676,10 @@ namespace PhysicsOptimizer.Modules
             _lastVoxelArbitratorLogFrames.TryRemove(id, out _);
             _lastVoxelContactFrames.TryRemove(id, out _);
             _lastOwnVoxelContactFrames.TryRemove(id, out _);
+            _lastDeepVoxelContactFrames.TryRemove(id, out _);
+            _lastOwnDeepVoxelContactFrames.TryRemove(id, out _);
+            _lastMovingVoxelContactFrames.TryRemove(id, out _);
+            _lastOwnMovingVoxelContactFrames.TryRemove(id, out _);
             _lastVoxelContactNormals.TryRemove(id, out _);
             _voxelPenetrationSamples.TryRemove(id, out _);
             _macroTerrainCache.TryRemove(id, out _);
@@ -1722,17 +1741,21 @@ namespace PhysicsOptimizer.Modules
 
         private static long TryResolveWheelBaseGrid(MyCubeGrid grid)
         {
+            bool holdsWheel = false;
+            // Only a wheel block's own small grid is a wheel. Without this, a ship with a piston, or with a rotor or hinge
+            // part carrying any block, passed the fallback below and was handled as a wheel everywhere.
+            if (grid.BlocksCount > MaxWheelGridBlocks) return -1L;
             foreach (MyCubeBlock fat in grid.GetFatBlocks())
             {
-                if (fat is MyMotorRotor rotor && rotor.Stator is MyMotorSuspension)
+                if (fat is not MyWheel wheel) continue;
+                holdsWheel = true;
+                MyMechanicalConnectionBlockBase stator = wheel.Stator;
+                if (stator?.CubeGrid != null && !stator.CubeGrid.MarkedForClose && !stator.CubeGrid.Closed)
                 {
-                    MyMechanicalConnectionBlockBase stator = rotor.Stator;
-                    if (stator?.CubeGrid != null && !stator.CubeGrid.MarkedForClose && !stator.CubeGrid.Closed)
-                    {
-                        return stator.CubeGrid.EntityId;
-                    }
+                    return stator.CubeGrid.EntityId;
                 }
             }
+            if (!holdsWheel) return -1L;
 
             // Fallback: mechanical group scan for the base grid (wheels should always have a stator,
             // but if the stator reference is not yet wired, pick the first non-rotor member).
@@ -1951,6 +1974,102 @@ namespace PhysicsOptimizer.Modules
             ulong frame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
             return frame > 0 && _lastVoxelContactFrames.TryGetValue(gridId, out ulong last) && frame >= last && (frame - last) <= frames;
         }
+
+        private static bool Within(ConcurrentDictionary<long, ulong> frames, long gridId, ulong now, ulong window) =>
+            frames.TryGetValue(gridId, out ulong last) && now >= last && (now - last) <= window;
+
+        /// <summary>
+        /// Physics threads: notes a terrain contact that is deep or moving. Resting contact writes nothing, so it costs a
+        /// comparison per contact point. Wheel contact also counts for the vehicle, like the plain contact stamp.
+        /// </summary>
+        /// <param name="wheelBaseId">The vehicle's grid when this grid is a wheel, else 0.</param>
+        private static void StampHardContact(long gridId, long wheelBaseId, float havokDist, ref HkContactPointEvent value, PhysicsOptimizerConfig config, ulong frame)
+        {
+            bool deep = SleepContactRules.IsDeep(havokDist, SleepContactRules.DeepMeters(config.QuietContactMaxDepth, config.PushApartEmbeddedDepth));
+            bool moving = !deep && SleepContactRules.IsMoving(value.SeparatingVelocity, config.QuietContactMaxSpeed);
+            if (!deep && !moving) return;
+
+            var any = deep ? _lastDeepVoxelContactFrames : _lastMovingVoxelContactFrames;
+            Stamp(any, gridId, frame);
+            if (wheelBaseId > 0L) Stamp(any, wheelBaseId, frame);
+            else Stamp(deep ? _lastOwnDeepVoxelContactFrames : _lastOwnMovingVoxelContactFrames, gridId, frame);
+        }
+
+        /// <summary>Up to 10 contact points a body each frame: the write, which locks, happens once.</summary>
+        private static void Stamp(ConcurrentDictionary<long, ulong> frames, long gridId, ulong frame)
+        {
+            if (!frames.TryGetValue(gridId, out ulong last) || last != frame) frames[gridId] = frame;
+        }
+
+        private static void ClearHardContacts()
+        {
+            _lastDeepVoxelContactFrames.Clear();
+            _lastOwnDeepVoxelContactFrames.Clear();
+            _lastMovingVoxelContactFrames.Clear();
+            _lastOwnMovingVoxelContactFrames.Clear();
+        }
+
+        /// <summary>
+        /// Game thread, once a second per grid that is otherwise ready to sleep: what the terrain says about sleep.
+        /// With the quiet rule on, deep or moving contact on any grid joined to this one counts, since sleep stops the
+        /// whole joined island, as do clanging and a push-apart in progress (GVK-Settings#977).
+        /// </summary>
+        /// <param name="ownOnly">Parked rovers: the chassis's own contact only, not its wheels'.</param>
+        public AwakeReason TerrainSleepVerdict(MyCubeGrid grid, bool ownOnly, bool quietRule)
+        {
+            ulong now = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
+            if (now == 0 || grid == null) return AwakeReason.None;
+            long id = grid.EntityId;
+            bool anyContact = Within(ownOnly ? _lastOwnVoxelContactFrames : _lastVoxelContactFrames, id, now, SleepContactRules.AnyContactFrames);
+            // Just switched on: no deep or moving contact noted yet, so the old rule decides for one more window
+            if (!quietRule || !_quietWarmUp.Ready(now)) return SleepContactRules.TerrainVerdict(false, anyContact, false, false, false, false);
+
+            var deepMap = ownOnly ? _lastOwnDeepVoxelContactFrames : _lastDeepVoxelContactFrames;
+            var movingMap = ownOnly ? _lastOwnMovingVoxelContactFrames : _lastMovingVoxelContactFrames;
+            bool deep = Within(deepMap, id, now, SleepContactRules.HardContactFrames);
+            bool moving = !deep && Within(movingMap, id, now, SleepContactRules.HardContactFrames);
+            bool clanging = false, beingPushed = false;
+            if (deep) return SleepContactRules.TerrainVerdict(true, anyContact, true, false, false, false);
+
+            // Sleep stops the whole joined island: rotor, hinge and piston parts, and ships docked by connector or landing gear.
+            // Any of them deep or moving in the rock, clanging on it or being pushed off it keeps this grid awake too.
+            var members = _verdictGroupBuffer ??= new List<MyCubeGrid>();
+            members.Clear();
+            try
+            {
+                GridUtils.GetPhysicalGroupMembers(grid, members);
+                if (members.Count == 0) members.Add(grid);
+                foreach (MyCubeGrid member in members)
+                {
+                    if (member == null) continue;
+                    long memberId = member.EntityId;
+                    // Deep or moving contact is always noted with a plain contact, so a grid that touched nothing lately is skipped
+                    if (!Within(_lastVoxelContactFrames, memberId, now, SleepContactRules.RecentPushFrames)) continue;
+                    // A wheel's own contact is the tyre on the ground; only what it forwards to its vehicle counts
+                    if (memberId != id && !IsWheelSubgrid(member, out _))
+                    {
+                        if (Within(_lastDeepVoxelContactFrames, memberId, now, SleepContactRules.HardContactFrames)) deep = true;
+                        else if (Within(_lastMovingVoxelContactFrames, memberId, now, SleepContactRules.HardContactFrames)) moving = true;
+                        if (deep) break;
+                    }
+                    if (moving || (clanging && beingPushed)) continue;
+                    // Push-apart and clang records sit on the main grid of the construct that touched the terrain
+                    long mainId = GridUtils.GetMainGrid(member)?.EntityId ?? memberId;
+                    clanging |= GetConstructClangRate(memberId, now) > 0 || (mainId != memberId && GetConstructClangRate(mainId, now) > 0);
+                    beingPushed |= IsPushApartBusy(memberId, now) || (mainId != memberId && IsPushApartBusy(mainId, now));
+                }
+            }
+            finally
+            {
+                members.Clear();
+            }
+            return SleepContactRules.TerrainVerdict(true, anyContact, deep, moving, clanging, beingPushed);
+        }
+
+        /// <summary>Pushed lately, or push-apart gave up and waits for it to come free.</summary>
+        private bool IsPushApartBusy(long gridId, ulong now) =>
+            _pushApartStoodDown.ContainsKey(gridId)
+            || (_lastEscapes.TryGetValue(gridId, out EscapeRecord esc) && now >= esc.Frame && now - esc.Frame <= SleepContactRules.RecentPushFrames);
 
         /// <summary>
         /// Samples macroscopic terrain normal around the given center on a planet surface using a 5-point cross pattern.
@@ -3344,6 +3463,10 @@ namespace PhysicsOptimizer.Modules
                 TrimDictionary(_lastDeformationFrames, currentFrame, 600);
                 TrimDictionary(_lastVoxelContactFrames, currentFrame, 1800);
                 TrimDictionary(_lastOwnVoxelContactFrames, currentFrame, 1800);
+                TrimDictionary(_lastDeepVoxelContactFrames, currentFrame, 600);
+                TrimDictionary(_lastOwnDeepVoxelContactFrames, currentFrame, 600);
+                TrimDictionary(_lastMovingVoxelContactFrames, currentFrame, 600);
+                TrimDictionary(_lastOwnMovingVoxelContactFrames, currentFrame, 600);
                 TrimDictionary(_lastPushApartGiveUpLogFrames, currentFrame, 1200);
                 TrimDictionary(_lastPushApartGateLogFrames, currentFrame, 1200);
 
@@ -3587,12 +3710,13 @@ namespace PhysicsOptimizer.Modules
                     // Wheel subgrids: stamp both wheel and base grid so sleep guards can
                     // still rescue wheel-only wedges, while anti-clang/push-apart skip driving false positives.
                     ulong currentFrame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
+                    bool isWheel = IsWheelSubgrid(grid, out long wheelBaseId) && wheelBaseId > 0L;
                     if (currentFrame > 0)
                     {
                         _lastVoxelContactFrames[grid.EntityId] = currentFrame;
-                        if (IsWheelSubgrid(grid, out long baseGridId) && baseGridId > 0L)
+                        if (isWheel)
                         {
-                            _lastVoxelContactFrames[baseGridId] = currentFrame;
+                            _lastVoxelContactFrames[wheelBaseId] = currentFrame;
                         }
                         else
                         {
@@ -3611,7 +3735,10 @@ namespace PhysicsOptimizer.Modules
                     // which aliases Normal.Y instead of Distance. Reading NormalAndDistance.W gets the true Havok distance.
                     float havokDist = value.ContactPoint.NormalAndDistance.W;
 
-                    bool isWheel = IsWheelSubgrid(grid, out _);
+                    if (currentFrame > 0 && config.EnableQuietTerrainSleep && config.EnablePhysicsOptimizations && config.EnableRigidBodySleep)
+                    {
+                        StampHardContact(grid.EntityId, isWheel ? wheelBaseId : 0L, havokDist, ref value, config, currentFrame);
+                    }
 
                     // Push-apart escape direction source: record the true force direction and impact position
                     // Suspension wheel subgrids are excluded so tire ground-reaction forces never overwrite chassis normals

@@ -361,6 +361,15 @@
                                                                                                    Foreground="#CCCCCC"
                                                                                                    VerticalAlignment="Center"/>
                                                                                 </WrapPanel>
+                                                                                <CheckBox Content="Let craft resting quietly on terrain sleep"
+                                                                                          IsChecked="{Binding Config.EnableQuietTerrainSleep}"
+                                                                                          Margin="0,4,0,2"
+                                                                                          ToolTip="Havok sleeps a truly still grid by itself either way. Off: the plugin never sleeps a grid that touched terrain in the last half second. On: it does, unless the contact is pressed deeper than QuietContactMaxDepth (0.05 m, never deeper than push-apart's own depths) or moving faster than QuietContactMaxSpeed (0.10 m/s), or the grid is clanging or being pushed apart. Takes effect a second after switching on, no restart."/>
+                                                                                <TextBlock Text="For grids on terrain that jitter or creep and so never sleep by themselves. A ship stuck in the terrain stays awake, so push-apart can still free it. !phys stats and !phys awake show what it does."
+                                                                                           Foreground="#9CA3AF"
+                                                                                           FontSize="11"
+                                                                                           Margin="16,0,0,2"
+                                                                                           TextWrapping="Wrap"/>
                                                                         </StackPanel>
                                                                 </StackPanel>
                                                         </StackPanel>

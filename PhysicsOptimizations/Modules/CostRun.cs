@@ -218,6 +218,7 @@ namespace PhysicsOptimizer.Modules
                     awake += havok.ActiveRigidBodies.Count;
                 }
                 World("{0:N0} physics clusters, {1:N0} moving bodies", clusters, awake);
+                Data.Awake.AddRange(AwakeList.Take(PhysicsOptimizerPlugin.Instance?.RigidBodySleep).Lines(AwakeList.ListedGrids));
             }
             catch (Exception ex)
             {

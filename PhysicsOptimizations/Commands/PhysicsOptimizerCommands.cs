@@ -38,6 +38,7 @@ namespace PhysicsOptimizer.Commands
             sb.AppendLine("* Rigid Body Sleep:");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Enabled: {0}", cfg.EnableRigidBodySleep));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Thresholds: Lin < {0:F2} m/s, Ang < {1:F3} rad/s for {2}s", cfg.SleepLinearVelocityThreshold, cfg.SleepAngularVelocityThreshold, cfg.IdleSecondsBeforeSleep));
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Quiet Terrain Sleep: {0} (deep from {1:F2} m, moving from {2:F2} m/s)", cfg.EnableQuietTerrainSleep, Modules.SleepContactRules.DeepMeters(cfg.QuietContactMaxDepth, cfg.PushApartEmbeddedDepth), cfg.QuietContactMaxSpeed));
             sb.AppendLine();
             sb.AppendLine("* Concealed Craft Hold:");
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Enabled: {0} | Held now: {1:N0}", cfg.EnableConcealedHold, Plugin.ConcealedHold?.HeldCount ?? 0));
@@ -121,6 +122,7 @@ namespace PhysicsOptimizer.Commands
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Sleeping Rigid Bodies: {0:N0}", t.SleepingRigidBodies));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Parked Rovers Asleep: {0:N0} / {1:N0} ({2:N0} / {3:N0} wheels)", t.ParkedRoversAsleep, t.TrackedRoversCount, t.SleepingWheelsCount, t.TotalRoverWheelsCount));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Dynamic Grids Asleep: {0:N0} / {1:N0} (Total Sleep Events: {2:N0})", t.GridsCurrentlyForcedSleep, t.TrackedGridsCount, t.ForcedSleepEventsTotal));
+            sb.AppendLine("  - Quiet Terrain Sleep: " + (Plugin?.RigidBodySleep?.QuietTerrainText ?? "Not running."));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Concealed Grids Held: {0:N0}", Plugin?.ConcealedHold?.HeldCount ?? 0));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - Subgrid Joints Stabilized: {0:N0} / {1:N0}", t.StabilizedSubgridConstraints, t.TrackedSubgridConstraints));
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "  - TOI Grids: {0:N0} Discrete, {1:N0} Continuous, {2:N0} asleep", t.DiscreteTOIGridsCount, t.ContinuousTOIGridsCount, t.AsleepTOIGridsCount));
@@ -189,7 +191,7 @@ namespace PhysicsOptimizer.Commands
             Context.Respond(string.Format(CultureInfo.InvariantCulture, "[PhysicsOptimizer] Proximity merge complete: eliminated {0} redundant floating entities.", eliminated));
         }
 
-        [Command("toggle", "Toggles an individual optimization or feature. Usage: !phys toggle <all|wheels|mask|parkedsleep|sleep|ore|subgridstabilizer|subgrids|utilitymask|toi|defender|speedthresholds|discretelarge|discretesmall|pmw|armor|pushapart|pushstation|rescue|normal|voxelarbdebug|thruster|thrustermode|cutout|debug|telemetry|wheelpushapart|wheelstabilizer|serverconvert|palette|modupdate|refineryqueue|timerlimit|trees|trim|concealhold>")]
+        [Command("toggle", "Toggles an individual optimization or feature. Usage: !phys toggle <all|wheels|mask|parkedsleep|sleep|ore|subgridstabilizer|subgrids|utilitymask|toi|defender|speedthresholds|discretelarge|discretesmall|pmw|armor|pushapart|pushstation|rescue|normal|voxelarbdebug|thruster|thrustermode|cutout|debug|telemetry|wheelpushapart|wheelstabilizer|serverconvert|palette|modupdate|refineryqueue|timerlimit|trees|trim|concealhold|quietterrain>")]
         [Permission(MyPromoteLevel.Admin)]
         public void Toggle(string featureName)
         {
@@ -399,18 +401,46 @@ namespace PhysicsOptimizer.Commands
                     cfg.EnableConcealedHold = !cfg.EnableConcealedHold;
                     stateMsg = string.Format(CultureInfo.InvariantCulture, "Concealed craft hold is now {0}{1}.", cfg.EnableConcealedHold ? "ENABLED" : "DISABLED", cfg.EnableConcealedHold ? "" : " (every held craft gets its gravity and speed back)");
                     break;
+                case "quietterrain":
+                case "quietsleep":
+                    cfg.EnableQuietTerrainSleep = !cfg.EnableQuietTerrainSleep;
+                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Quiet terrain sleep is now {0} ({1}).", cfg.EnableQuietTerrainSleep ? "ENABLED" : "DISABLED", cfg.EnableQuietTerrainSleep ? "grids that jitter on terrain may sleep; deep or moving contact keeps them awake" : "the plugin never sleeps a grid touching terrain; Havok still sleeps a truly still one");
+                    break;
                 case "trim":
                 case "vanillatrim":
                     cfg.EnableVanillaTrim = !cfg.EnableVanillaTrim;
                     stateMsg = string.Format(CultureInfo.InvariantCulture, "Vanilla Trim is now {0} (turret trim at once, skipped components and encounter density at the next restart).", cfg.EnableVanillaTrim ? "ENABLED" : "DISABLED");
                     break;
                 default:
-                    Context.Respond(string.Format(CultureInfo.InvariantCulture, "Unknown setting '{0}'. Valid options: all, wheels, mask, parkedsleep, sleep, ore, subgridstabilizer, subgrids, utilitymask, toi, defender, speedthresholds, discretelarge, discretesmall, pmw, armor, pushapart, pushstation, rescue, normal, voxelarbdebug, thruster, thrustermode, cutout, debug, telemetry, wheelpushapart, wheelstabilizer, serverconvert, palette, modupdate, refineryqueue, timerlimit, trees, trim, waterstations, waterdryland, waterships, waterhalfrate, waterfastcheck, concealhold.", featureName));
+                    Context.Respond(string.Format(CultureInfo.InvariantCulture, "Unknown setting '{0}'. Valid options: all, wheels, mask, parkedsleep, sleep, ore, subgridstabilizer, subgrids, utilitymask, toi, defender, speedthresholds, discretelarge, discretesmall, pmw, armor, pushapart, pushstation, rescue, normal, voxelarbdebug, thruster, thrustermode, cutout, debug, telemetry, wheelpushapart, wheelstabilizer, serverconvert, palette, modupdate, refineryqueue, timerlimit, trees, trim, waterstations, waterdryland, waterships, waterhalfrate, waterfastcheck, concealhold, quietterrain.", featureName));
                     return;
             }
 
             Plugin.SaveConfig();
             Context.Respond(string.Format(CultureInfo.InvariantCulture, "[PhysicsOptimizer] {0}", stateMsg));
+        }
+
+        [Command("awake", "Lists what Havok is simulating now: awake bodies by kind, awake grids by what keeps them awake, and the largest of them.")]
+        [Permission(MyPromoteLevel.Admin)]
+        public void Awake()
+        {
+            if (Plugin == null)
+            {
+                Context.Respond("PhysicsOptimizer is not initialized.");
+                return;
+            }
+
+            try
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine("=== [Physics Optimizer Awake List] ===");
+                foreach (string line in Modules.AwakeList.Take(Plugin.RigidBodySleep).Lines(10)) sb.AppendLine(line);
+                Context.Respond(sb.ToString());
+            }
+            catch (Exception ex)
+            {
+                Context.Respond(string.Format(CultureInfo.InvariantCulture, "[PhysicsOptimizer] Could not list awake bodies: {0}", ex.Message));
+            }
         }
 
         [Command("wakeall", "Wakes all dynamic grids and rovers currently sleeping.")]
