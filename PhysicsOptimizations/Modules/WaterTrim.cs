@@ -25,7 +25,7 @@ namespace PhysicsOptimizer.Modules
     /// always left as the mod itself could have set them, so taking the patch off restores it within 15 ticks.
     /// Game thread only: the mod updates its grids from its session component.
     /// </summary>
-    public class WaterTrim : ViewModel, IPhysicsOptimizer
+    public class WaterTrim : IPhysicsOptimizer
     {
         private const string LogSource = "WaterTrim";
         private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
@@ -72,6 +72,14 @@ namespace PhysicsOptimizer.Modules
         public string HalfRateStatusText => _halfRateStatus;
         public string FastCheckStatusText => _fastCheckStatus;
 
+        /// <summary>The numbers in the status lines, for the Live Telemetry tab, taken once a second. -1 until the first.</summary>
+        internal static double WantedPerTick { get; private set; } = -1;
+        internal static double SkippedPerTick { get; private set; } = -1;
+        internal static long HeldLastSecond { get; private set; } = -1;
+        internal static long HeldTotal { get; private set; } = -1;
+        internal static long HalvedLastSecond { get; private set; } = -1;
+        internal static int LargeShips { get; private set; } = -1;
+
         /// <summary>For the cost report: the update that just ended was skipped.</summary>
         internal static bool LastSkipped { get; private set; }
 
@@ -115,14 +123,6 @@ namespace PhysicsOptimizer.Modules
             Paces.Remove(grid);
             ShipPaces.Remove(grid);
             WaterFastCheck.Forget(grid);
-        }
-
-        public void RefreshStatus()
-        {
-            OnPropertyChanged(nameof(StatusText));
-            OnPropertyChanged(nameof(ShipLimitStatusText));
-            OnPropertyChanged(nameof(HalfRateStatusText));
-            OnPropertyChanged(nameof(FastCheckStatusText));
         }
 
         /// <summary>Every tick, between world updates, whatever the switches say.</summary>
@@ -184,10 +184,15 @@ namespace PhysicsOptimizer.Modules
         private void Sample()
         {
             if (++_sampleTicks < 60) return;
-            _status = string.Format(CultureInfo.InvariantCulture, "Active. Water Mod wanted {0:N0} grid updates per tick, {1:N0} of them were skipped.",
-                (_updates - _updatesBefore) / (double)_sampleTicks, (_skipped - _skippedBefore) / (double)_sampleTicks);
-            if (_shipLimit) _shipLimitStatus = string.Format(CultureInfo.InvariantCulture, "Active. Early checks put off: {0:N0} in the last second, {1:N0} in total.", _requestsHeld - _requestsHeldBefore, _requestsHeld);
-            if (_halfRate) _halfRateStatus = string.Format(CultureInfo.InvariantCulture, "Active. Large ships in or near water: {0:N0}. Scheduled checks skipped in the last second: {1:N0}.", ShipPaces.Count, _checksHalved - _checksHalvedBefore);
+            WantedPerTick = (_updates - _updatesBefore) / (double)_sampleTicks;
+            SkippedPerTick = (_skipped - _skippedBefore) / (double)_sampleTicks;
+            HeldLastSecond = _requestsHeld - _requestsHeldBefore;
+            HeldTotal = _requestsHeld;
+            HalvedLastSecond = _checksHalved - _checksHalvedBefore;
+            LargeShips = ShipPaces.Count;
+            _status = string.Format(CultureInfo.InvariantCulture, "Active. Water Mod wanted {0:N0} grid updates per tick, {1:N0} of them were skipped.", WantedPerTick, SkippedPerTick);
+            if (_shipLimit) _shipLimitStatus = string.Format(CultureInfo.InvariantCulture, "Active. Early checks put off: {0:N0} in the last second, {1:N0} in total.", HeldLastSecond, HeldTotal);
+            if (_halfRate) _halfRateStatus = string.Format(CultureInfo.InvariantCulture, "Active. Large ships in or near water: {0:N0}. Scheduled checks skipped in the last second: {1:N0}.", LargeShips, HalvedLastSecond);
             _updatesBefore = _updates;
             _skippedBefore = _skipped;
             _requestsHeldBefore = _requestsHeld;
@@ -244,6 +249,8 @@ namespace PhysicsOptimizer.Modules
                 _updates = _skipped = _updatesBefore = _skippedBefore = 0;
                 _requestsHeld = _checksHalved = _requestsHeldBefore = _checksHalvedBefore = 0;
                 _sampleTicks = 0;
+                WantedPerTick = SkippedPerTick = -1;
+                HeldLastSecond = HeldTotal = HalvedLastSecond = LargeShips = -1;
                 _status = "Active.";
                 Log.Info(LogSource, "Water Mod found and patched.");
             }

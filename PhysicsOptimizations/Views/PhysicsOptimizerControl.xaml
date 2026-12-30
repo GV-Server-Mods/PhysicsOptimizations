@@ -4,6 +4,8 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:views="clr-namespace:PhysicsOptimizer.Views"
+             xmlns:torch="clr-namespace:Torch.Server.Views;assembly=Torch.Server"
+             torch:Extensions.ScrollContainer="False"
              mc:Ignorable="d"
              d:DesignHeight="950"
              d:DesignWidth="800">
@@ -90,6 +92,30 @@
                                 </Setter.Value>
                         </Setter>
                 </Style>
+                <!-- The stock button turns near-white when disabled, which hides its text on this panel -->
+                <Style x:Key="DarkDisabledButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Setter Property="Template">
+                                <Setter.Value>
+                                        <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter x:Name="Caption" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Face" Property="Opacity" Value="0.85"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsPressed" Value="True">
+                                                                <Setter TargetName="Face" Property="Opacity" Value="0.7"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsEnabled" Value="False">
+                                                                <Setter TargetName="Face" Property="Background" Value="#2F2F35"/>
+                                                                <Setter TargetName="Caption" Property="TextElement.Foreground" Value="#A1A1AA"/>
+                                                        </Trigger>
+                                                </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                </Setter.Value>
+                        </Setter>
+                </Style>
                 <Style x:Key="DualColorProgressBarStyle"
                        TargetType="ProgressBar">
                         <Setter Property="Height"
@@ -112,6 +138,62 @@
                                 </Setter.Value>
                         </Setter>
                 </Style>
+                <!-- Live Telemetry: nothing wraps, so no box changes size when a value does -->
+                <Style x:Key="OneLineText" TargetType="TextBlock">
+                        <Setter Property="TextWrapping" Value="NoWrap"/>
+                        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                        <Setter Property="VerticalAlignment" Value="Center"/>
+                </Style>
+                <ItemsPanelTemplate x:Key="ThreeEqualColumns">
+                        <UniformGrid Rows="1" Columns="3"/>
+                </ItemsPanelTemplate>
+                <!-- A fold-away section: title on the left, its state on the right, both one line -->
+                <Style x:Key="TelemetryFold" TargetType="Expander">
+                        <Setter Property="Foreground" Value="#EEEEEE"/>
+                        <Setter Property="Background" Value="#1E1E24"/>
+                        <Setter Property="BorderBrush" Value="#3F3F46"/>
+                        <Setter Property="BorderThickness" Value="1"/>
+                        <Setter Property="Margin" Value="0,0,0,6"/>
+                        <Setter Property="Padding" Value="8"/>
+                        <Setter Property="HeaderTemplate">
+                                <Setter.Value>
+                                        <DataTemplate>
+                                                <Grid Height="22" Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Expander}}">
+                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" Foreground="#EEEEEE" HorizontalAlignment="Left" Margin="4,0,0,0" Style="{StaticResource OneLineText}"/>
+                                                        <TextBlock Text="{Binding State}" ToolTip="{Binding State}" Foreground="{Binding Color}" Width="220" TextAlignment="Right" HorizontalAlignment="Right" Margin="0,0,64,0" Style="{StaticResource OneLineText}"/>
+                                                </Grid>
+                                        </DataTemplate>
+                                </Setter.Value>
+                        </Setter>
+                </Style>
+                <DataTemplate x:Key="LiveStatGroupTemplate">
+                        <GroupBox Header="{Binding Title}" Margin="4,0,4,12" Padding="6">
+                                <StackPanel>
+                                        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                                <StackPanel Background="Transparent" ToolTip="{Binding Tip}">
+                                                                        <Grid Height="18">
+                                                                                <Grid.ColumnDefinitions>
+                                                                                        <ColumnDefinition Width="*"/>
+                                                                                        <ColumnDefinition Width="90"/>
+                                                                                </Grid.ColumnDefinitions>
+                                                                                <TextBlock Text="{Binding Label}" Foreground="#9CA3AF" Style="{StaticResource OneLineText}"/>
+                                                                                <TextBlock Grid.Column="1" Text="{Binding Value}" Foreground="{Binding Color}" FontWeight="SemiBold" TextAlignment="Right" Margin="2,0,0,0" Style="{StaticResource OneLineText}"/>
+                                                                        </Grid>
+                                                                        <Grid Margin="0,1,0,3" ToolTip="{Binding Bar.Tip}" Visibility="{Binding HasBar, Converter={StaticResource BoolToVis}}">
+                                                                                <ProgressBar Style="{StaticResource DualColorProgressBarStyle}" Height="5" Maximum="100" Value="{Binding Bar.Percent, Mode=OneWay, FallbackValue=0}" Foreground="{Binding Bar.Color, FallbackValue=Transparent}" Background="{Binding Bar.Background, FallbackValue=Transparent}"/>
+                                                                                <ProgressBar Style="{StaticResource DualColorProgressBarStyle}" Height="5" Maximum="100" Value="{Binding Bar.OverlayPercent, Mode=OneWay, FallbackValue=0}" Foreground="{Binding Bar.OverlayColor, FallbackValue=Transparent}" Background="Transparent"/>
+                                                                        </Grid>
+                                                                </StackPanel>
+                                                        </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <!-- The reason a feature is not running has its own space, filled or not -->
+                                        <TextBlock Text="{Binding Problem}" ToolTip="{Binding ProblemTip}" Height="64" Margin="0,4,0,0" Foreground="#F59E0B" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Visibility="{Binding KeepsProblemSpace, Converter={StaticResource BoolToVis}}"/>
+                                </StackPanel>
+                        </GroupBox>
+                </DataTemplate>
         </UserControl.Resources>
 
         <Grid Margin="15">
@@ -167,7 +249,7 @@
                         </WrapPanel>
                 </Border>
 
-                <!-- Main Tab Control (4 Tabs) -->
+                <!-- Main Tab Control -->
                 <TabControl Grid.Row="1"
                             Background="#252526"
                             BorderBrush="#333333">
@@ -365,7 +447,7 @@
                                                                                           IsChecked="{Binding Config.EnableQuietTerrainSleep}"
                                                                                           Margin="0,4,0,2"
                                                                                           ToolTip="Havok sleeps a truly still grid by itself either way. Off: the plugin never sleeps a grid that touched terrain in the last half second. On: it does, unless the contact is pressed deeper than QuietContactMaxDepth (0.05 m, never deeper than push-apart's own depths) or moving faster than QuietContactMaxSpeed (0.10 m/s), or the grid is clanging or being pushed apart. Takes effect a second after switching on, no restart."/>
-                                                                                <TextBlock Text="For grids on terrain that jitter or creep and so never sleep by themselves. A ship stuck in the terrain stays awake, so push-apart can still free it. !phys stats and !phys awake show what it does."
+                                                                                <TextBlock Text="For grids on terrain that jitter or creep and so never sleep by themselves. A ship stuck in the terrain stays awake, so push-apart can still free it. The Live Telemetry &amp; Actions tab, !phys stats and !phys awake show what it does."
                                                                                            Foreground="#9CA3AF"
                                                                                            FontSize="11"
                                                                                            Margin="16,0,0,2"
@@ -383,15 +465,10 @@
                                                                           FontWeight="SemiBold"
                                                                           Margin="0,0,0,2"
                                                                           ToolTip="When Concealment conceals a craft, its speed is kept aside, it is stopped, its gravity is switched off and it is put to sleep, with every grid joined to it. On reveal it gets its gravity and speed back in the same tick. Off lets every held craft go at once. Changes at once, no restart."/>
-                                                                <TextBlock Text="Without it Concealment stops a craft's engines but not its gravity, so craft in the air fall and craft afloat drift. Works for air, space, water and land craft. Craft joined to a station are left to the station. A held craft that is hit is revealed. Does nothing without Concealment."
+                                                                <TextBlock Text="Without it Concealment stops a craft's engines but not its gravity, so craft in the air fall and craft afloat drift. Works for air, space, water and land craft. Craft joined to a station are left to the station. A held craft that is hit is revealed. Does nothing without Concealment. What it is doing now is on the Live Telemetry &amp; Actions tab."
                                                                            Foreground="#9CA3AF"
                                                                            FontSize="11"
                                                                            Margin="16,0,0,2"
-                                                                           TextWrapping="Wrap"/>
-                                                                <TextBlock Text="{Binding ConcealedHold.StatusText, Mode=OneWay}"
-                                                                           Foreground="#EEEEEE"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,4"
                                                                            TextWrapping="Wrap"/>
                                                         </StackPanel>
                                                 </GroupBox>
@@ -757,98 +834,106 @@
                                                         </StackPanel>
                                                 </GroupBox>
 
-                                                <!-- Water Mod -->
-                                                <GroupBox Header="🌊 Water Mod (Workshop 2200451495)">
-                                                        <StackPanel>
-                                                                <TextBlock Text="{Binding WaterTrim.StatusText, Mode=OneWay}"
-                                                                           Foreground="#EEEEEE"
-                                                                           Margin="0,0,0,8"
-                                                                           TextWrapping="Wrap"/>
-                                                                <WrapPanel VerticalAlignment="Center">
-                                                                        <CheckBox Content="Check station blocks against the water only every"
-                                                                                  IsChecked="{Binding Config.EnableWaterStationLimit}"
-                                                                                  FontWeight="SemiBold"
-                                                                                  VerticalAlignment="Center"
-                                                                                  ToolTip="Water Mod goes through every block of a station four times a second, although a station cannot float or sink. This does it at the pace set here, each station on its own tick. Changes at once, no restart."/>
-                                                                        <TextBox Text="{Binding Config.WaterStationCheckSeconds}"
-                                                                                 Width="45"
-                                                                                 HorizontalContentAlignment="Center"
-                                                                                 Margin="5,0"
-                                                                                 VerticalAlignment="Center"
-                                                                                 IsEnabled="{Binding Config.EnableWaterStationLimit}"
-                                                                                 ToolTip="1 to 60 seconds. Default: 10."/>
-                                                                        <TextBlock Text="Seconds."
-                                                                                   Foreground="#CCCCCC"
-                                                                                   VerticalAlignment="Center"/>
-                                                                </WrapPanel>
-                                                                <TextBlock Text="A block the tide covers switches off up to that much later. Blocks built, destroyed or switched on by a player are still handled within a second."
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,2,0,10"
-                                                                           TextWrapping="Wrap"/>
-                                                                <CheckBox Content="Skip grids on dry land and in the air"
-                                                                          IsChecked="{Binding Config.EnableWaterDryLandSkip}"
-                                                                          FontWeight="SemiBold"
-                                                                          Margin="0,0,0,2"
-                                                                          ToolTip="Skips nine of ten Water Mod updates for grids whose lowest point is above the highest possible wave and tide. The height is read every tick, so a grid that reaches the sea floats at once. Changes at once, no restart."/>
-                                                                <TextBlock Text="Goes by height above the sea, not by terrain: Water Mod floods anything below sea level, tunnels under a mountain included, so those grids are never skipped."
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,10"
-                                                                           TextWrapping="Wrap"/>
-                                                                <CheckBox Content="Don't check a ship again for every block it loses"
-                                                                           IsChecked="{Binding Config.EnableWaterShipDamageLimit}"
-                                                                           FontWeight="SemiBold"
-                                                                           Margin="0,0,0,2"
-                                                                           ToolTip="Water Mod goes through every block of a ship on the next tick each time it loses or gains one, so a ship under fire is checked on every tick. This leaves it to the ship's next scheduled check. Changes at once, no restart."/>
-                                                                <TextBlock Text="A hit changes a ship's lift up to a tenth of a second later (a quarter of a second at 30,000 blocks). It sinks just the same."
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,2"
-                                                                           TextWrapping="Wrap"/>
-                                                                <TextBlock Text="{Binding WaterTrim.ShipLimitStatusText, Mode=OneWay}"
-                                                                           Foreground="#EEEEEE"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,10"
-                                                                           TextWrapping="Wrap"/>
-                                                                <CheckBox Content="Check large ships of 500 blocks or more half as often"
-                                                                           IsChecked="{Binding Config.EnableWaterHalfRateShips}"
-                                                                           FontWeight="SemiBold"
-                                                                           Margin="0,0,0,2"
-                                                                           ToolTip="Water Mod checks such a ship 10 to 15 times a second, less often when it is very large. This doubles the time between two scheduled checks. Small grids and smaller ships keep their pace. Changes at once, no restart."/>
-                                                                <TextBlock Text="Lift and drag follow waves and turns a little later. Sail a ship before leaving this on: look for rocking that grows."
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,2"
-                                                                           TextWrapping="Wrap"/>
-                                                                <TextBlock Text="{Binding WaterTrim.HalfRateStatusText, Mode=OneWay}"
-                                                                           Foreground="#EEEEEE"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,10"
-                                                                           TextWrapping="Wrap"/>
-                                                                <CheckBox Content="Do the block checks here, faster"
-                                                                           IsChecked="{Binding Config.EnableWaterFastCheck}"
-                                                                           FontWeight="SemiBold"
-                                                                           Margin="0,0,0,2"
-                                                                           ToolTip="Water Mod works out the waves at every block of a grid. This does the same check and works out the waves only at blocks near the waterline. Works with all the switches above. Changes at once, no restart."/>
-                                                                <TextBlock Text="Lift, damage and blocks switching off in water stay the same. Water Mod still does some of the checks itself: if one ever differs, this switches itself off and says so below."
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,2"
-                                                                           TextWrapping="Wrap"/>
-                                                                <TextBlock Text="{Binding WaterTrim.FastCheckStatusText, Mode=OneWay}"
-                                                                           Foreground="#EEEEEE"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,4"
-                                                                           TextWrapping="Wrap"/>
-                                                        </StackPanel>
-                                                </GroupBox>
                                         </StackPanel>
                                         </StackPanel>
                                 </ScrollViewer>
                         </TabItem>
 
-                        <!-- TAB 2: GRID DEFENDER -->
+                        <!-- TAB 2: WATER MOD -->
+                        <TabItem Header="Water Mod">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              Padding="10">
+                                        <StackPanel IsEnabled="{Binding ConfigEditable}">
+                                                <Border Background="#1F2937"
+                                                        BorderBrush="#3B82F6"
+                                                        BorderThickness="1"
+                                                        CornerRadius="4"
+                                                        Padding="10"
+                                                        Margin="0,0,0,12">
+                                                        <StackPanel>
+                                                                <TextBlock Text="🌊 Water Mod Overview:"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#60A5FA"
+                                                                           Margin="0,0,0,4"/>
+                                                                <TextBlock Text="Cuts what Water Mod spends on stations, dry grids and ships. These follow the plugin and Physics Optimizations master switches and do nothing without Water Mod. Whether they are working, and what they have saved, is on the Live Telemetry &amp; Actions tab."
+                                                                           Foreground="#D1D5DB"
+                                                                           FontSize="11"
+                                                                           TextWrapping="Wrap"/>
+                                                        </StackPanel>
+                                                </Border>
+                                                <StackPanel IsEnabled="{Binding Config.EnablePhysicsOptimizations}">
+                                                        <GroupBox Header="🌊 Water Mod (Workshop 2200451495)">
+                                                                <StackPanel>
+                                                                        <WrapPanel VerticalAlignment="Center">
+                                                                                <CheckBox Content="Check station blocks against the water only every"
+                                                                                          IsChecked="{Binding Config.EnableWaterStationLimit}"
+                                                                                          FontWeight="SemiBold"
+                                                                                          VerticalAlignment="Center"
+                                                                                          ToolTip="Water Mod goes through every block of a station four times a second, although a station cannot float or sink. This does it at the pace set here, each station on its own tick. Changes at once, no restart."/>
+                                                                                <TextBox Text="{Binding Config.WaterStationCheckSeconds}"
+                                                                                         Width="45"
+                                                                                         HorizontalContentAlignment="Center"
+                                                                                         Margin="5,0"
+                                                                                         VerticalAlignment="Center"
+                                                                                         IsEnabled="{Binding Config.EnableWaterStationLimit}"
+                                                                                         ToolTip="1 to 60 seconds. Default: 10."/>
+                                                                                <TextBlock Text="Seconds."
+                                                                                           Foreground="#CCCCCC"
+                                                                                           VerticalAlignment="Center"/>
+                                                                        </WrapPanel>
+                                                                        <TextBlock Text="A block the tide covers switches off up to that much later. Blocks built, destroyed or switched on by a player are still handled within a second."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,2,0,10"
+                                                                                   TextWrapping="Wrap"/>
+                                                                        <CheckBox Content="Skip grids on dry land and in the air"
+                                                                                  IsChecked="{Binding Config.EnableWaterDryLandSkip}"
+                                                                                  FontWeight="SemiBold"
+                                                                                  Margin="0,0,0,2"
+                                                                                  ToolTip="Skips nine of ten Water Mod updates for grids whose lowest point is above the highest possible wave and tide. The height is read every tick, so a grid that reaches the sea floats at once. Changes at once, no restart."/>
+                                                                        <TextBlock Text="Goes by height above the sea, not by terrain: Water Mod floods anything below sea level, tunnels under a mountain included, so those grids are never skipped."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,0,0,10"
+                                                                                   TextWrapping="Wrap"/>
+                                                                        <CheckBox Content="Don't check a ship again for every block it loses"
+                                                                                   IsChecked="{Binding Config.EnableWaterShipDamageLimit}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Margin="0,0,0,2"
+                                                                                   ToolTip="Water Mod goes through every block of a ship on the next tick each time it loses or gains one, so a ship under fire is checked on every tick. This leaves it to the ship's next scheduled check. Changes at once, no restart."/>
+                                                                        <TextBlock Text="A hit changes a ship's lift up to a tenth of a second later (a quarter of a second at 30,000 blocks). It sinks just the same."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,0,0,2"
+                                                                                   TextWrapping="Wrap"/>
+                                                                        <CheckBox Content="Check large ships of 500 blocks or more half as often"
+                                                                                   IsChecked="{Binding Config.EnableWaterHalfRateShips}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Margin="0,0,0,2"
+                                                                                   ToolTip="Water Mod checks such a ship 10 to 15 times a second, less often when it is very large. This doubles the time between two scheduled checks. Small grids and smaller ships keep their pace. Changes at once, no restart."/>
+                                                                        <TextBlock Text="Lift and drag follow waves and turns a little later. Sail a ship before leaving this on: look for rocking that grows."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,0,0,2"
+                                                                                   TextWrapping="Wrap"/>
+                                                                        <CheckBox Content="Do the block checks here, faster"
+                                                                                   IsChecked="{Binding Config.EnableWaterFastCheck}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Margin="0,0,0,2"
+                                                                                   ToolTip="Water Mod works out the waves at every block of a grid. This does the same check and works out the waves only at blocks near the waterline. Works with all the switches above. Changes at once, no restart."/>
+                                                                        <TextBlock Text="Lift, damage and blocks switching off in water stay the same. Water Mod still does some of the checks itself: if one ever differs, this switches itself off and the Live Telemetry &amp; Actions tab says so."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,0,0,2"
+                                                                                   TextWrapping="Wrap"/>
+                                                                </StackPanel>
+                                                        </GroupBox>
+                                                </StackPanel>
+                                        </StackPanel>
+                                </ScrollViewer>
+                        </TabItem>
+
+                        <!-- TAB 3: GRID DEFENDER -->
                         <TabItem Header="Grid Defender">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                                               Padding="10">
@@ -1511,7 +1596,7 @@
                                 </ScrollViewer>
                         </TabItem>
 
-                        <!-- TAB 3: VANILLA TRIM -->
+                        <!-- TAB 4: VANILLA TRIM -->
                         <TabItem Header="Vanilla Trim">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                                               Padding="10">
@@ -1541,11 +1626,11 @@
                                                                           FontWeight="Bold"
                                                                           Margin="0,0,0,6"
                                                                           ToolTip="Master switch for every trim below. Component trims apply at the next world load."/>
-                                                                <TextBlock Text="{Binding VanillaTrim.StatusText, Mode=OneWay}"
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,4"
-                                                                           TextWrapping="Wrap"/>
+                                                                <TextBlock Text="What was skipped is on the Live Telemetry &amp; Actions tab."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,0,0,4"
+                                                                                   TextWrapping="Wrap"/>
                                                         </StackPanel>
                                                 </GroupBox>
 
@@ -1641,7 +1726,7 @@
                                 </ScrollViewer>
                         </TabItem>
 
-                        <!-- TAB 4: LIVE TELEMETRY & PANIC COCKPIT -->
+                        <!-- TAB 5: LIVE TELEMETRY & PANIC COCKPIT -->
                         <TabItem Header="Live Telemetry &amp; Actions">
                                 <Grid Margin="12,10,12,10">
                                         <Grid.RowDefinitions>
@@ -1651,53 +1736,38 @@
 
                                         <!-- SCROLLABLE COCKPIT CONTENT -->
                                         <ScrollViewer Grid.Row="0"
+                                                      x:Name="TelemetryScroll"
+                                                      IsTabStop="True"
+                                                      FocusVisualStyle="{x:Null}"
                                                       VerticalScrollBarVisibility="Auto"
                                                       Padding="0,0,10,0">
                                                 <StackPanel>
-                                                        <!-- Header -->
-                                                        <TextBlock Text="⚡ Panic Triage Cockpit &amp; Real-Time Telemetry"
-                                                                   FontSize="16"
-                                                                   FontWeight="Bold"
-                                                                   Foreground="#CCCCCC"
-                                                                   Margin="0,0,0,4"/>
-                                                        <TextBlock Text="Real-time Havok simulation gauges, 60-second trend graph, and 1-click physics rescue tools."
-                                                                   FontSize="11"
-                                                                   Foreground="#9CA3AF"
-                                                                   Margin="0,0,0,10"/>
-
                                                         <!-- LAYER 1: DYNAMIC DEFCON EMERGENCY BANNER (LOCKED HEIGHT, ZERO JITTER) -->
                                                         <Border Background="{Binding DefenseStats.AlertBackgroundColor, FallbackValue='#202026'}"
                                                                 BorderBrush="{Binding DefenseStats.AlertBorderColor, FallbackValue='#4B5563'}"
                                                                 BorderThickness="2"
                                                                 CornerRadius="6"
-                                                                Padding="12,6"
-                                                                MinHeight="48"
+                                                                Padding="12,4"
+                                                                Height="66"
                                                                 Margin="0,0,0,12">
                                                                 <Grid VerticalAlignment="Center">
                                                                         <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="28"/>
                                                                                 <ColumnDefinition Width="*"/>
-                                                                                <ColumnDefinition Width="Auto"/>
-                                                                        </Grid.ColumnDefinitions>
+                                                                                </Grid.ColumnDefinitions>
+                                                                        <Grid.RowDefinitions>
+                                                                                <RowDefinition Height="22"/>
+                                                                                <RowDefinition Height="28"/>
+                                                                        </Grid.RowDefinitions>
 
                                                                         <!-- Status Alert Display -->
-                                                                        <StackPanel Grid.Column="0"
-                                                                                    Orientation="Horizontal"
-                                                                                    VerticalAlignment="Center"
-                                                                                    Margin="0,0,8,0">
-                                                                                <TextBlock Text="{Binding DefenseStats.AlertIcon, FallbackValue='⚪'}"
-                                                                                           FontSize="18"
-                                                                                           VerticalAlignment="Center"
-                                                                                           Margin="0,0,8,0"/>
-                                                                                <TextBlock Text="{Binding DefenseStats.AlertStatusText, FallbackValue='SERVER OFFLINE — Simulation suspended until server starts'}"
-                                                                                           FontWeight="Bold"
-                                                                                           FontSize="13"
-                                                                                           Foreground="#FFFFFF"
-                                                                                           VerticalAlignment="Center"
-                                                                                           TextWrapping="Wrap"/>
-                                                                        </StackPanel>
+                                                                        <TextBlock Text="{Binding DefenseStats.AlertIcon, FallbackValue='⚪'}" FontSize="18" VerticalAlignment="Center"/>
+                                                                        <TextBlock Grid.Column="1" Text="{Binding DefenseStats.AlertStatusText, FallbackValue='SERVER OFFLINE — Simulation suspended until server starts'}" ToolTip="{Binding DefenseStats.AlertStatusText}" FontWeight="Bold" FontSize="13" Foreground="#FFFFFF" Style="{StaticResource OneLineText}"/>
 
                                                                         <!-- Standby Indicator when No Active Clangers (Keeps Column 1 sized) -->
-                                                                        <TextBlock Grid.Column="1"
+                                                                        <TextBlock Grid.Row="1"
+                                                                                   Grid.ColumnSpan="2"
+                                                                                   HorizontalAlignment="Right"
                                                                                    Text="Rescue Tools: Standby"
                                                                                    Foreground="#9CA3AF"
                                                                                    FontSize="11"
@@ -1707,7 +1777,9 @@
                                                                                    Visibility="{Binding DefenseStats.HasActiveClangers, Converter={StaticResource InvertedBoolToVis}}"/>
 
                                                                         <!-- Dynamic 1-Click Action Rescue Buttons for Top Offender (Single Row, Non-Wrapping) -->
-                                                                        <StackPanel Grid.Column="1"
+                                                                        <StackPanel Grid.Row="1"
+                                                                                    Grid.ColumnSpan="2"
+                                                                                    HorizontalAlignment="Right"
                                                                                     Orientation="Horizontal"
                                                                                     VerticalAlignment="Center"
                                                                                     Margin="8,0,0,0"
@@ -1733,6 +1805,7 @@
                                                                                         FontSize="11"
                                                                                         ToolTip="Nudges the trapped grid along the local planetary gravity up-vector to clear terrain or obstructions."/>
                                                                                 <Button Content="{Binding DefenseStats.TopOffender.BannerAnchorButtonText, FallbackValue='⚓ ANCHOR'}"
+                                                                                        Style="{StaticResource DarkDisabledButton}"
                                                                                         IsEnabled="{Binding DefenseStats.TopOffender.CanAnchor, FallbackValue=False}"
                                                                                         Click="BannerAnchorTopOffender_Click"
                                                                                         Background="#4B5563"
@@ -1740,10 +1813,12 @@
                                                                                         FontWeight="Bold"
                                                                                         BorderThickness="0"
                                                                                         Padding="8,3"
+                                                                                        Width="100"
                                                                                         Margin="2,0"
                                                                                         FontSize="11"
                                                                                         ToolTip="Converts the construct's base grid into a static station and zeroes velocity."/>
                                                                                 <Button Content="{Binding DefenseStats.TopOffender.BannerDepowerButtonText, FallbackValue='🔌 DEPOWER'}"
+                                                                                        Style="{StaticResource DarkDisabledButton}"
                                                                                         IsEnabled="{Binding DefenseStats.TopOffender.CanDepower, FallbackValue=False}"
                                                                                         Click="BannerDepowerTopOffender_Click"
                                                                                         Background="#4B5563"
@@ -1751,6 +1826,7 @@
                                                                                         FontWeight="Bold"
                                                                                         BorderThickness="0"
                                                                                         Padding="8,3"
+                                                                                        Width="112"
                                                                                         Margin="2,0"
                                                                                         FontSize="11"
                                                                                         ToolTip="Powers off all reactors, batteries, and hydrogen engines across the construct."/>
@@ -1775,670 +1851,429 @@
                                                                                         Padding="8,3"
                                                                                         Margin="2,0"
                                                                                         FontSize="11"
-                                                                                        Visibility="{Binding DefenseStats.HasMultipleClangers, Converter={StaticResource BoolToVis}}"
-                                                                                        ToolTip="Multiple clangers active! Freezes physics across all clanging constructs server-wide."/>
+                                                                                        ToolTip="Multiple clangers active! Freezes physics across all clanging constructs server-wide.">
+                                                                                        <Button.Style>
+                                                                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                                                                        <Setter Property="Visibility" Value="Hidden"/>
+                                                                                                        <Style.Triggers>
+                                                                                                                <DataTrigger Binding="{Binding DefenseStats.HasMultipleClangers}" Value="True">
+                                                                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                                                                </DataTrigger>
+                                                                                                        </Style.Triggers>
+                                                                                                </Style>
+                                                                                        </Button.Style>
+                                                                                </Button>
                                                                         </StackPanel>
                                                                 </Grid>
                                                         </Border>
 
-                                                        <!-- LAYER 2: 60-SECOND REAL-TIME PHYSICS TREND GRAPH (FULL WIDTH) -->
-                                                        <GroupBox Header="📈 60-Second Real-Time Physics Trend"
-                                                                  Margin="0,0,0,12">
+                                                        <!-- LAYER 2: five equal summary tiles -->
+                                                        <ItemsControl ItemsSource="{Binding LiveStats.Tiles}" Focusable="False" Margin="-4,0,-4,8">
+                                                                <ItemsControl.ItemsPanel>
+                                                                        <ItemsPanelTemplate>
+                                                                                <UniformGrid Rows="1" Columns="5"/>
+                                                                        </ItemsPanelTemplate>
+                                                                </ItemsControl.ItemsPanel>
+                                                                <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                                <Border Background="#1E1E24" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="4,0" Height="82" ToolTip="{Binding Tip}">
+                                                                                        <StackPanel>
+                                                                                                <TextBlock Text="{Binding Caption}" Foreground="#9CA3AF" FontSize="11" Style="{StaticResource OneLineText}"/>
+                                                                                                <TextBlock Text="{Binding Value}" Foreground="{Binding Color}" FontSize="24" FontWeight="Bold" Height="34" Style="{StaticResource OneLineText}"/>
+                                                                                                <TextBlock Text="{Binding Under}" Foreground="#9CA3AF" FontSize="11" Style="{StaticResource OneLineText}"/>
+                                                                                        </StackPanel>
+                                                                                </Border>
+                                                                        </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+
+                                                        <!-- LAYER 3: fold-away sections; the trend one starts open, the rest closed -->
+                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.History}" IsExpanded="True">
                                                                 <StackPanel>
-                                                                        <!-- Legend -->
-                                                                        <DockPanel LastChildFill="False"
-                                                                                   Margin="0,0,0,6">
-                                                                                <WrapPanel Orientation="Horizontal"
-                                                                                           DockPanel.Dock="Left">
-                                                                                        <Rectangle Width="10"
-                                                                                                   Height="10"
-                                                                                                   Fill="#4CAF50"
-                                                                                                   VerticalAlignment="Center"
-                                                                                                   Margin="0,0,4,0"/>
-                                                                                        <TextBlock Text="Sim Speed (TPS)"
-                                                                                                   FontSize="10"
-                                                                                                   Foreground="#CCCCCC"
-                                                                                                   Margin="0,0,14,0"/>
+                                                                        <!-- Physics trend graph: the last 60 readings -->
+                                                                        <GroupBox Header="📈 Physics Trend"
+                                                                                  Margin="0,0,0,12">
+                                                                                <StackPanel>
+                                                                                        <!-- Legend -->
+                                                                                        <DockPanel LastChildFill="False"
+                                                                                                   Margin="0,0,0,6">
+                                                                                                <StackPanel Orientation="Horizontal"
+                                                                                                            DockPanel.Dock="Left">
+                                                                                                        <Rectangle Width="10"
+                                                                                                                   Height="10"
+                                                                                                                   Fill="#4CAF50"
+                                                                                                                   VerticalAlignment="Center"
+                                                                                                                   Margin="0,0,4,0"/>
+                                                                                                        <TextBlock Text="Sim Speed (TPS)"
+                                                                                                                   FontSize="10"
+                                                                                                                   Foreground="#CCCCCC"
+                                                                                                                   Margin="0,0,14,0"/>
 
-                                                                                        <Rectangle Width="10"
-                                                                                                   Height="10"
-                                                                                                   Fill="#FF9800"
-                                                                                                   VerticalAlignment="Center"
-                                                                                                   Margin="0,0,4,0"/>
-                                                                                        <TextBlock x:Name="ContactLoadLegendText"
-                                                                                                   Text="Contact Load"
-                                                                                                   FontSize="10"
-                                                                                                   Foreground="#CCCCCC"
-                                                                                                   Margin="0,0,14,0"/>
+                                                                                                        <Rectangle Width="10"
+                                                                                                                   Height="10"
+                                                                                                                   Fill="#FF9800"
+                                                                                                                   VerticalAlignment="Center"
+                                                                                                                   Margin="0,0,4,0"/>
+                                                                                                        <TextBlock x:Name="ContactLoadLegendText"
+                                                                                                                   Text="Contact Load"
+                                                                                                                   Width="165"
+                                                                                                                   Style="{StaticResource OneLineText}"
+                                                                                                                   FontSize="10"
+                                                                                                                   Foreground="#CCCCCC"
+                                                                                                                   Margin="0,0,14,0"/>
 
-                                                                                        <Rectangle Width="10"
-                                                                                                   Height="10"
-                                                                                                   Fill="#EF4444"
-                                                                                                   VerticalAlignment="Center"
-                                                                                                   Margin="0,0,4,0"/>
-                                                                                        <TextBlock x:Name="ClangSpikesLegendText"
-                                                                                                   Text="Clang Spikes"
-                                                                                                   FontSize="10"
-                                                                                                   Foreground="#CCCCCC"/>
-                                                                                </WrapPanel>
-                                                                                <TextBlock Text="Past 60s"
-                                                                                           FontSize="10"
-                                                                                           Foreground="#6B7280"
-                                                                                           DockPanel.Dock="Right"/>
-                                                                        </DockPanel>
+                                                                                                        <Rectangle Width="10"
+                                                                                                                   Height="10"
+                                                                                                                   Fill="#EF4444"
+                                                                                                                   VerticalAlignment="Center"
+                                                                                                                   Margin="0,0,4,0"/>
+                                                                                                        <TextBlock x:Name="ClangSpikesLegendText"
+                                                                                                                   Text="Clang Spikes"
+                                                                                                                   FontSize="10"
+                                                                                                                   Foreground="#CCCCCC"
+                                                                                                                   Width="165"
+                                                                                                                   Style="{StaticResource OneLineText}"/>
+                                                                                                </StackPanel>
+                                                                                                <TextBlock x:Name="GraphSpanText"
+                                                                                                           FontSize="10"
+                                                                                                           Foreground="#6B7280"
+                                                                                                           DockPanel.Dock="Right"/>
+                                                                                        </DockPanel>
 
-                                                                        <!-- Canvas for Graph -->
-                                                                        <Border Background="#131316"
-                                                                                BorderBrush="#27272A"
-                                                                                BorderThickness="1"
-                                                                                CornerRadius="3">
-                                                                                <Canvas x:Name="TelemetryGraphCanvas"
-                                                                                        Height="105"
-                                                                                        ClipToBounds="True"
-                                                                                        SizeChanged="TelemetryGraphCanvas_SizeChanged">
-                                                                                        <!-- Reference Grid Lines -->
-                                                                                        <Line X1="0"
-                                                                                              Y1="10"
-                                                                                              X2="1000"
-                                                                                              Y2="10"
-                                                                                              Stroke="#26262B"
-                                                                                              StrokeDashArray="2,4"
-                                                                                              StrokeThickness="1"/>
-                                                                                        <TextBlock Text="1.0"
-                                                                                                   Foreground="#3F3F46"
-                                                                                                   FontSize="8"
-                                                                                                   Canvas.Left="2"
-                                                                                                   Canvas.Top="2"/>
+                                                                                        <!-- Canvas for Graph -->
+                                                                                        <Border Background="#131316"
+                                                                                                BorderBrush="#27272A"
+                                                                                                BorderThickness="1"
+                                                                                                CornerRadius="3">
+                                                                                                <Canvas x:Name="TelemetryGraphCanvas"
+                                                                                                        Height="105"
+                                                                                                        ClipToBounds="True"
+                                                                                                        SizeChanged="TelemetryGraphCanvas_SizeChanged">
+                                                                                                        <!-- Reference Grid Lines -->
+                                                                                                        <Line X1="0"
+                                                                                                              Y1="10"
+                                                                                                              X2="1000"
+                                                                                                              Y2="10"
+                                                                                                              Stroke="#26262B"
+                                                                                                              StrokeDashArray="2,4"
+                                                                                                              StrokeThickness="1"/>
+                                                                                                        <TextBlock Text="1.0"
+                                                                                                                   Foreground="#3F3F46"
+                                                                                                                   FontSize="8"
+                                                                                                                   Canvas.Left="2"
+                                                                                                                   Canvas.Top="2"/>
 
-                                                                                        <Line X1="0"
-                                                                                              Y1="52"
-                                                                                              X2="1000"
-                                                                                              Y2="52"
-                                                                                              Stroke="#26262B"
-                                                                                              StrokeDashArray="2,4"
-                                                                                              StrokeThickness="1"/>
-                                                                                        <TextBlock Text="0.5"
-                                                                                                   Foreground="#3F3F46"
-                                                                                                   FontSize="8"
-                                                                                                   Canvas.Left="2"
-                                                                                                   Canvas.Top="44"/>
+                                                                                                        <Line X1="0"
+                                                                                                              Y1="52"
+                                                                                                              X2="1000"
+                                                                                                              Y2="52"
+                                                                                                              Stroke="#26262B"
+                                                                                                              StrokeDashArray="2,4"
+                                                                                                              StrokeThickness="1"/>
+                                                                                                        <TextBlock Text="0.5"
+                                                                                                                   Foreground="#3F3F46"
+                                                                                                                   FontSize="8"
+                                                                                                                   Canvas.Left="2"
+                                                                                                                   Canvas.Top="44"/>
 
-                                                                                        <Line X1="0"
-                                                                                              Y1="95"
-                                                                                              X2="1000"
-                                                                                              Y2="95"
-                                                                                              Stroke="#26262B"
-                                                                                              StrokeDashArray="2,4"
-                                                                                              StrokeThickness="1"/>
-                                                                                        <TextBlock Text="0.0"
-                                                                                                   Foreground="#3F3F46"
-                                                                                                   FontSize="8"
-                                                                                                   Canvas.Left="2"
-                                                                                                   Canvas.Top="87"/>
+                                                                                                        <Line X1="0"
+                                                                                                              Y1="95"
+                                                                                                              X2="1000"
+                                                                                                              Y2="95"
+                                                                                                              Stroke="#26262B"
+                                                                                                              StrokeDashArray="2,4"
+                                                                                                              StrokeThickness="1"/>
+                                                                                                        <TextBlock Text="0.0"
+                                                                                                                   Foreground="#3F3F46"
+                                                                                                                   FontSize="8"
+                                                                                                                   Canvas.Left="2"
+                                                                                                                   Canvas.Top="87"/>
 
-                                                                                        <!-- Dynamic Graph Polylines -->
-                                                                                        <Polyline x:Name="ContactLoadPolyline"
-                                                                                                  Stroke="#FF9800"
-                                                                                                  StrokeThickness="1.5"
-                                                                                                  Opacity="0.75"/>
-                                                                                        <Polyline x:Name="ClangSpikesPolyline"
-                                                                                                  Stroke="#EF4444"
-                                                                                                  StrokeThickness="2"/>
-                                                                                        <Polyline x:Name="SimSpeedPolyline"
-                                                                                                  Stroke="#4CAF50"
-                                                                                                  StrokeThickness="2"/>
-                                                                                </Canvas>
-                                                                        </Border>
-                                                                </StackPanel>
-                                                        </GroupBox>
+                                                                                                        <!-- Dynamic Graph Polylines -->
+                                                                                                        <Polyline x:Name="ContactLoadPolyline"
+                                                                                                                  Stroke="#FF9800"
+                                                                                                                  StrokeThickness="1.5"
+                                                                                                                  Opacity="0.75"/>
+                                                                                                        <Polyline x:Name="ClangSpikesPolyline"
+                                                                                                                  Stroke="#EF4444"
+                                                                                                                  StrokeThickness="2"/>
+                                                                                                        <Polyline x:Name="SimSpeedPolyline"
+                                                                                                                  Stroke="#4CAF50"
+                                                                                                                  StrokeThickness="2"/>
+                                                                                                </Canvas>
+                                                                                        </Border>
+                                                                                </StackPanel>
+                                                                        </GroupBox>
 
-                                                        <!-- LAYER 3: 3-COLUMN METRIC CARDS -->
-                                                        <Grid Margin="0,0,0,12">
-                                                                <Grid.ColumnDefinitions>
-                                                                        <ColumnDefinition Width="*"/>
-                                                                        <ColumnDefinition Width="*"/>
-                                                                        <ColumnDefinition Width="*"/>
-                                                                </Grid.ColumnDefinitions>
-
-                                                                <!-- CARD 1: HAVOK SIMULATION HEALTH -->
-                                                                <GroupBox Grid.Column="0"
-                                                                          Header="⚡ Havok Health &amp; Sleep"
-                                                                          Margin="0,0,4,0">
-                                                                        <StackPanel>
-                                                                                <DockPanel LastChildFill="False"
-                                                                                           Margin="0,0,0,4">
-                                                                                        <TextBlock Text="Sim Speed:"
-                                                                                                   FontWeight="Bold"
-                                                                                                   Foreground="#CCCCCC"
-                                                                                                   DockPanel.Dock="Left"/>
-                                                                                        <TextBlock Text="{Binding Telemetry.ServerSimulationSpeedDisplay}"
-                                                                                                   FontWeight="Bold"
-                                                                                                   Foreground="{Binding Telemetry.ServerSimulationSpeedColor}"
-                                                                                                   DockPanel.Dock="Right"/>
-                                                                                </DockPanel>
-
-                                                                                <TextBlock Margin="0,2,0,2"
-                                                                                           ToolTip="Total dynamic vs static grids across the server physics world. Dynamic grids have simulated Havok rigid bodies; static stations are fixed collision geometry.">
-                                                                                        <Run Text="- Server Grids: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding Telemetry.ServerGridsDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding Telemetry.ServerGridsColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-
-                                                                                <TextBlock Margin="0,2,0,2"
-                                                                                           ToolTip="Dynamic grids currently sleeping in Havok (0 CPU) vs total dynamic grids, including grids put to sleep by this plugin.">
-                                                                                        <Run Text="- Dynamic Sleep: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding Telemetry.DynamicGridsSleepDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding Telemetry.DynamicGridsSleepColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                                <ProgressBar Style="{StaticResource DualColorProgressBarStyle}"
-                                                                                             Value="{Binding Telemetry.DynamicSleepRatioPercent, Mode=OneWay}"
-                                                                                             Maximum="100"
-                                                                                             Height="6"
-                                                                                             Margin="0,0,0,4"
-                                                                                             Foreground="#10B981"
-                                                                                             Background="#B45309"
-                                                                                             ToolTip="Emerald: Dynamic Grids Sleeping (0 CPU) | Amber: Dynamic Grids Active (Solver Calculating)"/>
-
-                                                                                <TextBlock Margin="0,2,0,0"
-                                                                                           ToolTip="Floating ore items merged into single physics entities to eliminate Havok clutter.">
-                                                                                        <Run Text="- Merged Ore: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding Telemetry.MergedOreDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding Telemetry.MergedOreColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-
-                                                                                <Separator Background="#3A3A3C"
-                                                                                           Margin="0,6,0,4"/>
-
-                                                                                <TextBlock Text="🔥 Hot-Path Engine Rates:"
-                                                                                           FontWeight="SemiBold"
-                                                                                           Foreground="#9CA3AF"
-                                                                                           Margin="0,0,0,2"/>
-                                                                                <TextBlock>
-                                                                                        <Run Text="- Havok Contacts: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding DefenseStats.ContactCallbacksDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding DefenseStats.ContactCallbacksColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                                <TextBlock>
-                                                                                        <Run Text="- Voxel Raycasts: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding DefenseStats.VoxelRaycastsDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding DefenseStats.VoxelRaycastsColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                        </StackPanel>
-                                                                </GroupBox>
-
-                                                                <!-- CARD 2: ROVER & SUBGRID STATUS -->
-                                                                <GroupBox Grid.Column="1"
-                                                                          Header="🚜 Mobility &amp; Subgrids"
-                                                                          Margin="4,0,4,0">
-                                                                        <StackPanel>
-                                                                                <TextBlock ToolTip="Active tracked rovers and how many parked rovers currently have suspensions frozen.">
-                                                                                        <Run Text="- Tracked Rovers: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding Telemetry.RoversDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding Telemetry.RoversColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-
-                                                                                <TextBlock Margin="0,4,0,2"
-                                                                                           ToolTip="Individual wheel suspensions across all tracked rovers (Sleeping / Total Tracked).">
-                                                                                        <Run Text="- Tracked Wheels: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding Telemetry.SleepingWheelsDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding Telemetry.SleepingWheelsColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                                <ProgressBar Style="{StaticResource DualColorProgressBarStyle}"
-                                                                                             Value="{Binding Telemetry.SleepingWheelsRatioPercent, Mode=OneWay}"
-                                                                                             Maximum="100"
-                                                                                             Height="6"
-                                                                                             Margin="0,0,0,4"
-                                                                                             Foreground="#10B981"
-                                                                                             Background="#B45309"
-                                                                                             ToolTip="Emerald: Wheels Sleeping | Amber: Wheels Active"/>
-
-                                                                                <TextBlock Margin="0,2,0,2"
-                                                                                           ToolTip="Pistons, rotors, and hinges with angular velocity dampening applied to eliminate subgrid physics jitter.">
-                                                                                        <Run Text="- Subgrid Joints: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding Telemetry.SubgridJointsDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding Telemetry.SubgridJointsColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                                <ProgressBar Style="{StaticResource DualColorProgressBarStyle}"
-                                                                                             Value="{Binding Telemetry.StabilizedJointsRatioPercent, Mode=OneWay}"
-                                                                                             Maximum="100"
-                                                                                             Height="6"
-                                                                                             Margin="0,0,0,4"
-                                                                                             Foreground="#38BDF8"
-                                                                                             Background="#374151"
-                                                                                             ToolTip="Sky Blue: Joints Dampened | Slate: Joints Undampened"/>
-
-                                                                                <TextBlock Margin="0,2,0,2"
-                                                                                           TextWrapping="Wrap"
-                                                                                           ToolTip="Moving-capable grids by their collision setting right now: Discrete (low CPU), Continuous (stops high-speed tunneling), or asleep (at rest, no checks run).">
-                                                                                        <Run Text="- Adaptive TOI: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding Telemetry.AdaptiveTOIDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding Telemetry.AdaptiveTOIColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                                <Grid Margin="0,0,0,4"
-                                                                                      ToolTip="Sky Blue: Discrete | Orange: Continuous | Gray: Asleep">
-                                                                                        <ProgressBar Style="{StaticResource DualColorProgressBarStyle}"
-                                                                                                     Value="{Binding Telemetry.AwakeTOIRatioPercent, Mode=OneWay}"
-                                                                                                     Maximum="100"
-                                                                                                     Height="6"
-                                                                                                     Foreground="#EA580C"
-                                                                                                     Background="#4B5563"/>
-                                                                                        <ProgressBar Style="{StaticResource DualColorProgressBarStyle}"
-                                                                                                     Value="{Binding Telemetry.DiscreteTOIRatioPercent, Mode=OneWay}"
-                                                                                                     Maximum="100"
-                                                                                                     Height="6"
-                                                                                                     Foreground="#38BDF8"
-                                                                                                     Background="Transparent"/>
+                                                                        <!-- LAYER 4: LIVE INCIDENT TICKER -->
+                                                                        <GroupBox Header="🚨 Live Physics Incident Ticker (Recent Solver Interventions)"
+                                                                                  Margin="0,0,0,12">
+                                                                                <Grid Height="262">
+                                                                                        <TextBlock Text="No physics incidents recorded yet this session." Foreground="#9CA3AF" FontStyle="Italic" Margin="4,2" VerticalAlignment="Top" Style="{x:Null}" Visibility="{Binding DefenseStats.RecentIncidents, Converter={StaticResource EmptyColToVis}}"/>
+                                                                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PreviewMouseWheel="InnerList_OnPreviewMouseWheel">
+                                                                                                <ItemsControl ItemsSource="{Binding DefenseStats.RecentIncidents}" Focusable="False">
+                                                                                                        <ItemsControl.ItemTemplate>
+                                                                                                                <DataTemplate>
+                                                                                                                        <Border Background="#1A1A1E" BorderBrush="#2D2D35" BorderThickness="1" CornerRadius="3" Padding="6,0" Margin="0,1" Height="24">
+                                                                                                                                <DockPanel LastChildFill="True">
+                                                                                                                                        <TextBlock Text="{Binding FormattedTime}" FontWeight="SemiBold" Foreground="#60A5FA" Width="58" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+                                                                                                                                        <TextBlock Text="{Binding Icon}" FontSize="12" Width="22" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+                                                                                                                                        <TextBlock Text="{Binding DisplayMessage}" ToolTip="{Binding DisplayMessage}" Foreground="#E5E7EB" Style="{StaticResource OneLineText}"/>
+                                                                                                                                </DockPanel>
+                                                                                                                        </Border>
+                                                                                                                </DataTemplate>
+                                                                                                        </ItemsControl.ItemTemplate>
+                                                                                                </ItemsControl>
+                                                                                        </ScrollViewer>
                                                                                 </Grid>
+                                                                        </GroupBox>
 
-                                                                                <TextBlock Margin="0,2,0,0"
-                                                                                           ToolTip="Active thrusters evaluated with performant nozzle raycasts instead of expensive volumetric shape-casts.">
-                                                                                        <Run Text="- Thruster Clearance: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding Telemetry.ThrustersDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding Telemetry.ThrustersColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                        </StackPanel>
-                                                                </GroupBox>
+                                                                        <!-- LAYER 5: FULL-WIDTH SESSION WALL OF CLANG -->
+                                                                        <GroupBox Margin="0,0,0,12">
+                                                                                <GroupBox.Header>
+                                                                                        <DockPanel LastChildFill="False">
+                                                                                                <TextBlock Text="🏆 Session Wall of Clang — Top Clang Culprits (Last 20 Logged)"
+                                                                                                           FontWeight="Bold"
+                                                                                                           Foreground="#F87171"
+                                                                                                           VerticalAlignment="Center"
+                                                                                                           DockPanel.Dock="Left"/>
+                                                                                                <Button Content="🔄 Clear History"
+                                                                                                        Click="ClearWallOfClang_OnClick"
+                                                                                                        Padding="6,2"
+                                                                                                        Margin="0"
+                                                                                                        Background="#374151"
+                                                                                                        Foreground="#9CA3AF"
+                                                                                                        BorderThickness="0"
+                                                                                                        FontSize="11"
+                                                                                                        VerticalAlignment="Center"
+                                                                                                        DockPanel.Dock="Right"
+                                                                                                        ToolTip="Clears the session list of tracked clanging constructs."/>
+                                                                                        </DockPanel>
+                                                                                </GroupBox.Header>
+                                                                                <Grid Height="324">
+                                                                                        <TextBlock Text="No clanging constructs recorded in this session." Foreground="#9CA3AF" FontStyle="Italic" Margin="6,4" VerticalAlignment="Top" Visibility="{Binding DefenseStats.SessionTopClangers, Converter={StaticResource EmptyColToVis}}"/>
+                                                                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PreviewMouseWheel="InnerList_OnPreviewMouseWheel">
+                                                                                                <ItemsControl ItemsSource="{Binding DefenseStats.SessionTopClangers}" Focusable="False">
+                                                                                                        <!-- Holds the scroll bar's width while there is no bar, so an entry never changes width -->
+                                                                                                        <ItemsControl.Style>
+                                                                                                                <Style TargetType="ItemsControl">
+                                                                                                                        <Style.Triggers>
+                                                                                                                                <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="Collapsed">
+                                                                                                                                        <Setter Property="Margin" Value="0,0,17,0"/>
+                                                                                                                                </DataTrigger>
+                                                                                                                        </Style.Triggers>
+                                                                                                                </Style>
+                                                                                                        </ItemsControl.Style>
+                                                                                                        <ItemsControl.ItemTemplate>
+                                                                                                                <DataTemplate>
+                                                                                                                        <Border Background="#18181C" BorderBrush="#2A2A32" BorderThickness="1" CornerRadius="4" Padding="10,0" Margin="0,3" Height="52">
+                                                                                                                                <Grid VerticalAlignment="Center">
+                                                                                                                                        <Grid.ColumnDefinitions>
+                                                                                                                                                <ColumnDefinition Width="*"/>
+                                                                                                                                                <ColumnDefinition Width="Auto"/>
+                                                                                                                                        </Grid.ColumnDefinitions>
+                                                                                                                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                                                                                                                <TextBlock Text="{Binding DisplayName}" ToolTip="{Binding DisplayName}" FontWeight="Bold" FontSize="13" Foreground="#FFFFFF" Height="20" Style="{StaticResource OneLineText}"/>
+                                                                                                                                                <DockPanel Height="18" Margin="0,2,0,0">
+                                                                                                                                                        <Border DockPanel.Dock="Left" Width="140" Background="#26262B" CornerRadius="2" Padding="4,1" Margin="0,0,8,0">
+                                                                                                                                                                <TextBlock Text="{Binding StatusDisplay}" FontWeight="SemiBold" FontSize="11" Foreground="{Binding StatusColor}" Style="{StaticResource OneLineText}"/>
+                                                                                                                                                        </Border>
+                                                                                                                                                        <TextBlock Text="{Binding SummaryText}" ToolTip="{Binding SummaryText}" FontSize="11" Foreground="#9CA3AF" Style="{StaticResource OneLineText}"/>
+                                                                                                                                                </DockPanel>
+                                                                                                                                        </StackPanel>
 
-                                                                <!-- CARD 3: COLLISION & ARMOR DEFENSE -->
-                                                                <GroupBox Grid.Column="2"
-                                                                          Header="🛡️ Collision &amp; Armor Defense"
-                                                                          Margin="4,0,0,0">
-                                                                        <StackPanel>
-                                                                                <TextBlock ToolTip="Total deformation collision pairs evaluated by GridDefender.">
-                                                                                        <Run Text="- Evaluated Collisions: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding DefenseStats.EvaluatedCollisionsDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding DefenseStats.EvaluatedCollisionsColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                                <TextBlock ToolTip="Total collisions blocked from deforming blocks (with blocked ratio).">
-                                                                                        <Run Text="- Clangs Blocked: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding DefenseStats.TotalBlockedDisplay, Mode=OneWay}"
-                                                                                             FontWeight="Bold"
-                                                                                             Foreground="#10B981"/>
-                                                                                        <Run Text=" "/>
-                                                                                        <Run Text="{Binding DefenseStats.TotalBlockedRatioDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding DefenseStats.TotalBlockedColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                                <TextBlock ToolTip="Legitimate high-speed PMW kinetic and explosive torpedo impacts allowed through defense.">
-                                                                                        <Run Text="- PMW Torpedo Impacts: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding DefenseStats.MissileHitsAllowedDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding DefenseStats.MissileHitsColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                                <TextBlock ToolTip="Internal functional blocks saved from deformation by outer armor layer occlusion.">
-                                                                                        <Run Text="- Internal Blocks Saved: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding DefenseStats.ArmorHitsOccludedDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding DefenseStats.ArmorHitsColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                                <TextBlock ToolTip="Overlapping or penetrating grids gently nudged apart to prevent Clang explosions.">
-                                                                                        <Run Text="- Grids Nudged Apart: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding DefenseStats.GridsSeparatedDisplay, Mode=OneWay}"
-                                                                                             FontWeight="Bold"
-                                                                                             Foreground="#10B981"/>
-                                                                                        <Run Text=" "/>
-                                                                                        <Run Text="{Binding DefenseStats.GridsSeparatedPushesDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding DefenseStats.GridsSeparatedColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                                <TextBlock ToolTip="Vehicles automatically rescued from voxel trapping on dynamic conversion or admin command.">
-                                                                                        <Run Text="- Vehicle Rescues: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding DefenseStats.PlayerRescuesDisplay, Mode=OneWay}"
-                                                                                             FontWeight="Bold"
-                                                                                             Foreground="#38BDF8"/>
-                                                                                        <Run Text=" ("/>
-                                                                                        <Run Text="{Binding DefenseStats.AdminRescuesDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding DefenseStats.AdminRescuesColor, Mode=OneWay}"/>
-                                                                                        <Run Text=" admin)"/>
-                                                                                </TextBlock>
-                                                                                <TextBlock ToolTip="Voxel Arbitrator interventions: inverted surface normals clamped and voxel cutout holes prevented.">
-                                                                                        <Run Text="- Voxel Arbitrations: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding DefenseStats.VoxelNormalsInvertedDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding DefenseStats.VoxelNormalsColor, Mode=OneWay}"/>
-                                                                                        <Run Text=" norm / "/>
-                                                                                        <Run Text="{Binding DefenseStats.VoxelCutoutsPreventedDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding DefenseStats.VoxelCutoutsColor, Mode=OneWay}"/>
-                                                                                        <Run Text=" hole"/>
-                                                                                </TextBlock>
-                                                                                <TextBlock ToolTip="Obstructions inside own thruster nozzles vaporized before damaging parent ship.">
-                                                                                        <Run Text="- Thruster Blocks Burned: "
-                                                                                             Foreground="#9CA3AF"/>
-                                                                                        <Run Text="{Binding DefenseStats.ThrusterObstructionsDisplay, Mode=OneWay}"
-                                                                                             FontWeight="SemiBold"
-                                                                                             Foreground="{Binding DefenseStats.ThrusterObstructionsColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                                <TextBlock Foreground="#9CA3AF"
-                                                                                           FontSize="10"
-                                                                                           Margin="0,2,0,0">
-                                                                                        <Run Text="Caches: "/>
-                                                                                        <Run Text="{Binding DefenseStats.CachesDisplay, Mode=OneWay}"
-                                                                                             Foreground="{Binding DefenseStats.CachesColor, Mode=OneWay}"/>
-                                                                                </TextBlock>
-                                                                        </StackPanel>
-                                                                </GroupBox>
-                                                        </Grid>
-
-                                                        <!-- LAYER 4: LIVE INCIDENT TICKER -->
-                                                        <GroupBox Header="🚨 Live Physics Incident Ticker (Recent Solver Interventions)"
-                                                                  Margin="0,0,0,12">
-                                                                <StackPanel>
-                                                                        <TextBlock Text="No physics incidents recorded yet this session. Physics solver running nominal."
-                                                                                   Foreground="#9CA3AF"
-                                                                                   FontStyle="Italic"
-                                                                                   Margin="4,2"
-                                                                                   Visibility="{Binding DefenseStats.RecentIncidents, Converter={StaticResource EmptyColToVis}}"/>
-                                                                        <ScrollViewer MaxHeight="220"
-                                                                                      VerticalScrollBarVisibility="Auto"
-                                                                                      HorizontalScrollBarVisibility="Disabled">
-                                                                                <ItemsControl ItemsSource="{Binding DefenseStats.RecentIncidents}">
-                                                                                        <ItemsControl.ItemTemplate>
-                                                                                                <DataTemplate>
-                                                                                                        <Border Background="#1A1A1E"
-                                                                                                                BorderBrush="#2D2D35"
-                                                                                                                BorderThickness="1"
-                                                                                                                CornerRadius="3"
-                                                                                                                Padding="6,3"
-                                                                                                                Margin="0,1">
-                                                                                                                <DockPanel LastChildFill="True">
-                                                                                                                        <TextBlock Text="{Binding FormattedTime}"
-                                                                                                                                   FontWeight="SemiBold"
-                                                                                                                                   Foreground="#60A5FA"
-                                                                                                                                   Margin="0,0,8,0"
-                                                                                                                                   VerticalAlignment="Center"
-                                                                                                                                   DockPanel.Dock="Left"/>
-                                                                                                                        <TextBlock Text="{Binding Icon}"
-                                                                                                                                   FontSize="12"
-                                                                                                                                   Margin="0,0,6,0"
-                                                                                                                                   VerticalAlignment="Center"
-                                                                                                                                   DockPanel.Dock="Left"/>
-                                                                                                                        <TextBlock Text="{Binding DisplayMessage}"
-                                                                                                                                   Foreground="#E5E7EB"
-                                                                                                                                   VerticalAlignment="Center"
-                                                                                                                                   TextWrapping="Wrap"/>
-                                                                                                                </DockPanel>
-                                                                                                        </Border>
-                                                                                                </DataTemplate>
-                                                                                        </ItemsControl.ItemTemplate>
-                                                                                </ItemsControl>
-                                                                        </ScrollViewer>
+                                                                                                                                <StackPanel Grid.Column="1"
+                                                                                                                                           Orientation="Horizontal"
+                                                                                                                                           VerticalAlignment="Center"
+                                                                                                                                           Margin="8,0,0,0">
+                                                                                                                                        <Button Content="📍 GPS"
+                                                                                                                                                Tag="{Binding}"
+                                                                                                                                                Click="OffenderGps_OnClick"
+                                                                                                                                                Background="#1F2937"
+                                                                                                                                                Foreground="#60A5FA"
+                                                                                                                                                BorderBrush="#3B82F6"
+                                                                                                                                                BorderThickness="1"
+                                                                                                                                                Padding="6,3"
+                                                                                                                                                Margin="2,0"
+                                                                                                                                                FontSize="11"
+                                                                                                                                                ToolTip="Copies in-game GPS marker for this construct to clipboard."/>
+                                                                                                                                        <Button Content="🛑 Freeze"
+                                                                                                                                                Tag="{Binding}"
+                                                                                                                                                Click="OffenderFreeze_OnClick"
+                                                                                                                                                Background="#991B1B"
+                                                                                                                                                Foreground="White"
+                                                                                                                                                BorderThickness="0"
+                                                                                                                                                Padding="6,3"
+                                                                                                                                                Margin="2,0"
+                                                                                                                                                FontSize="11"
+                                                                                                                                                ToolTip="Instantly dampens velocities and puts construct rigid bodies to sleep."/>
+                                                                                                                                        <Button Content="🚀 Nudge"
+                                                                                                                                                Tag="{Binding}"
+                                                                                                                                                Click="OffenderNudge_OnClick"
+                                                                                                                                                Background="#B45309"
+                                                                                                                                                Foreground="White"
+                                                                                                                                                BorderThickness="0"
+                                                                                                                                                Padding="6,3"
+                                                                                                                                                Margin="2,0"
+                                                                                                                                                FontSize="11"
+                                                                                                                                                ToolTip="Nudges this construct along the local planetary gravity up-vector to clear terrain or obstructions."/>
+                                                                                                                                        <Button Content="{Binding AnchorButtonText, FallbackValue='⚓ Anchor'}"
+                                                                                                                                                Style="{StaticResource DarkDisabledButton}"
+                                                                                                                                                IsEnabled="{Binding CanAnchor, FallbackValue=False}"
+                                                                                                                                                Tag="{Binding}"
+                                                                                                                                                Click="OffenderAnchor_OnClick"
+                                                                                                                                                Background="#374151"
+                                                                                                                                                Foreground="#E5E7EB"
+                                                                                                                                                BorderThickness="0"
+                                                                                                                                                Padding="6,3"
+                                                                                                                                                Width="92"
+                                                                                                                                                Margin="2,0"
+                                                                                                                                                FontSize="11"
+                                                                                                                                                ToolTip="Converts construct base grid to a Static Station and freezes physics."/>
+                                                                                                                                        <Button Content="{Binding DepowerButtonText, FallbackValue='🔌 Depower'}"
+                                                                                                                                                Style="{StaticResource DarkDisabledButton}"
+                                                                                                                                                IsEnabled="{Binding CanDepower, FallbackValue=False}"
+                                                                                                                                                Tag="{Binding}"
+                                                                                                                                                Click="OffenderDepower_OnClick"
+                                                                                                                                                Background="#4B5563"
+                                                                                                                                                Foreground="#FCA5A5"
+                                                                                                                                                BorderThickness="0"
+                                                                                                                                                Padding="6,3"
+                                                                                                                                                Width="106"
+                                                                                                                                                Margin="2,0"
+                                                                                                                                                FontSize="11"
+                                                                                                                                                ToolTip="Powers off all reactors, batteries, and hydrogen engines on this construct."/>
+                                                                                                                                </StackPanel>
+                                                                                                                                </Grid>
+                                                                                                                        </Border>
+                                                                                                                </DataTemplate>
+                                                                                                        </ItemsControl.ItemTemplate>
+                                                                                                </ItemsControl>
+                                                                                        </ScrollViewer>
+                                                                                </Grid>
+                                                                        </GroupBox>
                                                                 </StackPanel>
-                                                        </GroupBox>
+                                                        </Expander>
 
-                                                        <!-- LAYER 5: FULL-WIDTH SESSION WALL OF CLANG -->
-                                                        <GroupBox Margin="0,0,0,12">
-                                                                <GroupBox.Header>
-                                                                        <DockPanel LastChildFill="False">
-                                                                                <TextBlock Text="🏆 Session Wall of Clang — Top Clang Culprits (Last 20 Logged)"
-                                                                                           FontWeight="Bold"
-                                                                                           Foreground="#F87171"
-                                                                                           VerticalAlignment="Center"
-                                                                                           DockPanel.Dock="Left"/>
-                                                                                <Button Content="🔄 Clear History"
-                                                                                        Click="ClearWallOfClang_OnClick"
-                                                                                        Padding="6,2"
-                                                                                        Margin="0"
-                                                                                        Background="#374151"
-                                                                                        Foreground="#9CA3AF"
-                                                                                        BorderThickness="0"
-                                                                                        FontSize="11"
-                                                                                        VerticalAlignment="Center"
-                                                                                        DockPanel.Dock="Right"
-                                                                                        ToolTip="Clears the session list of tracked clanging constructs."/>
-                                                                        </DockPanel>
-                                                                </GroupBox.Header>
-                                                                <StackPanel>
-                                                                        <TextBlock Text="No clanging constructs recorded in this session. All grids behaving peacefully!"
-                                                                                   Foreground="#9CA3AF"
-                                                                                   FontStyle="Italic"
-                                                                                   Margin="6,4"
-                                                                                   Visibility="{Binding DefenseStats.SessionTopClangers, Converter={StaticResource EmptyColToVis}}"/>
+                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.Physics}">
+                                                                <ItemsControl ItemsSource="{Binding LiveStats.Physics.Groups}" ItemTemplate="{StaticResource LiveStatGroupTemplate}" ItemsPanel="{StaticResource ThreeEqualColumns}" Focusable="False" Margin="-8,0"/>
+                                                        </Expander>
 
-                                                                        <ItemsControl ItemsSource="{Binding DefenseStats.SessionTopClangers}">
-                                                                                <ItemsControl.ItemTemplate>
-                                                                                        <DataTemplate>
-                                                                                                <Border Background="#18181C"
-                                                                                                        BorderBrush="#2A2A32"
-                                                                                                        BorderThickness="1"
-                                                                                                        CornerRadius="4"
-                                                                                                        Padding="10,6"
-                                                                                                        Margin="0,3">
-                                                                                                        <Grid>
-                                                                                                                <Grid.ColumnDefinitions>
-                                                                                                                        <ColumnDefinition Width="*"/>
-                                                                                                                        <ColumnDefinition Width="Auto"/>
-                                                                                                                </Grid.ColumnDefinitions>
+                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.Collisions}">
+                                                                <ItemsControl ItemsSource="{Binding LiveStats.Collisions.Groups}" ItemTemplate="{StaticResource LiveStatGroupTemplate}" ItemsPanel="{StaticResource ThreeEqualColumns}" Focusable="False" Margin="-8,0"/>
+                                                        </Expander>
 
-                                                                                                                <StackPanel Grid.Column="0"
-                                                                                                                            VerticalAlignment="Center">
-                                                                                                                        <WrapPanel Orientation="Horizontal"
-                                                                                                                                   VerticalAlignment="Center">
-                                                                                                                                <TextBlock Text="{Binding DisplayName}"
-                                                                                                                                           FontWeight="Bold"
-                                                                                                                                           FontSize="13"
-                                                                                                                                           Foreground="#FFFFFF"
-                                                                                                                                           Margin="0,0,8,0"/>
-                                                                                                                                <Border Background="#26262B"
-                                                                                                                                        CornerRadius="2"
-                                                                                                                                        Padding="4,1"
-                                                                                                                                        Margin="0,0,8,0">
-                                                                                                                                        <TextBlock Text="{Binding StatusDisplay}"
-                                                                                                                                                   FontWeight="SemiBold"
-                                                                                                                                                   FontSize="11"
-                                                                                                                                                   Foreground="{Binding StatusColor}"/>
-                                                                                                                                </Border>
-                                                                                                                                <TextBlock Text="{Binding LocationDisplay}"
-                                                                                                                                           FontSize="11"
-                                                                                                                                           Foreground="#60A5FA"
-                                                                                                                                           VerticalAlignment="Center"/>
-                                                                                                                        </WrapPanel>
-                                                                                                                        <TextBlock Text="{Binding SummaryText}"
-                                                                                                                                   FontSize="11"
-                                                                                                                                   Foreground="#9CA3AF"
-                                                                                                                                   Margin="0,2,0,0"/>
-                                                                                                                </StackPanel>
+                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.Features}">
+                                                                <ItemsControl ItemsSource="{Binding LiveStats.Features.Groups}" ItemTemplate="{StaticResource LiveStatGroupTemplate}" ItemsPanel="{StaticResource ThreeEqualColumns}" Focusable="False" Margin="-8,0"/>
+                                                        </Expander>
 
-                                                                                                                <WrapPanel Grid.Column="1"
-                                                                                                                           Orientation="Horizontal"
-                                                                                                                           VerticalAlignment="Center"
-                                                                                                                           Margin="8,0,0,0">
-                                                                                                                        <Button Content="📍 GPS"
-                                                                                                                                Tag="{Binding}"
-                                                                                                                                Click="OffenderGps_OnClick"
-                                                                                                                                Background="#1F2937"
-                                                                                                                                Foreground="#60A5FA"
-                                                                                                                                BorderBrush="#3B82F6"
-                                                                                                                                BorderThickness="1"
-                                                                                                                                Padding="6,3"
-                                                                                                                                Margin="2,0"
-                                                                                                                                FontSize="11"
-                                                                                                                                ToolTip="Copies in-game GPS marker for this construct to clipboard."/>
-                                                                                                                        <Button Content="🛑 Freeze"
-                                                                                                                                Tag="{Binding}"
-                                                                                                                                Click="OffenderFreeze_OnClick"
-                                                                                                                                Background="#991B1B"
-                                                                                                                                Foreground="White"
-                                                                                                                                BorderThickness="0"
-                                                                                                                                Padding="6,3"
-                                                                                                                                Margin="2,0"
-                                                                                                                                FontSize="11"
-                                                                                                                                ToolTip="Instantly dampens velocities and puts construct rigid bodies to sleep."/>
-                                                                                                                        <Button Content="🚀 Nudge"
-                                                                                                                                Tag="{Binding}"
-                                                                                                                                Click="OffenderNudge_OnClick"
-                                                                                                                                Background="#B45309"
-                                                                                                                                Foreground="White"
-                                                                                                                                BorderThickness="0"
-                                                                                                                                Padding="6,3"
-                                                                                                                                Margin="2,0"
-                                                                                                                                FontSize="11"
-                                                                                                                                ToolTip="Nudges this construct along the local planetary gravity up-vector to clear terrain or obstructions."/>
-                                                                                                                        <Button Content="{Binding AnchorButtonText, FallbackValue='⚓ Anchor'}"
-                                                                                                                                IsEnabled="{Binding CanAnchor, FallbackValue=False}"
-                                                                                                                                Tag="{Binding}"
-                                                                                                                                Click="OffenderAnchor_OnClick"
-                                                                                                                                Background="#374151"
-                                                                                                                                Foreground="#E5E7EB"
-                                                                                                                                BorderThickness="0"
-                                                                                                                                Padding="6,3"
-                                                                                                                                Margin="2,0"
-                                                                                                                                FontSize="11"
-                                                                                                                                ToolTip="Converts construct base grid to a Static Station and freezes physics."/>
-                                                                                                                        <Button Content="{Binding DepowerButtonText, FallbackValue='🔌 Depower'}"
-                                                                                                                                IsEnabled="{Binding CanDepower, FallbackValue=False}"
-                                                                                                                                Tag="{Binding}"
-                                                                                                                                Click="OffenderDepower_OnClick"
-                                                                                                                                Background="#4B5563"
-                                                                                                                                Foreground="#FCA5A5"
-                                                                                                                                BorderThickness="0"
-                                                                                                                                Padding="6,3"
-                                                                                                                                Margin="2,0"
-                                                                                                                                FontSize="11"
-                                                                                                                                ToolTip="Powers off all reactors, batteries, and hydrogen engines on this construct."/>
-                                                                                                                </WrapPanel>
-                                                                                                        </Grid>
-                                                                                                </Border>
-                                                                                        </DataTemplate>
-                                                                                </ItemsControl.ItemTemplate>
-                                                                        </ItemsControl>
-                                                                </StackPanel>
-                                                        </GroupBox>
-
-                                                        <!-- Global Diagnostics & Console Telemetry Strip -->
-                                                        <Border Background="#1E1E24"
-                                                                BorderBrush="#3B82F6"
-                                                                BorderThickness="1"
-                                                                CornerRadius="3"
-                                                                Padding="8,5"
-                                                                Margin="0,0,0,12"
-                                                                IsEnabled="{Binding Config.Enabled}">
-                                                                <StackPanel IsEnabled="{Binding ConfigEditable}">
-                                                                        <WrapPanel Orientation="Horizontal"
-                                                                                   VerticalAlignment="Center">
-                                                                                <TextBlock Text="Global Diagnostics:"
-                                                                                           FontWeight="SemiBold"
-                                                                                           Foreground="#9CA3AF"
-                                                                                           VerticalAlignment="Center"
-                                                                                           Margin="0,0,14,0"/>
-                                                                                <CheckBox Content="Enable Debug Logging"
-                                                                                          IsChecked="{Binding Config.EnableDebugLogging}"
-                                                                                          VerticalAlignment="Center"
-                                                                                          Margin="0,0,16,0"
-                                                                                          ToolTip="Outputs real-time event logs to Torch console."/>
-                                                                                <WrapPanel VerticalAlignment="Center">
-                                                                                        <CheckBox Content="Emit Console Telemetry heartbeat every"
-                                                                                                  IsChecked="{Binding Config.EnablePeriodicConsoleTelemetry}"
-                                                                                                  VerticalAlignment="Center"/>
-                                                                                        <TextBox Text="{Binding Config.ConsoleTelemetryIntervalSeconds}"
-                                                                                                 Width="45"
-                                                                                                 HorizontalContentAlignment="Center"
-                                                                                                 Margin="5,0"
-                                                                                                 VerticalAlignment="Center"
-                                                                                                 IsEnabled="{Binding Config.EnablePeriodicConsoleTelemetry}"/>
-                                                                                        <TextBlock Text="Seconds."
-                                                                                                   Foreground="#FFFFFF"
-                                                                                                   VerticalAlignment="Center"/>
-                                                                                </WrapPanel>
-                                                                        </WrapPanel>
-                                                                        <WrapPanel Orientation="Horizontal"
-                                                                                   VerticalAlignment="Center"
-                                                                                   Margin="0,4,0,0">
-                                                                                <TextBlock Text="Push-Apart Diagnostics:"
-                                                                                           FontWeight="SemiBold"
-                                                                                           Foreground="#9CA3AF"
-                                                                                           VerticalAlignment="Center"
-                                                                                           Margin="0,0,14,0"/>
-                                                                                <CheckBox Content="Log Escape Diagnostics"
-                                                                                          IsChecked="{Binding Config.LogPushApartDiagnostics}"
-                                                                                          VerticalAlignment="Center"
-                                                                                          Margin="0,0,14,0"/>
-                                                                                <CheckBox Content="Log Station Give-Up"
-                                                                                          IsChecked="{Binding Config.LogPushApartStationConversion}"
-                                                                                          VerticalAlignment="Center"
-                                                                                          Margin="0,0,14,0"/>
-                                                                                <CheckBox Content="Enable Debug GPS"
-                                                                                          IsChecked="{Binding Config.EnablePushApartDebugDraw}"
-                                                                                          VerticalAlignment="Center"/>
-                                                                        </WrapPanel>
-                                                                        <WrapPanel Orientation="Horizontal"
-                                                                                   VerticalAlignment="Center"
-                                                                                   Margin="0,4,0,0">
-                                                                                <TextBlock Text="Voxel Arbitrator Diagnostics:"
-                                                                                           FontWeight="SemiBold"
-                                                                                           Foreground="#9CA3AF"
-                                                                                           VerticalAlignment="Center"
-                                                                                           Margin="0,0,14,0"/>
-                                                                                <CheckBox Content="Enable Arbitrator Debug GPS"
-                                                                                          IsChecked="{Binding Config.EnableVoxelNormalArbitratorDebugDraw}"
-                                                                                          VerticalAlignment="Center"/>
-                                                                        </WrapPanel>
-                                                                        <WrapPanel Orientation="Horizontal"
-                                                                                   VerticalAlignment="Center"
-                                                                                   Margin="0,4,0,0">
-                                                                                <TextBlock Text="In-Game Chat Alerts:"
-                                                                                           FontWeight="SemiBold"
-                                                                                           Foreground="#9CA3AF"
-                                                                                           VerticalAlignment="Center"
-                                                                                           Margin="0,0,14,0"/>
-                                                                                <CheckBox Content="Hourly Digest"
-                                                                                          IsChecked="{Binding Config.EnableHourlyChatDigest}"
-                                                                                          VerticalAlignment="Center"
-                                                                                          Margin="0,0,14,0"/>
-                                                                                <CheckBox Content="Nudge HUD Toasts"
-                                                                                          IsChecked="{Binding Config.EnablePushApartPlayerNotification}"
-                                                                                          VerticalAlignment="Center"
-                                                                                          Margin="0,0,14,0"/>
-                                                                                <CheckBox Content="PMW Faction Telemetry"
-                                                                                          IsChecked="{Binding Config.EnablePmwFactionTelemetry}"
-                                                                                          VerticalAlignment="Center"
-                                                                                          Margin="0,0,14,0"/>
-                                                                                <WrapPanel VerticalAlignment="Center">
-                                                                                        <TextBlock Text="UI Poll:"
-                                                                                                   Foreground="#CCCCCC"
+                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.Diagnostics}">
+                                                                        <!-- Global Diagnostics & Console Telemetry Strip -->
+                                                                        <Border Background="#1E1E24"
+                                                                                BorderBrush="#3B82F6"
+                                                                                BorderThickness="1"
+                                                                                CornerRadius="3"
+                                                                                Padding="8,5"
+                                                                                Margin="0,0,0,12"
+                                                                                IsEnabled="{Binding Config.Enabled}">
+                                                                                <StackPanel IsEnabled="{Binding ConfigEditable}">
+                                                                                        <WrapPanel Orientation="Horizontal"
+                                                                                                   VerticalAlignment="Center">
+                                                                                                <TextBlock Text="Global Diagnostics:"
+                                                                                                           FontWeight="SemiBold"
+                                                                                                           Foreground="#9CA3AF"
+                                                                                                           VerticalAlignment="Center"
+                                                                                                           Margin="0,0,14,0"/>
+                                                                                                <CheckBox Content="Enable Debug Logging"
+                                                                                                          IsChecked="{Binding Config.EnableDebugLogging}"
+                                                                                                          VerticalAlignment="Center"
+                                                                                                          Margin="0,0,16,0"
+                                                                                                          ToolTip="Outputs real-time event logs to Torch console."/>
+                                                                                                <WrapPanel VerticalAlignment="Center">
+                                                                                                        <CheckBox Content="Emit Console Telemetry heartbeat every"
+                                                                                                                  IsChecked="{Binding Config.EnablePeriodicConsoleTelemetry}"
+                                                                                                                  VerticalAlignment="Center"/>
+                                                                                                        <TextBox Text="{Binding Config.ConsoleTelemetryIntervalSeconds}"
+                                                                                                                 Width="45"
+                                                                                                                 HorizontalContentAlignment="Center"
+                                                                                                                 Margin="5,0"
+                                                                                                                 VerticalAlignment="Center"
+                                                                                                                 IsEnabled="{Binding Config.EnablePeriodicConsoleTelemetry}"/>
+                                                                                                        <TextBlock Text="Seconds."
+                                                                                                                   Foreground="#FFFFFF"
+                                                                                                                   VerticalAlignment="Center"/>
+                                                                                                </WrapPanel>
+                                                                                        </WrapPanel>
+                                                                                        <WrapPanel Orientation="Horizontal"
                                                                                                    VerticalAlignment="Center"
-                                                                                                   Margin="0,0,4,0"/>
-                                                                                        <TextBox Text="{Binding Config.UiRefreshIntervalMs}"
-                                                                                                 Width="40"
-                                                                                                 HorizontalContentAlignment="Center"
-                                                                                                 Margin="0,0,4,0"
-                                                                                                 VerticalAlignment="Center"/>
-                                                                                        <TextBlock Text="ms"
-                                                                                                   Foreground="#FFFFFF"
-                                                                                                   VerticalAlignment="Center"/>
-                                                                                </WrapPanel>
-                                                                        </WrapPanel>
-                                                                </StackPanel>
-                                                        </Border>
+                                                                                                   Margin="0,4,0,0">
+                                                                                                <TextBlock Text="Push-Apart Diagnostics:"
+                                                                                                           FontWeight="SemiBold"
+                                                                                                           Foreground="#9CA3AF"
+                                                                                                           VerticalAlignment="Center"
+                                                                                                           Margin="0,0,14,0"/>
+                                                                                                <CheckBox Content="Log Escape Diagnostics"
+                                                                                                          IsChecked="{Binding Config.LogPushApartDiagnostics}"
+                                                                                                          VerticalAlignment="Center"
+                                                                                                          Margin="0,0,14,0"/>
+                                                                                                <CheckBox Content="Log Station Give-Up"
+                                                                                                          IsChecked="{Binding Config.LogPushApartStationConversion}"
+                                                                                                          VerticalAlignment="Center"
+                                                                                                          Margin="0,0,14,0"/>
+                                                                                                <CheckBox Content="Enable Debug GPS"
+                                                                                                          IsChecked="{Binding Config.EnablePushApartDebugDraw}"
+                                                                                                          VerticalAlignment="Center"/>
+                                                                                        </WrapPanel>
+                                                                                        <WrapPanel Orientation="Horizontal"
+                                                                                                   VerticalAlignment="Center"
+                                                                                                   Margin="0,4,0,0">
+                                                                                                <TextBlock Text="Voxel Arbitrator Diagnostics:"
+                                                                                                           FontWeight="SemiBold"
+                                                                                                           Foreground="#9CA3AF"
+                                                                                                           VerticalAlignment="Center"
+                                                                                                           Margin="0,0,14,0"/>
+                                                                                                <CheckBox Content="Enable Arbitrator Debug GPS"
+                                                                                                          IsChecked="{Binding Config.EnableVoxelNormalArbitratorDebugDraw}"
+                                                                                                          VerticalAlignment="Center"/>
+                                                                                        </WrapPanel>
+                                                                                        <WrapPanel Orientation="Horizontal"
+                                                                                                   VerticalAlignment="Center"
+                                                                                                   Margin="0,4,0,0">
+                                                                                                <TextBlock Text="In-Game Chat Alerts:"
+                                                                                                           FontWeight="SemiBold"
+                                                                                                           Foreground="#9CA3AF"
+                                                                                                           VerticalAlignment="Center"
+                                                                                                           Margin="0,0,14,0"/>
+                                                                                                <CheckBox Content="Hourly Digest"
+                                                                                                          IsChecked="{Binding Config.EnableHourlyChatDigest}"
+                                                                                                          VerticalAlignment="Center"
+                                                                                                          Margin="0,0,14,0"/>
+                                                                                                <CheckBox Content="Nudge HUD Toasts"
+                                                                                                          IsChecked="{Binding Config.EnablePushApartPlayerNotification}"
+                                                                                                          VerticalAlignment="Center"
+                                                                                                          Margin="0,0,14,0"/>
+                                                                                                <CheckBox Content="PMW Faction Telemetry"
+                                                                                                          IsChecked="{Binding Config.EnablePmwFactionTelemetry}"
+                                                                                                          VerticalAlignment="Center"
+                                                                                                          Margin="0,0,14,0"/>
+                                                                                                <WrapPanel VerticalAlignment="Center">
+                                                                                                        <TextBlock Text="UI Poll:"
+                                                                                                                   Foreground="#CCCCCC"
+                                                                                                                   VerticalAlignment="Center"
+                                                                                                                   Margin="0,0,4,0"/>
+                                                                                                        <TextBox Text="{Binding Config.UiRefreshIntervalMs}"
+                                                                                                                 Width="40"
+                                                                                                                 HorizontalContentAlignment="Center"
+                                                                                                                 Margin="0,0,4,0"
+                                                                                                                 VerticalAlignment="Center"/>
+                                                                                                        <TextBlock Text="ms"
+                                                                                                                   Foreground="#FFFFFF"
+                                                                                                                   VerticalAlignment="Center"/>
+                                                                                                </WrapPanel>
+                                                                                        </WrapPanel>
+                                                                                </StackPanel>
+                                                                        </Border>
+                                                        </Expander>
                                                 </StackPanel>
                                         </ScrollViewer>
 
@@ -2448,55 +2283,59 @@
                                                 BorderBrush="#27272A"
                                                 BorderThickness="0,1,0,0"
                                                 Padding="4,8,4,2">
-                                                <WrapPanel HorizontalAlignment="Center">
-                                                        <Button Content="💤 Sleep All Idle Grids"
-                                                                Click="SleepAllButton_OnClick"
-                                                                Background="#1565C0"
-                                                                Foreground="White"
-                                                                BorderThickness="0"
-                                                                ToolTip="Manually forces all eligible motionless unpiloted dynamic grids into Havok sleep mode immediately."/>
-                                                        <Button Content="⚡ Wake All Grids"
-                                                                Click="WakeAllButton_OnClick"
-                                                                Background="#00897B"
-                                                                Foreground="White"
-                                                                BorderThickness="0"
-                                                                ToolTip="Immediately wakes all sleeping dynamic grids and rovers in the world."/>
-                                                        <Button Content="⛏️ Proximity Merge Ore"
-                                                                Click="MergeOreButton_OnClick"
-                                                                Background="#E65100"
-                                                                Foreground="White"
-                                                                BorderThickness="0"
-                                                                ToolTip="Triggers an immediate proximity merge pass across all floating ore rocks and items in the world."/>
-                                                        <Button Content="📋 Copy Diagnostics"
-                                                                Click="CopyDiagnosticsButton_OnClick"
-                                                                Background="#1976D2"
-                                                                Foreground="White"
-                                                                BorderThickness="0"
-                                                                ToolTip="Copies the complete diagnostic summary and telemetry metrics to the system clipboard."/>
-                                                        <Button Content="💬 Copy Discord Report"
-                                                                Click="CopyDiscordReport_OnClick"
-                                                                Background="#4F46E5"
-                                                                Foreground="White"
-                                                                BorderThickness="0"
-                                                                ToolTip="Generates and copies a markdown incident report formatted for Discord."/>
-                                                        <Button Content="🚨 Dampen All Clangers"
-                                                                Click="DampenAllClangersButton_OnClick"
-                                                                Background="#B71C1C"
-                                                                Foreground="White"
-                                                                BorderThickness="0"
-                                                                ToolTip="Immediately zeroes linear/angular velocity and deactivates rigid bodies across all active clanging constructs."/>
-                                                        <Button Content="🔄 Reset Counters"
-                                                                Click="ResetCountersButton_OnClick"
-                                                                Background="#7F1D1D"
-                                                                Foreground="#FCA5A5"
-                                                                BorderThickness="0"
-                                                                ToolTip="Resets all cumulative telemetry and collision defense counters back to zero."/>
-                                                </WrapPanel>
+                                                <StackPanel>
+                                                        <UniformGrid Rows="1" Columns="4">
+                                                                <Button Content="💤 Sleep All Idle Grids"
+                                                                        Click="SleepAllButton_OnClick"
+                                                                        Background="#1565C0"
+                                                                        Foreground="White"
+                                                                        BorderThickness="0"
+                                                                        ToolTip="Manually forces all eligible motionless unpiloted dynamic grids into Havok sleep mode immediately."/>
+                                                                <Button Content="⚡ Wake All Grids"
+                                                                        Click="WakeAllButton_OnClick"
+                                                                        Background="#00897B"
+                                                                        Foreground="White"
+                                                                        BorderThickness="0"
+                                                                        ToolTip="Immediately wakes all sleeping dynamic grids and rovers in the world."/>
+                                                                <Button Content="⛏️ Proximity Merge Ore"
+                                                                        Click="MergeOreButton_OnClick"
+                                                                        Background="#E65100"
+                                                                        Foreground="White"
+                                                                        BorderThickness="0"
+                                                                        ToolTip="Triggers an immediate proximity merge pass across all floating ore rocks and items in the world."/>
+                                                                <Button Content="📋 Copy Diagnostics"
+                                                                        Click="CopyDiagnosticsButton_OnClick"
+                                                                        Background="#1976D2"
+                                                                        Foreground="White"
+                                                                        BorderThickness="0"
+                                                                        ToolTip="Copies the complete diagnostic summary and telemetry metrics to the system clipboard."/>
+                                                        </UniformGrid>
+                                                        <UniformGrid Rows="1" Columns="3">
+                                                                <Button Content="💬 Copy Discord Report"
+                                                                        Click="CopyDiscordReport_OnClick"
+                                                                        Background="#4F46E5"
+                                                                        Foreground="White"
+                                                                        BorderThickness="0"
+                                                                        ToolTip="Generates and copies a markdown incident report formatted for Discord."/>
+                                                                <Button Content="🚨 Dampen All Clangers"
+                                                                        Click="DampenAllClangersButton_OnClick"
+                                                                        Background="#B71C1C"
+                                                                        Foreground="White"
+                                                                        BorderThickness="0"
+                                                                        ToolTip="Immediately zeroes linear/angular velocity and deactivates rigid bodies across all active clanging constructs."/>
+                                                                <Button Content="🔄 Reset Counters"
+                                                                        Click="ResetCountersButton_OnClick"
+                                                                        Background="#7F1D1D"
+                                                                        Foreground="#FCA5A5"
+                                                                        BorderThickness="0"
+                                                                        ToolTip="Resets all cumulative telemetry and collision defense counters back to zero."/>
+                                                        </UniformGrid>
+                                                </StackPanel>
                                         </Border>
                                 </Grid>
                         </TabItem>
 
-                        <!-- TAB 5: SERVER COSTS (its own state: works with the plugin off or the config file broken) -->
+                        <!-- TAB 6: SERVER COSTS (its own state: works with the plugin off or the config file broken) -->
                         <TabItem Header="⏱️ Server Costs">
                                 <Grid Margin="10" DataContext="{Binding CostMeter}">
                                         <Grid.RowDefinitions>

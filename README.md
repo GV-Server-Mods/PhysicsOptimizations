@@ -37,7 +37,7 @@ The plugin is built from exactly **13 Torch PatchManager patch targets** across 
 
 ```mermaid
 graph TD
-    UI[WPF 5-Tab Dashboard<br/>Physics Optimizations - Grid Defender - Vanilla Trim - Live Telemetry - Server Costs] --> Plugin
+    UI[WPF 6-Tab Dashboard<br/>Physics Optimizations - Water Mod - Grid Defender - Vanilla Trim - Live Telemetry - Server Costs] --> Plugin
     CFG[(PhysicsOptimizer.cfg)] --> Plugin
     Plugin[PhysicsOptimizerPlugin<br/>Torch lifecycle + 60Hz frame dispatcher] --> Tel[Live Telemetry + Defense Statistics]
     Plugin --> Audit[PatchConflictAudit<br/>first-tick conflict scan of all 13 targets]
@@ -78,7 +78,7 @@ All patches are registered through **Torch PatchManager** (`PatchContext.GetPatt
 | **Patch Conflict Audit** | [`Utils/PatchConflictAudit.cs`](PhysicsOptimizations/Utils/PatchConflictAudit.cs) | One-shot first-tick audit of all 13 targets: checks Torch PatchManager rewrite patterns for foreign detours and raw-Harmony patch ownership. Also warns at registration when a target is so small (16 bytes of IL or less, not virtual) that the runtime copies it into its callers, where a patch never runs. |
 | **Grid Utilities** | [`Utils/GridUtils.cs`](PhysicsOptimizations/Utils/GridUtils.cs) | High-performance grid size queries, linear speed calculations, and mechanical/logical grouping checks. |
 | **Admin Commands** | [`Commands/PhysicsOptimizerCommands.cs`](PhysicsOptimizations/Commands/PhysicsOptimizerCommands.cs) | In-game and Torch console admin commands under the `!phys` prefix using culture-invariant parsing and plain ASCII. |
-| **WPF GUI Control** | [`Views/PhysicsOptimizerControl.xaml`](PhysicsOptimizations/Views/PhysicsOptimizerControl.xaml) | 5-tab WPF interface: **Physics Optimizations** (Wheel Optimizer, Rigid Body Sleep, Ore Merge, Subgrid Stabilizer, Adaptive Collision, Thruster Clearance, and Water Mod sections), **Grid Defender**, **Vanilla Trim**, **Live Telemetry**, and **Server Costs**. |
+| **WPF GUI Control** | [`Views/PhysicsOptimizerControl.xaml`](PhysicsOptimizations/Views/PhysicsOptimizerControl.xaml) | 6-tab WPF interface: **Physics Optimizations** (Wheel Optimizer, Rigid Body Sleep, Ore Merge, Subgrid Stabilizer, Adaptive Collision, and Thruster Clearance sections), **Water Mod**, **Grid Defender**, **Vanilla Trim**, **Live Telemetry**, and **Server Costs**. |
 
 ---
 
@@ -384,7 +384,7 @@ Limits:
 * When another plugin or a game update blocks one part, the report says so under NOTES and shows the other parts.
 
 ### 🌊 System 19: Water Mod Checks
-Cuts the time Water Mod (Workshop 2200451495) spends on grids that its physics cannot move, and on ships. Water Mod goes through every block of a grid near water several times a second to work out lift, drag, crush damage and which blocks run under water. Nothing happens in a world without Water Mod, or when its code is not the version this plugin was written for (3.25): the settings tab and `!phys status` then say so.
+Cuts the time Water Mod (Workshop 2200451495) spends on grids that its physics cannot move, and on ships. Water Mod goes through every block of a grid near water several times a second to work out lift, drag, crush damage and which blocks run under water. Nothing happens in a world without Water Mod, or when its code is not the version this plugin was written for (3.25): the **Live Telemetry & Actions** tab and `!phys status` then say so.
 
 * **Station checks** (`EnableWaterStationLimit`, on by default): a station gets its block check every `WaterStationCheckSeconds` (10) instead of four times a second. Each station has its own tick, so they are not all checked at once. In between, Water Mod does its light depth and pressure maths on a station once a second.
   * When blocks are added or lost, or a block must be switched on or off by the water, the station is checked within a second. Water Mod does this on the next tick. The limit keeps a station under fire from being checked on every tick.
@@ -399,10 +399,10 @@ Cuts the time Water Mod (Workshop 2200451495) spends on grids that its physics c
   * Damage is not slowed further: with the limit above on, a hit still gets its check within the ship's own interval; with it off, on the next tick. A ship that has just reached the water is checked as without the switch.
 * **Faster block check** (`EnableWaterFastCheck`, off by default): the plugin does the block check in Water Mod's place, with the same results. Water Mod works out the waves at every block; the plugin does so only for blocks near the waterline, since the others are above every wave or below every trough. On a test server one check of a 6,104-block ship afloat fell from 1.31 to 0.42 ms. The gain depends on how many blocks sit near the waterline: test layouts came out 3 to 9 times faster. It works for stations and ships, with any of the switches above, which still decide when a check is due.
   * Same results means lift, centre of buoyancy, drag, tank fill, build progress, sealed rooms, blocks that switch off or on in water, crush damage and damage from hitting the water. Very large sums can differ in the last digit, as Water Mod's own do from one check to the next.
-  * It checks itself. It starts only when the methods it stands in for are those of Water Mod 3.25. On the first check in a planet's sea it compares the water depth at 400 points with Water Mod's. Water Mod still does the first check of every grid, and one more every 10 seconds, and the plugin compares its own answer with that. After any difference or error it switches itself off, Water Mod does its own checks again, and the status line says why. To try again, turn the switch off and on or reload the world.
+  * It checks itself. It starts only when the methods it stands in for are those of Water Mod 3.25. On the first check in a planet's sea it compares the water depth at 400 points with Water Mod's. Water Mod still does the first check of every grid, and one more every 10 seconds, and the plugin compares its own answer with that. After any difference or error it switches itself off, Water Mod does its own checks again, and `!phys status` and the **Live Telemetry & Actions** tab say why. To try again, turn the switch off and on or reload the world.
   * Water with currents (Water Mod's volumetric water) and grids whose sealed rooms are still being worked out are left to Water Mod. The status line counts those checks.
 
-All switches are live, and Water Mod is back to its own timing within 15 ticks of switching off. `!phys status` and the settings tab have a line for each ship switch and for the faster block check. Server Costs shows how many updates were skipped, how many ship checks were put off, and what the rest cost.
+All switches are live, and Water Mod is back to its own timing within 15 ticks of switching off. `!phys status` has a line for each ship switch and for the faster block check, and the **Live Telemetry & Actions** tab shows their numbers. Server Costs shows how many updates were skipped, how many ship checks were put off, and what the rest cost.
 
 ### 🧊 System 20: Concealed Craft Hold
 *Files: `Modules/ConcealedHold.cs`, game-free rules in `Modules/ConcealedHoldRules.cs`*
@@ -416,7 +416,7 @@ Concealment (TorchAPI) stops the block logic of grids far from players, but Havo
 * **Damage**: a hit on a held craft asks Concealment to reveal its group in the same tick, then once a second, up to 10 times. If Concealment does not, the craft stays held; a hit 10 seconds after the last request asks again.
 * **Other systems skip held craft**: Rigid Body Sleep, the Subgrid Stabilizer (sync and utility mask), Adaptive Collision, parked rover sleep, Push-Apart and Water Mod's checks leave them alone, and the self-rescue push refuses them.
 * **Pushes**: every push the game or a mod puts on a held grid through the game's `AddForce` is dropped, so nothing moves it: not Water Mod's lift and drag, not thrusters. A held ship afloat neither rises nor drifts. On reveal it is back in the water where it was, so Water Mod's lift there is what held it up before.
-* **Water Mod**: with Water Mod 3.25, the version this plugin knows, its update is skipped for held grids as well, which saves its block checks and crush damage. Any other version still runs on held craft, but none of its pushes reach them, so craft afloat are held too. The status line says which of the two is happening.
+* **Water Mod**: with Water Mod 3.25, the version this plugin knows, its update is skipped for held grids as well, which saves its block checks and crush damage. Any other version still runs on held craft, but none of its pushes reach them, so craft afloat are held too. `!phys status` and the **Live Telemetry & Actions** tab say which of the two is happening.
 * **Letting go**: turning off the switch, `EnablePhysicsOptimizations` or `Enabled`, unloading the plugin, or an error in the hold gives every held craft its gravity and speed back at once, on the game thread. A grid that loses its concealment some other way is let go within a second, and a grid the hold cannot handle is let go on its own.
 * **World unload**: craft stay held while the world unloads, so the save the server makes then (`RestartSave`) lists them; the patches come off once the world is closed. A world that keeps running 5 seconds after Torch said it unloads gets its craft back.
 * **Save and restart**: every save lists the held grids, with the speed and spin each had and where it was, in the world's own checkpoint (`Sandbox.sbc`, script variable `PhysicsOptimizer.ConcealedHold`), stamped with the save's game time. Only the game's own saves carry it: the world a joining player downloads never does, so players cannot read where concealed craft are. The list is added after every mod's SaveData has run, so the variables mods write there are saved as usual. The grids themselves are saved standing still, and gravity is never saved. When the world loads, the hold starts 10 ticks in and holds those grids again where they are, before they have fallen more than about 15 cm. They are not concealed yet: Concealment waits 30 seconds after a server start. Once it conceals them they are held as usual and get their old speed back on reveal. Until then they are checked 6 times a second, and the whole craft (every grid joined to it) is let go together, with its gravity:
@@ -425,9 +425,9 @@ Concealment (TorchAPI) stops the block logic of grids far from players, but Havo
   * as usual when the switch is turned off.
 
   A craft is held from the save only when every grid joined to it is still a ship with the same blocks within half a metre of where the save had it, Concealment's own rules would conceal it (no working refinery, pirates or keep-alive), the save's game time is that of the loaded world (a list left by an older save, or by a world saved without the plugin, is ignored), and Concealment is installed and on. A switch turned on later in the world holds nothing from the save. A crash without a clean save loads the last completed save, whose list matches its own grids. A world loaded without the plugin ignores the list, and its craft load with normal gravity.
-* **Without Concealment** the switch does nothing and the status line says so.
+* **Without Concealment** the switch does nothing, and `!phys status` and the **Live Telemetry & Actions** tab say so.
 
-The plugin patches two of Concealment's own methods (`ConcealGroup.Conceal`, suffix; `ConcealGroup.Reveal`, prefix), the game's `MyPhysicsBody.AddForce` and `MyCubeGrid.UpdateGravity` (prefixes), and with Water Mod 3.25 its `WaterPhysicsComponentGrid.UpdateAfter1` (prefix), only while the hold runs. With nothing held each costs one read per call, with craft held one lookup (`AddForce` on grids only). A Harmony patch on `AddForce` by another plugin stops the hold with a status line rather than being switched off, and one on `UpdateGravity` turns off only the hold from the save; they are not among the 28 targets of section 4. `!phys status` and the settings tab show how many craft are held, and `!phys stats` has a line for them.
+The plugin patches two of Concealment's own methods (`ConcealGroup.Conceal`, suffix; `ConcealGroup.Reveal`, prefix), the game's `MyPhysicsBody.AddForce` and `MyCubeGrid.UpdateGravity` (prefixes), and with Water Mod 3.25 its `WaterPhysicsComponentGrid.UpdateAfter1` (prefix), only while the hold runs. With nothing held each costs one read per call, with craft held one lookup (`AddForce` on grids only). A Harmony patch on `AddForce` by another plugin stops the hold with a status line rather than being switched off, and one on `UpdateGravity` turns off only the hold from the save; they are not among the 28 targets of section 4. `!phys status` and the **Live Telemetry & Actions** tab show how many craft are held, and `!phys stats` has a line for them.
 
 ---
 
@@ -654,20 +654,23 @@ Players are told about the Trigger Now limit in a written note only, with no in-
 
 ---
 
-## 8. Torch WPF Server Interface (5-Tab Dashboard)
+## 8. Torch WPF Server Interface (6-Tab Dashboard)
 
-The Torch server window hosts the plugin's management UI across 5 tabs:
+The Torch server window hosts the plugin's management UI across 6 tabs:
 
 ### Tab 1: Physics Optimizations
-Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrical wheel well collision filtering, parked rover suspension sleeping), Rigid Body Sleep (linear/angular velocity thresholds, idle countdown, quiet terrain sleep switch), Concealed Craft Hold (switch and status line), Ore Merge (proximity radius, interval tick rate, floating object density), Subgrid Stabilizer (joint angular velocity threshold, motionless frame window, small utility subgrid collision masking), Adaptive Collision (discrete demotion / continuous promotion speed thresholds, grid-size overrides, terrain altitude floor, dynamic grid proximity bubbles), Thruster Clearance, and Water Mod (station checks, dry land skip, ship damage limit, half rate for large ships, faster block check, status lines).
+Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrical wheel well collision filtering, parked rover suspension sleeping), Rigid Body Sleep (linear/angular velocity thresholds, idle countdown, quiet terrain sleep switch), Concealed Craft Hold (switch), Ore Merge (proximity radius, interval tick rate, floating object density), Subgrid Stabilizer (joint angular velocity threshold, motionless frame window, small utility subgrid collision masking), Adaptive Collision (discrete demotion / continuous promotion speed thresholds, grid-size overrides, terrain altitude floor, dynamic grid proximity bubbles), and Thruster Clearance.
 
-### Tab 2: Grid Defender
+### Tab 2: Water Mod
+The Water Mod switches: station checks, dry land skip, ship damage check limit, half rate for large ships, faster block check.
+
+### Tab 3: Grid Defender
 Comprehensive defense controls: collision speed floor/ceiling, structural protection checkboxes (ramming, voxels, stations, subgrids, debris), voxel normal force arbitrator, PMW missile sizing and velocity gating, layered armor occlusion, anti-clang vibration arrest, push-apart separation, vehicle self-rescue, server grid conversion, and voxel cutout suppression.
 
-### Tab 3: Vanilla Trim
-Master toggle, a live status line (components skipped at the last world load, encounter density forcing, entities not tracked, turret searches and ammo pulls skipped), per-component session trims, the procedural generator trims, the live WC turret logic trim, and the Keen fixes and Trigger Now limit from DePatch.
+### Tab 4: Vanilla Trim
+Master toggle, per-component session trims, the procedural generator trims, the live WC turret logic trim, and the Keen fixes and Trigger Now limit from DePatch.
 
-### Tab 4: Live Telemetry
+### Tab 5: Live Telemetry
 The status line above the tab states only what the plugin measures, never why a server is slow:
 
 | Line | Colour | When |
@@ -683,14 +686,19 @@ The status line above the tab states only what the plugin measures, never why a 
 
 The contact rate is measured by the console telemetry heartbeat, so it updates once per `ConsoleTelemetryIntervalSeconds`.
 
-A diagnostics strip (debug logging, console telemetry heartbeat, push-apart diagnostics, push-apart/voxel-arbitrator debug GPS markers, and player chat alert toggles) sits above real-time gauges updating at a configurable UI rate (default 500ms) across 4 operational cards:
-- **Card A (Havok Simulation Health)**: Sim speed, active/sleeping bodies, sleeping dynamic grids, ore merge stats, and real-time hot-path rates (Havok contacts/s, arbitrator raycasts/s, push actions/s, GC delta counts & heap memory).
-- **Card B (Rover & Subgrid Status)**: Tracked rovers, parked rovers asleep, sleeping wheels, stabilized subgrid joints, and Discrete/Continuous TOI distribution.
-- **Card C (Collision Defense & PMWs)**: Total evaluations, crashes blocked, defense block ratio, PMW torpedo impacts allowed, piloted buggy saves, and an **Active Clang Culprits** inspection box with one-click `[Copy GPS]` button.
-- **Card D (Armor & Voxel Protection)**: Layered armor blocks saved, voxel normals inverted, grids nudged apart, thruster obstructions burned, voxel cutouts prevented, and live cache tracking (carved voxel 32m regions and macro terrain surface entries).
+Below the status banner are five equal tiles, updating at the UI rate (default 500 ms): **Sim speed** (with the lowest of the last 60 seconds), **Clanging ships** (with the worst one), **Awake grids**, **Floating objects**, and **Needs attention**, which counts a broken config file and switched-on features that are not running.
+
+The detail sits in five fold-away sections. The first starts open and the other four start closed. Each shows its state on its header and stays as you left it while values refresh:
+- **Trend, incidents and clang culprits**: the sim speed, contact and clang graph (the last 60 readings, 30 seconds at the default rate), the incident ticker and the Wall of Clang.
+- **Physics and sleep**: Havok Health & Sleep, Mobility & Subgrids, Rigid Body Sleep (quiet terrain sleep included).
+- **Collisions and server rules**: Collision & Armor Defense, Grid Defender Detail, Keen Fixes & Server Rules.
+- **Concealment, Water Mod, Vanilla Trim**: one box each.
+- **Diagnostic switches**: debug logging, console telemetry heartbeat, push-apart and voxel arbitrator debug output, player chat alerts.
+
+Nothing on the tab moves as values change: every label, value and header is one line (the full label and any longer explanation are in the tooltip), the banner and tiles have fixed heights, a feature that cannot run says why in a space its box always keeps, and the incident ticker and Wall of Clang have fixed heights. A switched-off feature reads `[Disabled]` in its box and `Off` on a tile; one that is on but not running or not yet measured reads `—`.
 - **Bottom Action Strip**: Quick solver interventions: **Sleep All Grids**, **Wake All Grids**, **Merge Ore Now**, **Copy Diagnostic Summary**, **🚨 Dampen All Clangers**, and **Reset Counters**.
 
-### Tab 5: Server Costs
+### Tab 6: Server Costs
 Seconds to measure, Start and Stop, the report, a button that copies it, and one that opens the folder with every saved report. The tab stays usable while the config file is broken.
 
 ---
@@ -777,9 +785,9 @@ Server Costs patches these only during a run and takes them off at its end; they
 
 ### Updating for a new Water Mod version
 
-The settings tab shows the new code's fingerprint. Before putting it into `WaterModCode.KnownFingerprint`, compare the methods listed there with 3.25: when a check runs, what `_nextRecalculate`, `_recalculateFrequency` and `NeedsRecalculateBuoyancy` do, and what adds to the water's height (`WaterComponent.GetClosestSurfacePointFromNormalLocal`).
+The **Live Telemetry & Actions** tab shows the new code's fingerprint. Before putting it into `WaterModCode.KnownFingerprint`, compare the methods listed there with 3.25: when a check runs, what `_nextRecalculate`, `_recalculateFrequency` and `NeedsRecalculateBuoyancy` do, and what adds to the water's height (`WaterComponent.GetClosestSurfacePointFromNormalLocal`).
 
-The faster block check has a second fingerprint, `WaterModCode.KnownFastCheckFingerprint`; its status line shows the new one. A change that shows only there stops only the faster check. Before updating it, compare the methods in `WaterModCode.FastCheckMethods` with 3.25 and bring `WaterFastCheck`, `WaterSea` and `WaveNoise` in line. Water Mod has no licence: write what changed from its behavior, never copy its code.
+The faster block check has a second fingerprint, `WaterModCode.KnownFastCheckFingerprint`; its line in the Water Mod group there shows the new one. A change that shows only there stops only the faster check. Before updating it, compare the methods in `WaterModCode.FastCheckMethods` with 3.25 and bring `WaterFastCheck`, `WaterSea` and `WaveNoise` in line. Water Mod has no licence: write what changed from its behavior, never copy its code.
 
 ### Compatibility: Concealment (TorchAPI / Bishbash777)
 

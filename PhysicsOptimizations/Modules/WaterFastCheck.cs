@@ -242,6 +242,12 @@ namespace PhysicsOptimizer.Modules
 
         public static bool IsOn => _on;
 
+        /// <summary>The numbers in the status line, for the Live Telemetry tab, taken once a second. -1 until the first.</summary>
+        internal static long ChecksLastSecond { get; private set; } = -1;
+        internal static long BlocksLastSecond { get; private set; } = -1;
+        internal static long LeftLastSecond { get; private set; } = -1;
+        internal static long Compared => _compared;
+
         /// <summary>Every tick, while Water Mod is patched.</summary>
         public static void Drive(bool wanted, PatchManager patches, Type gridClass)
         {
@@ -263,8 +269,11 @@ namespace PhysicsOptimizer.Modules
             }
             if (++_sampleTicks < 60) return;
             _sampleTicks = 0;
+            ChecksLastSecond = _checks - _checksBefore;
+            BlocksLastSecond = _blocks - _blocksBefore;
+            LeftLastSecond = _left - _leftBefore;
             StatusText = string.Format(CultureInfo.InvariantCulture, "Active. Checks done in the last second: {0:N0} ({1:N0} blocks). Compared with Water Mod's own: {2:N0}, all the same.{3}",
-                _checks - _checksBefore, _blocks - _blocksBefore, _compared, _left == _leftBefore ? "" : $" Left to Water Mod: {_left - _leftBefore}.");
+                ChecksLastSecond, BlocksLastSecond, _compared, LeftLastSecond == 0 ? "" : $" Left to Water Mod: {LeftLastSecond}.");
             _leftBefore = _left;
             _checksBefore = _checks;
             _blocksBefore = _blocks;
@@ -295,6 +304,7 @@ namespace PhysicsOptimizer.Modules
                 _patches = patches;
                 _ctx = ctx;
                 _checks = _blocks = _compared = _checksBefore = _blocksBefore = _lastCompared = _left = _leftBefore = 0;
+                ChecksLastSecond = BlocksLastSecond = LeftLastSecond = -1;
                 _sampleTicks = 0;
                 _on = true;
                 StatusText = "Active.";

@@ -1,17 +1,9 @@
-using System.ComponentModel;
 using System.Threading;
 
 namespace PhysicsOptimizer.Services
 {
-    public class OptimizationTelemetry : INotifyPropertyChanged
+    public class OptimizationTelemetry
     {
-        public event PropertyChangedEventHandler PropertyChanged;
-
-        public void NotifyAllPropertiesChanged()
-        {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
-        }
-
         private PhysicsOptimizerPlugin _plugin;
 
         public void Init(PhysicsOptimizerPlugin plugin)
@@ -40,52 +32,6 @@ namespace PhysicsOptimizer.Services
             : 0.0;
         public double DiscreteTOIRatioPercent => IsAdaptiveCollisionEnabled ? _toiTally.DiscretePercent : 0.0;
         public double AwakeTOIRatioPercent => IsAdaptiveCollisionEnabled ? _toiTally.AwakePercent : 0.0;
-
-        // Formatted display strings and colors for UI
-        public string ServerGridsDisplay => IsRigidBodySleepEnabled
-            ? $"{DynamicGridsCount:N0} dynamic / {StaticGridsCount:N0} static"
-            : "[Disabled]";
-        public string ServerGridsColor => IsRigidBodySleepEnabled ? "#E0E0E0" : "#6B7280";
-
-        public string DynamicGridsSleepDisplay => IsRigidBodySleepEnabled
-            ? $"{SleepingRigidBodies:N0} / {DynamicGridsCount:N0} ({GridsCurrentlyForcedSleep:N0} forced)"
-            : "[Disabled]";
-        public string DynamicGridsSleepColor => IsRigidBodySleepEnabled ? "#10B981" : "#6B7280";
-
-        public string MergedOreDisplay => IsOreMergeEnabled
-            ? $"{OreStacksMergedTotal:N0} ({OreEntitiesEliminatedTotal:N0} eliminated)"
-            : "[Disabled]";
-        public string MergedOreColor => IsOreMergeEnabled ? "#E0E0E0" : "#6B7280";
-
-        public string ThrustersDisplay => IsThrusterClearanceEnabled
-            ? $"{ActiveThrustersCount:N0} active"
-            : "[Disabled]";
-        public string ThrustersColor => IsThrusterClearanceEnabled ? "#E0E0E0" : "#6B7280";
-
-        public string RoversDisplay => IsWheelOptimizerEnabled
-            ? $"{TrackedRoversCount:N0} (Parked: {ParkedRoversAsleep:N0} asleep)"
-            : "[Disabled]";
-        public string RoversColor => IsWheelOptimizerEnabled ? "#E0E0E0" : "#6B7280";
-
-        public string WheelsDisplay => IsWheelOptimizerEnabled
-            ? $"{TotalRoverWheelsCount:N0} tracked ({SleepingWheelsCount:N0} sleeping)"
-            : "[Disabled]";
-        public string WheelsColor => IsWheelOptimizerEnabled ? "#10B981" : "#6B7280";
-
-        public string SleepingWheelsDisplay => IsWheelOptimizerEnabled
-            ? $"{SleepingWheelsCount:N0} / {TotalRoverWheelsCount:N0} sleeping"
-            : "[Disabled]";
-        public string SleepingWheelsColor => IsWheelOptimizerEnabled ? "#10B981" : "#6B7280";
-
-        public string SubgridJointsDisplay => IsSubgridStabilizerEnabled
-            ? $"{StabilizedSubgridConstraints:N0} / {TrackedSubgridConstraints:N0} dampened"
-            : "[Disabled]";
-        public string SubgridJointsColor => IsSubgridStabilizerEnabled ? "#38BDF8" : "#6B7280";
-
-        public string AdaptiveTOIDisplay => IsAdaptiveCollisionEnabled
-            ? $"{DiscreteTOIGridsCount:N0} Discrete / {ContinuousTOIGridsCount:N0} Continuous / {AsleepTOIGridsCount:N0} asleep"
-            : "[Disabled]";
-        public string AdaptiveTOIColor => IsAdaptiveCollisionEnabled ? "#38BDF8" : "#6B7280";
 
         // Live gauges
         private float _serverSimulationSpeed = 1.0f;

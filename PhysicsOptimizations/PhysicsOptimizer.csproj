@@ -28,6 +28,10 @@
       <HintPath>$(TorchDir)\Torch.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="Torch.Server">
+      <HintPath>$(TorchDir)\Torch.Server.exe</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="Torch.API">
       <HintPath>$(TorchDir)\Torch.API.dll</HintPath>
       <Private>False</Private>

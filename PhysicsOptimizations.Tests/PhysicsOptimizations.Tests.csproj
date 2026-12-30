@@ -30,6 +30,7 @@
     <Compile Include="..\PhysicsOptimizations\Modules\SleepSupportRules.cs" Link="Linked\SleepSupportRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Utils\SimClockRules.cs" Link="Linked\SimClockRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Services\StatusLineRules.cs" Link="Linked\StatusLineRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Services\LiveStats.cs" Link="Linked\LiveStats.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\CostTally.cs" Link="Linked\CostTally.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\WaterCheckRules.cs" Link="Linked\WaterCheckRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\WaterTrimRules.cs" Link="Linked\WaterTrimRules.cs" />
