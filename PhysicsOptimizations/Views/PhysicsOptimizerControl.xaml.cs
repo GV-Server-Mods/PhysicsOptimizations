@@ -24,6 +24,8 @@ namespace PhysicsOptimizer.Views
         public PhysicsOptimizerControl()
         {
             InitializeComponent();
+            // Each visit starts at the top. IsTabStop in the XAML keeps WPF's focus move from scrolling further down.
+            TelemetryScroll.IsVisibleChanged += (s, e) => { if ((bool)e.NewValue) TelemetryScroll.ScrollToTop(); };
 
             int intervalMs = Plugin?.Config?.UiRefreshIntervalMs ?? 500;
             _telemetryTimer = new DispatcherTimer

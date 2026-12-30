@@ -4,6 +4,8 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:views="clr-namespace:PhysicsOptimizer.Views"
+             xmlns:torch="clr-namespace:Torch.Server.Views;assembly=Torch.Server"
+             torch:Extensions.ScrollContainer="False"
              mc:Ignorable="d"
              d:DesignHeight="950"
              d:DesignWidth="800">
@@ -1715,7 +1717,10 @@
 
                                         <!-- SCROLLABLE COCKPIT CONTENT -->
                                         <ScrollViewer Grid.Row="0"
-                                                      VerticalScrollBarVisibility="Visible"
+                                                      x:Name="TelemetryScroll"
+                                                      IsTabStop="True"
+                                                      FocusVisualStyle="{x:Null}"
+                                                      VerticalScrollBarVisibility="Auto"
                                                       Padding="0,0,10,0">
                                                 <StackPanel>
                                                         <!-- Header -->
@@ -1979,7 +1984,7 @@
                                                                 <Grid Height="262">
                                                                         <TextBlock Text="No physics incidents recorded yet this session." Foreground="#9CA3AF" FontStyle="Italic" Margin="4,2" VerticalAlignment="Top" Style="{x:Null}" Visibility="{Binding DefenseStats.RecentIncidents, Converter={StaticResource EmptyColToVis}}"/>
                                                                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                                                                <ItemsControl ItemsSource="{Binding DefenseStats.RecentIncidents}">
+                                                                                <ItemsControl ItemsSource="{Binding DefenseStats.RecentIncidents}" Focusable="False">
                                                                                         <ItemsControl.ItemTemplate>
                                                                                                 <DataTemplate>
                                                                                                         <Border Background="#1A1A1E" BorderBrush="#2D2D35" BorderThickness="1" CornerRadius="3" Padding="6,0" Margin="0,1" Height="24">
@@ -2020,8 +2025,18 @@
                                                                 </GroupBox.Header>
                                                                 <Grid Height="324">
                                                                         <TextBlock Text="No clanging constructs recorded in this session." Foreground="#9CA3AF" FontStyle="Italic" Margin="6,4" VerticalAlignment="Top" Visibility="{Binding DefenseStats.SessionTopClangers, Converter={StaticResource EmptyColToVis}}"/>
-                                                                        <ScrollViewer VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled">
-                                                                                <ItemsControl ItemsSource="{Binding DefenseStats.SessionTopClangers}">
+                                                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                                                <ItemsControl ItemsSource="{Binding DefenseStats.SessionTopClangers}" Focusable="False">
+                                                                                        <!-- Holds the scroll bar's width while there is no bar, so an entry never changes width -->
+                                                                                        <ItemsControl.Style>
+                                                                                                <Style TargetType="ItemsControl">
+                                                                                                        <Style.Triggers>
+                                                                                                                <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="Collapsed">
+                                                                                                                        <Setter Property="Margin" Value="0,0,17,0"/>
+                                                                                                                </DataTrigger>
+                                                                                                        </Style.Triggers>
+                                                                                                </Style>
+                                                                                        </ItemsControl.Style>
                                                                                         <ItemsControl.ItemTemplate>
                                                                                                 <DataTemplate>
                                                                                                         <Border Background="#18181C" BorderBrush="#2A2A32" BorderThickness="1" CornerRadius="4" Padding="10,0" Margin="0,3" Height="52">
