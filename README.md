@@ -686,12 +686,16 @@ The status line above the tab states only what the plugin measures, never why a 
 
 The contact rate is measured by the console telemetry heartbeat, so it updates once per `ConsoleTelemetryIntervalSeconds`.
 
-Below the status banner and the 60-second graph, the live numbers sit in nine boxes, three equal boxes to a row, updating at the UI rate (default 500 ms):
-- **Havok Health & Sleep**, **Mobility & Subgrids**, **Collision & Armor Defense**: grid, rover, wheel, joint and collision-quality counts, ore merging, hot-path rates, and what Grid Defender has blocked, saved and rescued.
-- **Concealed Craft Hold**, **Water Mod**, **Rigid Body Sleep** (quiet terrain sleep included).
-- **Grid Defender Detail**, **Vanilla Trim**, **Keen Fixes & Server Rules**.
+Below the status banner are five equal tiles, updating at the UI rate (default 500 ms): **Sim speed** (with the lowest of the last 60 seconds), **Clanging ships** (with the worst one), **Awake grids**, **Floating objects**, and **Needs attention**, which counts a broken config file and switched-on features that are not running.
 
-Nothing on the tab moves as values change: every label and value is one line (the full label and any longer explanation are in the tooltip), a feature that cannot run says why in a space its box always keeps, and the incident ticker and Wall of Clang have fixed heights. A switched-off feature reads `[Disabled]`; one that is on but not running or not yet measured reads `—`. A diagnostics strip (debug logging, console telemetry heartbeat, push-apart and voxel arbitrator debug output, player chat alerts) sits under the lists.
+The detail sits in five fold-away sections. Each starts closed, shows its state on its header, and stays as you left it while values refresh:
+- **Physics and sleep**: Havok Health & Sleep, Mobility & Subgrids, Rigid Body Sleep (quiet terrain sleep included).
+- **Collisions and server rules**: Collision & Armor Defense, Grid Defender Detail, Keen Fixes & Server Rules.
+- **Concealment, Water Mod, Vanilla Trim**: one box each.
+- **Trend, incidents and clang culprits**: the sim speed, contact and clang graph (the last 60 readings), the incident ticker and the Wall of Clang.
+- **Diagnostic switches**: debug logging, console telemetry heartbeat, push-apart and voxel arbitrator debug output, player chat alerts.
+
+Nothing on the tab moves as values change: every label, value and header is one line (the full label and any longer explanation are in the tooltip), the banner and tiles have fixed heights, a feature that cannot run says why in a space its box always keeps, and the incident ticker and Wall of Clang have fixed heights. A switched-off feature reads `[Disabled]` in its box and `Off` on a tile; one that is on but not running or not yet measured reads `—`.
 - **Bottom Action Strip**: Quick solver interventions: **Sleep All Grids**, **Wake All Grids**, **Merge Ore Now**, **Copy Diagnostic Summary**, **🚨 Dampen All Clangers**, and **Reset Counters**.
 
 ### Tab 6: Server Costs

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using PhysicsOptimizer.Modules;
 using PhysicsOptimizer.Services;
@@ -7,8 +8,13 @@ namespace PhysicsOptimizer.Tests
 {
     public class LiveStatsTests
     {
+        private static IEnumerable<LiveStatGroup> Boxes(LiveStatsBoard board) =>
+            board.Physics.Groups.Concat(board.Collisions.Groups).Concat(board.Features.Groups);
+
         private static LiveStatGroup Group(LiveStatsBoard board, string title) =>
-            board.Row1.Concat(board.Row2).Concat(board.Row3).Single(g => g.Title.EndsWith(title));
+            Boxes(board).Single(g => g.Title.EndsWith(title));
+
+        private static LiveStatTile Tile(LiveStatsBoard board, string caption) => board.Tiles.Single(t => t.Caption == caption);
 
         private static string Value(LiveStatsBoard board, string group, string label) =>
             Group(board, group).Rows.Single(r => r.Label == label).Value;
@@ -144,7 +150,7 @@ namespace PhysicsOptimizer.Tests
                 HoldStatus = "Could not start, concealed craft are not held: a very long reason", FastStatus = "Switched itself off",
                 SleepOn = true, WaterStatus = "Active.", WaterFastOn = true, DensityForcedFrom = 0.35f
             });
-            foreach (LiveStatRow row in board.Row1.Concat(board.Row2).Concat(board.Row3).SelectMany(g => g.Rows))
+            foreach (LiveStatRow row in Boxes(board).SelectMany(g => g.Rows))
             {
                 Assert.DoesNotContain("\n", row.Value);
                 Assert.True(row.Value.Length <= 14, row.Label + ": " + row.Value);
@@ -154,10 +160,86 @@ namespace PhysicsOptimizer.Tests
         }
 
         [Fact]
-        public void Three_boxes_to_a_row()
+        public void Three_boxes_to_a_section_and_five_tiles()
         {
             var board = new LiveStatsBoard();
-            Assert.All(new[] { board.Row1, board.Row2, board.Row3 }, row => Assert.Equal(3, row.Count));
+            Assert.All(new[] { board.Physics, board.Collisions, board.Features }, fold => Assert.Equal(3, fold.Groups.Count));
+            Assert.Equal(5, board.Tiles.Count);
+        }
+
+        [Fact]
+        public void Tiles_and_section_headers_sum_up_the_boxes()
+        {
+            var board = Board(new LiveStatsSnapshot
+            {
+                SimSpeed = "0.86 TPS", SimSpeedLow = 0.81f,
+                GridCountsOn = true, DynamicGrids = 276, SleepingGrids = 212,
+                ClangingShips = 2, TopClanger = "Gaalsien Raider", TopClangerRate = 18,
+                OreOn = true, FloatingObjects = 57, OreRemoved = 1840,
+                DefenderOn = true, VoxelCrashesBlocked = 1877, LastIncidentTime = "13:00:02"
+            });
+            Assert.Equal("0.86", Tile(board, "Sim speed").Value);
+            Assert.Equal("60 s low: 0.81", Tile(board, "Sim speed").Under);
+            Assert.Equal("2", Tile(board, "Clanging ships").Value);
+            Assert.Equal("Gaalsien Raider, 18/s", Tile(board, "Clanging ships").Under);
+            Assert.Equal("64", Tile(board, "Awake grids").Value);
+            Assert.Equal("212 asleep", Tile(board, "Awake grids").Under);
+            Assert.Equal("57", Tile(board, "Floating objects").Value);
+            Assert.Equal("1,840 merged", Tile(board, "Floating objects").Under);
+            Assert.Equal("0", Tile(board, "Needs attention").Value);
+            Assert.Equal("212 asleep, 64 awake", board.Physics.State);
+            Assert.Equal("1,877 terrain crashes blocked", board.Collisions.State);
+            Assert.Equal("No problems", board.Features.State);
+            Assert.Equal("Last: 13:00:02", board.History.State);
+            Assert.Equal("Debug logging off", board.Diagnostics.State);
+        }
+
+        [Fact]
+        public void Tiles_say_when_there_is_no_world_or_a_feature_is_off()
+        {
+            var board = Board(new LiveStatsSnapshot());
+            Assert.Equal(LiveStatRow.Unknown, Tile(board, "Clanging ships").Value);
+            Assert.Equal("60 s low: " + LiveStatRow.Unknown, Tile(board, "Sim speed").Under);
+            Assert.Equal("Off", Tile(board, "Awake grids").Value);
+            Assert.Equal("Off", Tile(board, "Floating objects").Value);
+            Assert.Equal("Rigid body sleep off", board.Physics.State);
+            Assert.Equal("Grid Defender off", board.Collisions.State);
+            Assert.Equal("No incidents yet", board.History.State);
+
+            var stopped = Board(new LiveStatsSnapshot { GridCountsOn = true, OreOn = true });
+            Assert.Equal(LiveStatRow.Unknown, Tile(stopped, "Awake grids").Value);
+            Assert.Equal(LiveStatRow.Unknown, Tile(stopped, "Floating objects").Value);
+            Assert.Equal("No world yet", stopped.Physics.State);
+        }
+
+        [Fact]
+        public void Features_that_stopped_are_counted_and_named()
+        {
+            const string water = "Water Mod is not in this world, so nothing runs.";
+            const string hold = "Concealment is not installed, so nothing is held.";
+            var board = Board(new LiveStatsSnapshot { WaterStatus = water, HoldStatus = hold });
+            LiveStatTile tile = Tile(board, "Needs attention");
+            Assert.Equal("2", tile.Value);
+            Assert.Equal("Concealment +1 more", tile.Under);
+            Assert.Equal(hold + "\n" + water, tile.Tip);
+            Assert.Equal("Concealed hold not running +1 more", board.Features.State);
+            Assert.Equal(LiveStatFold.Warn, board.Features.Color);
+
+            board.Apply(new LiveStatsSnapshot { WaterStatus = "Active.", WaterFastOn = true, FastStatus = "Switched itself off: boom", ConfigBroken = true });
+            Assert.Equal("Config file +1 more", tile.Under);
+            Assert.Equal("Faster block check stopped", board.Features.State);
+        }
+
+        [Fact]
+        public void The_sim_speed_low_forgets_readings_older_than_a_minute()
+        {
+            var low = new RecentLow();
+            Assert.Equal(-1f, low.Lowest(0));
+            low.Add(0, 0.5f);
+            low.Add(30, 0.9f);
+            Assert.Equal(0.5f, low.Lowest(30));
+            Assert.Equal(0.9f, low.Lowest(61));
+            Assert.Equal(-1f, low.Lowest(200));
         }
     }
 }

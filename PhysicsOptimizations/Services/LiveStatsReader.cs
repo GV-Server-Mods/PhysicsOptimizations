@@ -18,6 +18,18 @@ namespace PhysicsOptimizer.Services
             if (t != null) ReadTelemetry(s, t);
             if (d != null) ReadDefense(s, d, cfg);
 
+            s.ConfigBroken = plugin.ConfigFileBroken;
+            s.DebugLoggingOn = cfg.EnableDebugLogging;
+            var latest = GridDefender.GetRecentIncidents(1);
+            if (latest.Count > 0) s.LastIncidentTime = latest[0].FormattedTime;
+            if (PhysicsOptimizerPlugin.IsServerOnline)
+            {
+                s.ClangingShips = d?.ActiveClangersCount ?? 0;
+                GridDefender.ClangOffender top = d?.TopOffender;
+                s.TopClanger = top?.DisplayName;
+                s.TopClangerRate = top?.CurrentRate ?? 0;
+            }
+
             if (plugin.ConcealedHold != null)
             {
                 s.HoldStatus = plugin.ConcealedHold.StatusText;

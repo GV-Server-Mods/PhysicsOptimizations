@@ -21,6 +21,9 @@ namespace PhysicsOptimizer.Views
         private int _historyCount;
         private int _historyHead;
 
+        private readonly Services.RecentLow _simSpeedLow = new();
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+
         public PhysicsOptimizerControl()
         {
             InitializeComponent();
@@ -43,7 +46,9 @@ namespace PhysicsOptimizer.Views
                     }
                 }
                 Plugin?.DefenseStats?.NotifyAll();
-                Plugin?.LiveStats.Apply(Services.LiveStatsReader.Read(Plugin));
+                Services.LiveStatsSnapshot stats = Services.LiveStatsReader.Read(Plugin);
+                stats.SimSpeedLow = TrackSimSpeedLow();
+                Plugin?.LiveStats.Apply(stats);
                 Plugin?.CostMeter?.RefreshStatus();
 
                 if (PhysicsOptimizerPlugin.IsServerOnline)
@@ -71,6 +76,15 @@ namespace PhysicsOptimizer.Views
 
             Loaded += (s, e) => _telemetryTimer.Start();
             Unloaded += (s, e) => _telemetryTimer.Stop();
+        }
+
+        private float TrackSimSpeedLow()
+        {
+            double now = _clock.Elapsed.TotalSeconds;
+            if (!PhysicsOptimizerPlugin.IsServerOnline) _simSpeedLow.Clear();
+            else if (PhysicsOptimizerPlugin.GetSimRunState() == Services.SimRunState.Running)
+                _simSpeedLow.Add(now, Plugin?.Telemetry?.ServerSimulationSpeed ?? 1.0f);
+            return _simSpeedLow.Lowest(now);
         }
 
         public PhysicsOptimizerControl(PhysicsOptimizerPlugin plugin) : this()

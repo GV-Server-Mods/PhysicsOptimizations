@@ -98,6 +98,83 @@ namespace PhysicsOptimizer.Services
         }
     }
 
+    /// <summary>One summary tile: a big number over one short line. The full text goes in the tooltip.</summary>
+    public sealed class LiveStatTile : INotifyPropertyChanged
+    {
+        public const string Plain = "#E0E0E0";
+
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        public LiveStatTile(string caption) => Caption = caption;
+
+        public string Caption { get; }
+        public string Value { get; private set; } = LiveStatRow.Unknown;
+        public string Under { get; private set; } = "";
+        public string Color { get; private set; } = Plain;
+        public string Tip { get; private set; }
+
+        public void Set(string value, string under, string color = Plain, string tip = null)
+        {
+            tip = tip ?? under;
+            if (value == Value && under == Under && color == Color && tip == Tip) return;
+            Value = value;
+            Under = under;
+            Color = color;
+            Tip = tip;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        }
+    }
+
+    /// <summary>A fold-away section: what its header says while closed, and the boxes inside it.</summary>
+    public sealed class LiveStatFold : INotifyPropertyChanged
+    {
+        public const string Muted = "#9CA3AF";
+        public const string Warn = "#F59E0B";
+
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        public LiveStatFold(string title, params LiveStatGroup[] groups)
+        {
+            Title = title;
+            Groups = groups;
+        }
+
+        public string Title { get; }
+        public IReadOnlyList<LiveStatGroup> Groups { get; }
+        public string State { get; private set; } = "";
+        public string Color { get; private set; } = Muted;
+
+        public void Set(string state, bool warn = false)
+        {
+            string color = warn ? Warn : Muted;
+            if (state == State && color == Color) return;
+            State = state;
+            Color = color;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        }
+    }
+
+    /// <summary>The lowest sim speed of the last minute, however often the panel polls.</summary>
+    public sealed class RecentLow
+    {
+        private const double WindowSeconds = 60;
+        private readonly Queue<KeyValuePair<double, float>> _samples = new();
+
+        public void Add(double atSeconds, float value) => _samples.Enqueue(new KeyValuePair<double, float>(atSeconds, value));
+
+        public void Clear() => _samples.Clear();
+
+        /// <summary>-1 when nothing was sampled in the last minute.</summary>
+        public float Lowest(double nowSeconds)
+        {
+            while (_samples.Count > 0 && nowSeconds - _samples.Peek().Key > WindowSeconds) _samples.Dequeue();
+            float low = -1f;
+            foreach (var sample in _samples)
+                if (low < 0f || sample.Value < low) low = sample.Value;
+            return low;
+        }
+    }
+
     /// <summary>The concealed craft hold's numbers, taken together with its status line.</summary>
     public sealed class HoldCounts
     {
@@ -111,6 +188,11 @@ namespace PhysicsOptimizer.Services
     {
         public string SimSpeed = LiveStatRow.Unknown;
         public string SimSpeedColor;
+        public float SimSpeedLow = -1f;
+
+        public int ClangingShips = -1, TopClangerRate;
+        public string TopClanger, LastIncidentTime;
+        public bool DebugLoggingOn, ConfigBroken;
 
         public bool GridCountsOn;
         public long DynamicGrids, StaticGrids, SleepingGrids, ForcedAsleep;
@@ -152,7 +234,7 @@ namespace PhysicsOptimizer.Services
     }
 
     /// <summary>
-    /// The Live Telemetry tab's boxes, three to a row. Game-free: <see cref="Apply"/> only turns a snapshot into text.
+    /// The Live Telemetry tab's tiles and fold-away boxes. Game-free: <see cref="Apply"/> only turns a snapshot into text.
     /// A switched-off feature reads [Disabled]; one that is on but not running, or not measured yet, reads —.
     /// </summary>
     public sealed class LiveStatsBoard
@@ -259,6 +341,12 @@ namespace PhysicsOptimizer.Services
         private readonly LiveStatRow _timer = new("Extra triggers dropped", "Extra Trigger Now presses dropped.");
         private readonly LiveStatRow _conversions = new("Conversions allowed", "Server grid conversions allowed.");
 
+        private readonly LiveStatTile _tileSpeed = new("Sim speed");
+        private readonly LiveStatTile _tileClang = new("Clanging ships");
+        private readonly LiveStatTile _tileAwake = new("Awake grids");
+        private readonly LiveStatTile _tileFloating = new("Floating objects");
+        private readonly LiveStatTile _tileAttention = new("Needs attention");
+
         private readonly LiveStatGroup _hold;
         private readonly LiveStatGroup _water;
 
@@ -269,36 +357,35 @@ namespace PhysicsOptimizer.Services
             _water = new LiveStatGroup("🌊 Water Mod", _waterState, _waterWanted, _waterSkipped, _waterHeld, _waterHeldTotal,
                 _waterLarge, _waterHalved, _fastState, _fastChecks, _fastBlocks, _fastCompared, _fastLeft) { KeepsProblemSpace = true };
 
-            Row1 = new[]
-            {
+            Physics = new LiveStatFold("Physics and sleep",
                 new LiveStatGroup("⚡ Havok Health & Sleep", _simSpeed, _gridsDynamic, _gridsStatic, _gridsAsleep, _gridsForced,
                     _oreMerged, _oreRemoved, _floating, _contacts, _raycasts),
                 new LiveStatGroup("🚜 Mobility & Subgrids", _rovers, _roversParked, _wheels, _wheelsAsleep, _joints, _jointsDampened,
                     _toiDiscrete, _toiContinuous, _toiAsleep, _thrusters),
+                new LiveStatGroup("💤 Rigid Body Sleep", _sleepActive, _sleepEvents, _quietState, _quietNow, _quietTotal, _quietDeep, _quietMoving, _quietRescue));
+            Collisions = new LiveStatFold("Collisions and server rules",
                 new LiveStatGroup("🛡️ Collision & Armor Defense", _colEvaluated, _colBlocked, _colShare, _colMissiles, _colArmor,
-                    _colNudged, _colPushes, _colRescues, _colAdminRescues, _colNormals, _colHoles, _colBurned, _colCarved, _colTerrain)
-            };
-            Row2 = new[]
-            {
+                    _colNudged, _colPushes, _colRescues, _colAdminRescues, _colNormals, _colHoles, _colBurned, _colCarved, _colTerrain),
+                new LiveStatGroup("🛡️ Grid Defender Detail", _defAllowed, _defLowSpeed, _defVoxel, _defRamming, _defPiloted),
+                new LiveStatGroup("🛠 Keen Fixes & Server Rules", _palette, _staleMods, _refinery, _timer, _conversions));
+            Features = new LiveStatFold("Concealment, Water Mod, Vanilla Trim",
                 _hold,
                 _water,
-                new LiveStatGroup("💤 Rigid Body Sleep", _sleepActive, _sleepEvents, _quietState, _quietNow, _quietTotal, _quietDeep, _quietMoving, _quietRescue)
-            };
-            Row3 = new[]
-            {
-                new LiveStatGroup("🛡️ Grid Defender Detail", _defAllowed, _defLowSpeed, _defVoxel, _defRamming, _defPiloted),
                 new LiveStatGroup("✂️ Vanilla Trim", _trimPlanetary, _trimItemContracts, _trimGridContracts, _trimRisk, _trimDensity,
-                    _trimEntities, _trimSearches, _trimPulls),
-                new LiveStatGroup("🛠 Keen Fixes & Server Rules", _palette, _staleMods, _refinery, _timer, _conversions)
-            };
+                    _trimEntities, _trimSearches, _trimPulls));
+            Tiles = new[] { _tileSpeed, _tileClang, _tileAwake, _tileFloating, _tileAttention };
         }
 
-        public IReadOnlyList<LiveStatGroup> Row1 { get; }
-        public IReadOnlyList<LiveStatGroup> Row2 { get; }
-        public IReadOnlyList<LiveStatGroup> Row3 { get; }
+        public IReadOnlyList<LiveStatTile> Tiles { get; }
+        public LiveStatFold Physics { get; }
+        public LiveStatFold Collisions { get; }
+        public LiveStatFold Features { get; }
+        public LiveStatFold History { get; } = new LiveStatFold("Trend, incidents and clang culprits");
+        public LiveStatFold Diagnostics { get; } = new LiveStatFold("Diagnostic switches");
 
         public void Apply(LiveStatsSnapshot s)
         {
+            ApplySummary(s);
             ApplyHavok(s);
             ApplyMobility(s);
             ApplyCollisions(s);
@@ -313,6 +400,72 @@ namespace PhysicsOptimizer.Services
             Put(_timer, s.TimerOn, s.TriggersDropped);
             Put(_conversions, s.ConversionOn, s.ConversionsAllowed);
         }
+
+        private void ApplySummary(LiveStatsSnapshot s)
+        {
+            string speed = s.SimSpeed.EndsWith(" TPS", StringComparison.Ordinal) ? s.SimSpeed.Substring(0, s.SimSpeed.Length - 4) : s.SimSpeed;
+            string low = s.SimSpeedLow >= 0 ? s.SimSpeedLow.ToString("F2", CultureInfo.InvariantCulture) : LiveStatRow.Unknown;
+            _tileSpeed.Set(speed, "60 s low: " + low, s.SimSpeedColor ?? LiveStatTile.Plain, "Lowest sim speed this panel saw in the last 60 seconds: " + low);
+
+            if (s.ClangingShips < 0) _tileClang.Set(LiveStatRow.Unknown, "No world yet");
+            else if (s.ClangingShips == 0 || s.TopClanger == null) _tileClang.Set(Count(s.ClangingShips), "None right now");
+            else _tileClang.Set(Count(s.ClangingShips), s.TopClanger + ", " + Count(s.TopClangerRate) + "/s", "#EF4444",
+                $"Worst: {s.TopClanger}, {Count(s.TopClangerRate)} clangs a second.");
+
+            bool noWorld = s.ClangingShips < 0;
+            long awake = Math.Max(0, s.DynamicGrids - s.SleepingGrids);
+            if (!s.GridCountsOn) _tileAwake.Set(OffState, "Sleep is off");
+            else if (noWorld) _tileAwake.Set(LiveStatRow.Unknown, "No world yet");
+            else _tileAwake.Set(Count(awake), Count(s.SleepingGrids) + " asleep");
+
+            if (s.OreOn && noWorld) _tileFloating.Set(LiveStatRow.Unknown, "No world yet");
+            else if (s.OreOn) _tileFloating.Set(s.FloatingObjects >= 0 ? Count(s.FloatingObjects) : LiveStatRow.Unknown, Count(s.OreRemoved) + " merged", tip: "Ore items removed by merging since load: " + Count(s.OreRemoved));
+            else _tileFloating.Set(OffState, "Ore merging is off");
+
+            List<Attention> features = StoppedFeatures(s);
+            var all = new List<Attention>(features);
+            if (s.ConfigBroken)
+                all.Insert(0, new Attention("Config file", "Config file is broken", "The config file is broken, so settings are locked. Fix it, then run !phys reload."));
+            if (all.Count == 0) _tileAttention.Set("0", "Nothing to fix", "#4CAF50");
+            else _tileAttention.Set(Count(all.Count), all[0].Short + More(all.Count), LiveStatFold.Warn, string.Join("\n", all.ConvertAll(a => a.Reason)));
+
+            Physics.Set(!s.GridCountsOn ? "Rigid body sleep off" : noWorld ? "No world yet" : $"{Count(s.SleepingGrids)} asleep, {Count(awake)} awake");
+            Collisions.Set(s.DefenderOn ? Count(s.VoxelCrashesBlocked) + " terrain crashes blocked" : "Grid Defender off");
+            if (features.Count > 0) Features.Set(features[0].Title + More(features.Count), warn: true);
+            else Features.Set(ShortState(s.HoldStatus) == ActiveState && s.Hold != null ? Count(s.Hold.Held) + " craft held" : "No problems");
+            History.Set(s.LastIncidentTime == null ? "No incidents yet" : "Last: " + s.LastIncidentTime);
+            Diagnostics.Set(s.DebugLoggingOn ? "Debug logging on" : "Debug logging off");
+        }
+
+        private readonly struct Attention
+        {
+            public Attention(string shortName, string title, string reason)
+            {
+                Short = shortName;
+                Title = title;
+                Reason = reason;
+            }
+
+            public readonly string Short, Title, Reason;
+        }
+
+        /// <summary>Switched-on features that are not doing their job.</summary>
+        private static List<Attention> StoppedFeatures(LiveStatsSnapshot s)
+        {
+            var list = new List<Attention>(3);
+            if (ShortState(s.HoldStatus) == NotRunning)
+                list.Add(new Attention("Concealment", "Concealed hold not running", s.HoldStatus));
+            string water = ShortState(s.WaterStatus);
+            if (water == NotRunning)
+                list.Add(new Attention("Water Mod", "Water Mod not running", s.WaterStatus));
+            else if (s.WaterFastOn && water == ActiveState && !s.FastStatus.StartsWith("Active", StringComparison.Ordinal))
+                list.Add(new Attention("Block check", "Faster block check stopped", s.FastStatus));
+            return list;
+        }
+
+        private static string More(int count) => count > 1 ? $" +{count - 1} more" : "";
+
+        private static string Count(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
 
         private void ApplyHavok(LiveStatsSnapshot s)
         {
