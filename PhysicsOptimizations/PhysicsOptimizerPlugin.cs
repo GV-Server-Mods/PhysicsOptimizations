@@ -91,6 +91,7 @@ namespace PhysicsOptimizer
         public TreePhysicsOptimizer TreePhysicsOptimizer { get; private set; }
         public VanillaTrim VanillaTrim { get; private set; }
         public WaterTrim WaterTrim { get; private set; }
+        public ConcealedHold ConcealedHold { get; private set; }
         public CostMeter CostMeter { get; private set; }
 
         private readonly List<IPhysicsOptimizer> _optimizers = [];
@@ -189,6 +190,7 @@ namespace PhysicsOptimizer
             TreePhysicsOptimizer = new TreePhysicsOptimizer();
             VanillaTrim = new VanillaTrim();
             WaterTrim = new WaterTrim();
+            ConcealedHold = new ConcealedHold();
 
             _optimizers.Add(WheelOptimizer);
             _optimizers.Add(RigidBodySleep);
@@ -199,6 +201,7 @@ namespace PhysicsOptimizer
             _optimizers.Add(TreePhysicsOptimizer);
             _optimizers.Add(VanillaTrim);
             _optimizers.Add(WaterTrim);
+            _optimizers.Add(ConcealedHold);
 
             foreach (var optimizer in _optimizers)
             {
@@ -228,6 +231,7 @@ namespace PhysicsOptimizer
                     SleepWakeTracer.Init(patchManager);
                     CostMeter.Init(patchManager);
                     WaterTrim.Init(patchManager);
+                    Modules.ConcealedHold.Init(patchManager);
 
                     patchManager.Commit();
                     Log.Info(LogSource, "All patches successfully registered with Torch PatchManager.");
@@ -290,6 +294,7 @@ namespace PhysicsOptimizer
             RigidBodySleep?.Update(_frameCounter);
             AdaptiveCollision?.Update(_frameCounter);
             WaterTrim?.Update(_frameCounter);
+            ConcealedHold?.Update(_frameCounter);
 
             if (Config == null || !Config.Enabled)
             {
@@ -425,11 +430,18 @@ namespace PhysicsOptimizer
             {
                 CostMeter?.StopNow("the world was unloaded");
                 WaterTrim?.OnWorldUnloading();
+                ConcealedHold?.OnWorldUnloading();
+            }
+
+            if (newState == TorchSessionState.Loaded)
+            {
+                ConcealedHold?.OnWorldLoaded();
             }
 
             // Torch raises Loading after Keen has already registered session components, so reset on Unloaded instead.
             if (newState == TorchSessionState.Unloaded)
             {
+                ConcealedHold?.OnWorldUnloaded();
                 Modules.VanillaTrim.ResetSessionStatus();
             }
 

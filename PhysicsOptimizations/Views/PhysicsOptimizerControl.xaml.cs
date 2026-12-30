@@ -44,6 +44,7 @@ namespace PhysicsOptimizer.Views
                 Plugin?.DefenseStats?.NotifyAll();
                 Plugin?.VanillaTrim?.RefreshStatus();
                 Plugin?.WaterTrim?.RefreshStatus();
+                Plugin?.ConcealedHold?.RefreshStatus();
                 Plugin?.CostMeter?.RefreshStatus();
 
                 if (PhysicsOptimizerPlugin.IsServerOnline)

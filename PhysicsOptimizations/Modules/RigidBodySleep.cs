@@ -159,6 +159,12 @@ namespace PhysicsOptimizer.Modules
                             continue;
                         }
 
+                        // Concealed and held where it was: the hold puts it to sleep and wakes it on reveal
+                        if (ConcealedHold.IsHeld(grid.EntityId))
+                        {
+                            continue;
+                        }
+
                         // Check if grid is unpiloted and at rest
                         bool isPiloted = IsGridPiloted(grid);
                         bool isSupported = IsGridSafelySupportedOrNotInGravity(grid);
@@ -386,6 +392,15 @@ namespace PhysicsOptimizer.Modules
             return true;
         }
 
+        /// <summary>The concealed craft hold took the grid over: start afresh after it lets go.</summary>
+        public void Forget(long gridEntityId)
+        {
+            if (_trackers.TryRemove(gridEntityId, out var tracker))
+            {
+                DetachWakeProbe(tracker);
+            }
+        }
+
         public bool IsGridSleeping(long gridEntityId)
         {
             return _trackers.TryGetValue(gridEntityId, out var tracker) && tracker.IsForcedSleep;
@@ -515,6 +530,8 @@ namespace PhysicsOptimizer.Modules
             // Feature disabled: we must not wake grids; WheelOptimizer has its own wake path.
             if (!IsEnabled) return;
             if (grid?.Physics?.RigidBody == null || grid.MarkedForClose || grid.Closed) return;
+            // A held craft stays asleep until Concealment reveals it
+            if (ConcealedHold.IsHeld(grid.EntityId)) return;
 
             bool wasForcedSleep = _trackers.TryGetValue(grid.EntityId, out var tracker) && tracker.IsForcedSleep;
             if (tracker != null)
@@ -560,6 +577,7 @@ namespace PhysicsOptimizer.Modules
                     {
                         if (!IsGridPiloted(grid) && !GridDefender.HadRecentVoxelContact(grid.EntityId) && grid.Physics.RigidBody.IsActive
                             && !GridDefender.IsWheelSubgrid(grid, out _) // wheels follow the chassis island
+                            && !ConcealedHold.IsHeld(grid.EntityId)
                             && IsGridSafelySupportedOrNotInGravity(grid) && _support.IsHeldUp(grid))
                         {
                             ForceDeactivate(grid);
@@ -739,6 +757,8 @@ namespace PhysicsOptimizer.Modules
             if (grid == null || grid.MarkedForClose || grid.Closed) return;
 
             PlayerRescueService.RecordGridDamage(grid.EntityId);
+            // A held craft that is hit is revealed rather than woken where it hangs
+            ConcealedHold.OnDamaged(grid.EntityId);
 
             var plugin = PhysicsOptimizerPlugin.Instance;
             if (plugin?.Config != null && plugin.Config.Enabled && plugin.Config.EnablePhysicsOptimizations)

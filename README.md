@@ -72,6 +72,7 @@ All patches are registered through **Torch PatchManager** (`PatchContext.GetPatt
 | **Fix Rules** | [`Modules/GameFixRules.cs`](PhysicsOptimizations/Modules/GameFixRules.cs) | Game-free decisions for both, unit tested in [`PhysicsOptimizations.Tests`](PhysicsOptimizations.Tests) (`dotnet test`). |
 | **Server Costs** | [`Modules/CostMeter.cs`](PhysicsOptimizations/Modules/CostMeter.cs) | Starts, ends and saves a measurement (System 18). [`CostHooks.cs`](PhysicsOptimizations/Modules/CostHooks.cs) and [`WaterModHooks.cs`](PhysicsOptimizations/Modules/WaterModHooks.cs) hold the on-demand patches, [`CostRun.cs`](PhysicsOptimizations/Modules/CostRun.cs) collects. |
 | **Server Costs Rules** | [`Modules/CostReport.cs`](PhysicsOptimizations/Modules/CostReport.cs) | Game-free and unit tested: the report text, the nested stopwatch ([`CostTally.cs`](PhysicsOptimizations/Modules/CostTally.cs)), and reading Water Mod's block checks ([`WaterCheckRules.cs`](PhysicsOptimizations/Modules/WaterCheckRules.cs)). |
+| **Concealed Craft Hold** | [`Modules/ConcealedHold.cs`](PhysicsOptimizations/Modules/ConcealedHold.cs) | Holds craft that Concealment conceals and gives back their motion on reveal (System 20). Its game-free, unit tested rules and ledger are in [`ConcealedHoldRules.cs`](PhysicsOptimizations/Modules/ConcealedHoldRules.cs). |
 | **Water Mod** | [`Modules/WaterTrim.cs`](PhysicsOptimizations/Modules/WaterTrim.cs) | Station block check limit, dry land skip, ship damage check limit and half rate for large ships (System 19). [`WaterFastCheck.cs`](PhysicsOptimizations/Modules/WaterFastCheck.cs) does the block check itself, with the game-free, unit tested sea depth in [`WaterSea.cs`](PhysicsOptimizations/Modules/WaterSea.cs) and [`WaveNoise.cs`](PhysicsOptimizations/Modules/WaveNoise.cs). [`WaterTrimRules.cs`](PhysicsOptimizations/Modules/WaterTrimRules.cs) holds the game-free, unit tested schedules and height rule, [`WaterModCode.cs`](PhysicsOptimizations/Modules/WaterModCode.cs) recognizes the Water Mod version. |
 | **Logging Facade** | [`Utils/Log.cs`](PhysicsOptimizations/Utils/Log.cs) | Centralized logging facade with standard `[{tag}] message` formatting. |
 | **Patch Conflict Audit** | [`Utils/PatchConflictAudit.cs`](PhysicsOptimizations/Utils/PatchConflictAudit.cs) | One-shot first-tick audit of all 13 targets: checks Torch PatchManager rewrite patterns for foreign detours and raw-Harmony patch ownership. Also warns at registration when a target is so small (16 bytes of IL or less, not virtual) that the runtime copies it into its callers, where a patch never runs. |
@@ -400,6 +401,31 @@ Cuts the time Water Mod (Workshop 2200451495) spends on grids that its physics c
 
 All switches are live, and Water Mod is back to its own timing within 15 ticks of switching off. `!phys status` and the settings tab have a line for each ship switch and for the faster block check. Server Costs shows how many updates were skipped, how many ship checks were put off, and what the rest cost.
 
+### 🧊 System 20: Concealed Craft Hold
+*Files: `Modules/ConcealedHold.cs`, game-free rules in `Modules/ConcealedHoldRules.cs`*
+
+Concealment (TorchAPI) stops the block logic of grids far from players, but Havok keeps moving them: a hovering ship loses its thrusters and falls, a ship in flight coasts on. With `EnableConcealedHold` on (off by default), the plugin holds each concealed craft where it was, in the air, in space, afloat or on the ground.
+
+* **On conceal**: right after Concealment conceals a group, the plugin notes each grid's speed and spin, stops it, turns its gravity off and puts its body to sleep. Every ship grid of the group is held, so rotor heads, pistons, wheels and docked ships stay together. Groups already concealed when the hold starts are held at once, and one Concealment conceals in the tick the hold starts is held as soon as Concealment lists it, a few ticks later.
+* **On reveal**: just before Concealment reveals the group, each grid gets its gravity back and the speed and spin it had, in the same tick. A hovering ship picks up where it was; a falling one keeps falling.
+* **Groups on a station** are left alone: a group with any station grid in it (joined by connector, landing gear, rotor or piston) is anchored by the station and is not held. A held grid that becomes a station is let go within a second with its gravity back, so it falls again once it is a ship; the rest of its group is let go at rest.
+* **Woken craft**: a collision or a physics change can wake a held body. The plugin stops it and puts it back to sleep within a second, so a held craft can be nudged but never drops.
+* **Damage**: a hit on a held craft asks Concealment to reveal its group in the same tick, then once a second, up to 10 times. If Concealment does not, the craft stays held; a hit 10 seconds after the last request asks again.
+* **Other systems skip held craft**: Rigid Body Sleep, the Subgrid Stabilizer (sync and utility mask), Adaptive Collision, parked rover sleep, Push-Apart and Water Mod's checks leave them alone, and the self-rescue push refuses them.
+* **Pushes**: every push the game or a mod puts on a held grid through the game's `AddForce` is dropped, so nothing moves it: not Water Mod's lift and drag, not thrusters. A held ship afloat neither rises nor drifts. On reveal it is back in the water where it was, so Water Mod's lift there is what held it up before.
+* **Water Mod**: with Water Mod 3.25, the version this plugin knows, its update is skipped for held grids as well, which saves its block checks and crush damage. Any other version still runs on held craft, but none of its pushes reach them, so craft afloat are held too. The status line says which of the two is happening.
+* **Letting go**: turning off the switch, `EnablePhysicsOptimizations` or `Enabled`, unloading the plugin, or an error in the hold gives every held craft its gravity and speed back at once, on the game thread. A grid that loses its concealment some other way is let go within a second, and a grid the hold cannot handle is let go on its own.
+* **World unload**: craft stay held while the world unloads, so the save the server makes then (`RestartSave`) lists them; the patches come off once the world is closed. A world that keeps running 5 seconds after Torch said it unloads gets its craft back.
+* **Save and restart**: every save lists the held grids, with the speed and spin each had and where it was, in the world's own checkpoint (`Sandbox.sbc`, script variable `PhysicsOptimizer.ConcealedHold`), stamped with the save's game time. Only the game's own saves carry it: the world a joining player downloads never does, so players cannot read where concealed craft are. The list is added after every mod's SaveData has run, so the variables mods write there are saved as usual. The grids themselves are saved standing still, and gravity is never saved. When the world loads, the hold starts 10 ticks in and holds those grids again where they are, before they have fallen more than about 15 cm. They are not concealed yet: Concealment waits 30 seconds after a server start. Once it conceals them they are held as usual and get their old speed back on reveal. Until then they are checked 6 times a second, and the whole craft (every grid joined to it) is let go together, with its gravity:
+  * with its old speed when a player's conceal-distance sphere touches it (as Concealment judges it), it is hit, Concealment is switched off, or Concealment has not concealed it 30 seconds, one conceal interval and 10 seconds after the load;
+  * at rest when it has moved more than half a metre (an admin moved it) or gained or lost blocks, since that speed is no longer its own;
+  * as usual when the switch is turned off.
+
+  A craft is held from the save only when every grid joined to it is still a ship with the same blocks within half a metre of where the save had it, Concealment's own rules would conceal it (no working refinery, pirates or keep-alive), the save's game time is that of the loaded world (a list left by an older save, or by a world saved without the plugin, is ignored), and Concealment is installed and on. A switch turned on later in the world holds nothing from the save. A crash without a clean save loads the last completed save, whose list matches its own grids. A world loaded without the plugin ignores the list, and its craft load with normal gravity.
+* **Without Concealment** the switch does nothing and the status line says so.
+
+The plugin patches two of Concealment's own methods (`ConcealGroup.Conceal`, suffix; `ConcealGroup.Reveal`, prefix), the game's `MyPhysicsBody.AddForce` and `MyCubeGrid.UpdateGravity` (prefixes), and with Water Mod 3.25 its `WaterPhysicsComponentGrid.UpdateAfter1` (prefix), only while the hold runs. With nothing held each costs one read per call, with craft held one lookup (`AddForce` on grids only). A Harmony patch on `AddForce` by another plugin stops the hold with a status line rather than being switched off, and one on `UpdateGravity` turns off only the hold from the save; they are not among the 28 targets of section 4. `!phys status` and the settings tab show how many craft are held, and `!phys stats` has a line for them.
+
 ---
 
 ## 6. In-Game & Console Admin Commands (`!phys`)
@@ -462,6 +488,7 @@ All commands require `Admin` permission level (`MyPromoteLevel.Admin`) and work 
 | `waterships` | Water Mod ship damage check limit (`EnableWaterShipDamageLimit`). |
 | `waterhalfrate` | Water Mod half rate for large ships (`EnableWaterHalfRateShips`). |
 | `waterfastcheck` | Water Mod faster block check (`EnableWaterFastCheck`). |
+| `concealhold` (`hold`) | Concealed craft hold (`EnableConcealedHold`). Off gives every held craft its gravity and speed back. |
 
 ---
 
@@ -504,6 +531,7 @@ Configuration persists to `Instance\PhysicsOptimizer.cfg` under the Torch server
 | `SleepLinearVelocityThreshold` | `float` | `0.05` | Linear velocity (m/s) below which a grid is sleep-eligible. |
 | `SleepAngularVelocityThreshold` | `float` | `0.01` | Angular velocity (rad/s) below which a grid is sleep-eligible. |
 | `IdleSecondsBeforeSleep` | `int` | `3` | Motionless seconds required before deactivating grid physics. |
+| `EnableConcealedHold` | `bool` | `false` | Holds every craft Concealment conceals where it was, and gives back its gravity and speed on reveal (System 20). Needs the Concealment plugin. |
 
 ### Module 3: Ore Merge
 | Setting | Type | Default | Description |
@@ -623,7 +651,7 @@ Players are told about the Trigger Now limit in a written note only, with no in-
 The Torch server window hosts the plugin's management UI across 5 tabs:
 
 ### Tab 1: Physics Optimizations
-Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrical wheel well collision filtering, parked rover suspension sleeping), Rigid Body Sleep (linear/angular velocity thresholds, idle countdown), Ore Merge (proximity radius, interval tick rate, floating object density), Subgrid Stabilizer (joint angular velocity threshold, motionless frame window, small utility subgrid collision masking), Adaptive Collision (discrete demotion / continuous promotion speed thresholds, grid-size overrides, terrain altitude floor, dynamic grid proximity bubbles), Thruster Clearance, and Water Mod (station checks, dry land skip, ship damage limit, half rate for large ships, faster block check, status lines).
+Every optimizer module shares this consolidated tab: Wheel Optimizer (symmetrical wheel well collision filtering, parked rover suspension sleeping), Rigid Body Sleep (linear/angular velocity thresholds, idle countdown), Concealed Craft Hold (switch and status line), Ore Merge (proximity radius, interval tick rate, floating object density), Subgrid Stabilizer (joint angular velocity threshold, motionless frame window, small utility subgrid collision masking), Adaptive Collision (discrete demotion / continuous promotion speed thresholds, grid-size overrides, terrain altitude floor, dynamic grid proximity bubbles), Thruster Clearance, and Water Mod (station checks, dry land skip, ship damage limit, half rate for large ships, faster block check, status lines).
 
 ### Tab 2: Grid Defender
 Comprehensive defense controls: collision speed floor/ceiling, structural protection checkboxes (ramming, voxels, stations, subgrids, debris), voxel normal force arbitrator, PMW missile sizing and velocity gating, layered armor occlusion, anti-clang vibration arrest, push-apart separation, vehicle self-rescue, server grid conversion, and voxel cutout suppression.
@@ -747,7 +775,7 @@ The faster block check has a second fingerprint, `WaterModCode.KnownFastCheckFin
 
 ### Compatibility: Concealment (TorchAPI / Bishbash777)
 
-Audited against the plugin's full source (Bishbash777's repo verified byte-identical to upstream `TorchAPI/Concealment` master, including the SE 207 `MyEntityComponentUpdater` fix, PR #35). Verified **zero patch overlap and zero state-domain overlap**:
+Audited against the plugin's full source (Bishbash777's repo verified byte-identical to upstream `TorchAPI/Concealment` master, including the SE 207 `MyEntityComponentUpdater` fix, PR #35). With the Concealed Craft Hold off (the default), verified **zero patch overlap and zero state-domain overlap**; the hold's own contact points are listed after the interplay list:
 
 * **Engine**: pure Torch PatchManager in its own context, and **no Harmony** (`packages.config` = NLog only; no `0Harmony` reference in the csproj). No two-rewriter scenario exists.
 * **Their patch surface**: a single update-skip prefix, `PrefixUpdate(MyEntity __instance)`, registered on the per-entity update dispatch path (`MyEntityComponentUpdater.*` / `MyEntity` update family). Its signature cannot bind to any of our 13 targets, and none of our targets could serve their purpose.
@@ -758,10 +786,11 @@ Audited against the plugin's full source (Bishbash777's repo verified byte-ident
   * **Wheel / Subgrid filters** (`HavokCollisionSystemID`, velocity sync): untouched by them.
   * **Ore merge (System 3)**: they never conceal `MyFloatingObject` (grid groups + characters only), so our `Close()` has nothing to race.
   * **`MyEntities.OnEntityAdd/Remove`** (our tracker eviction) never fires on conceal/reveal - concealment only flips update registration, so our trackers stay valid for the grid's full life.
+* **Concealed Craft Hold (System 20), when on**: suffixes `ConcealGroup.Conceal(Action<MyEntity>)` and prefixes `ConcealGroup.Reveal(MyEntityComponentUpdater)`, Concealment's own methods, not the update-dispatch family. It reads `ConcealGroup.Grids` and `IsConcealed`, the plugin's `ConcealedGroups`, and the `EntityFlags` bit 4 Concealment sets (the game uses no bit 4); it calls the public `RevealGroup` after a hit. It finds the plugin through Torch's plugin list, falling back to `DynamicConcealmentManager._pluginRef`, and takes `ConcealGroup` from that plugin's own assembly, so an older copy left by a plugin reload is never used. A missing member stops the hold with a status line, never Concealment. Re-check these names when Concealment updates.
 
 **Known composed behaviors (support triage, not bugs)**:
 
-1. *"My base was frozen when I came back"*: if the Sleep Manager deactivated a body while Concealment had the grid hidden, `Reveal()` does not wake Havok bodies (correct Keen/Havok semantics). Wake paths: physical contact, any damage (`GridDamageWakePatch` fires even beyond reveal distance, e.g. SRBM bombardment), cockpit input (`CockpitInputWakePatch`), gear-lock changes.
+1. *"My base was frozen when I came back"*: if the Sleep Manager deactivated a body while Concealment had the grid hidden, `Reveal()` does not wake Havok bodies (correct Keen/Havok semantics). Wake paths: physical contact, any damage (`GridDamageWakePatch` fires even beyond reveal distance, e.g. SRBM bombardment), cockpit input (`CockpitInputWakePatch`), gear-lock changes. With the Concealed Craft Hold on, a held craft is woken on reveal by design.
 2. **Concealed NPC convoys pause far from players** - Concealment's intended far-field design, same category as the `EnableSelectivePhysicsUpdates` graveyard entry above. Keep `EnableSelectivePhysicsUpdates` FALSE; Concealment (far-field logic pause) + our Sleep Manager (near-field body sleep) achieve the CPU win without Keen's broken implementation.
 
 **Hard rules** (keep this audit true):
