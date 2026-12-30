@@ -47,7 +47,7 @@ namespace PhysicsOptimizer.Modules
     /// </summary>
     public static class SleepContactRules
     {
-        /// <summary>The old rule: any terrain contact this recent keeps a grid awake.</summary>
+        /// <summary>The old rule: after terrain contact this recent the plugin does not put a grid to sleep.</summary>
         public const ulong AnyContactFrames = 30;
 
         /// <summary>Deep or moving contact this recent keeps a grid awake: a whole sleep check apart, so none slips between two.</summary>

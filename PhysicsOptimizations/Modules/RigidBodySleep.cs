@@ -82,7 +82,7 @@ namespace PhysicsOptimizer.Modules
                 var cfg = _plugin?.Config;
                 if (cfg == null) return "Not running.";
                 if (!IsEnabled) return "Rigid Body Sleep is off.";
-                if (!cfg.EnableQuietTerrainSleep) return "Off: any terrain contact keeps a grid awake.";
+                if (!cfg.EnableQuietTerrainSleep) return "Off: the plugin never sleeps a grid touching terrain (Havok still sleeps a truly still one).";
                 return string.Format(System.Globalization.CultureInfo.InvariantCulture,
                     "{0:N0} asleep on terrain now ({1:N0} since load). Kept awake: {2:N0} pressed deep, {3:N0} grinding or bouncing, {4:N0} clanging or being pushed apart.",
                     AsleepOnTerrain, _quietTerrainSleepsTotal, KeptAwakeDeep, KeptAwakeMoving, KeptAwakeRescue);

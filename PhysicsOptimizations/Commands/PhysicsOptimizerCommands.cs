@@ -404,7 +404,7 @@ namespace PhysicsOptimizer.Commands
                 case "quietterrain":
                 case "quietsleep":
                     cfg.EnableQuietTerrainSleep = !cfg.EnableQuietTerrainSleep;
-                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Quiet terrain sleep is now {0} ({1}).", cfg.EnableQuietTerrainSleep ? "ENABLED" : "DISABLED", cfg.EnableQuietTerrainSleep ? "craft resting on terrain may sleep; deep or moving contact keeps them awake" : "any terrain contact keeps a grid awake");
+                    stateMsg = string.Format(CultureInfo.InvariantCulture, "Quiet terrain sleep is now {0} ({1}).", cfg.EnableQuietTerrainSleep ? "ENABLED" : "DISABLED", cfg.EnableQuietTerrainSleep ? "grids that jitter on terrain may sleep; deep or moving contact keeps them awake" : "the plugin never sleeps a grid touching terrain; Havok still sleeps a truly still one");
                     break;
                 case "trim":
                 case "vanillatrim":
