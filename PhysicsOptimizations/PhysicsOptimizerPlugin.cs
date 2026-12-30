@@ -178,7 +178,7 @@ namespace PhysicsOptimizer
                 sessionMgr.SessionStateChanged += OnSessionStateChanged;
             }
 
-            Log.Info(LogSource, "Plugin v2.5.0 initialized successfully. Unified Havok engine is ACTIVE.");
+            Log.Info(LogSource, "Plugin v2.6.0 initialized successfully. Unified Havok engine is ACTIVE.");
         }
 
         private void InitializeOptimizers()
