@@ -104,10 +104,10 @@ namespace PhysicsOptimizer.Tests
         }
 
         [Fact]
-        public void Quiet_terrain_sleep_off_says_what_keeps_grids_awake()
+        public void Quiet_terrain_sleep_off_says_what_still_sleeps()
         {
             var board = Board(new LiveStatsSnapshot { SleepOn = true, ActiveBodies = 12, AsleepOnTerrain = 4 });
-            Assert.StartsWith("Off:", Value(board, "Rigid Body Sleep", "Quiet terrain sleep"));
+            Assert.Equal("Off: the plugin never sleeps a grid touching terrain (Havok still sleeps a truly still one)", Value(board, "Rigid Body Sleep", "Quiet terrain sleep"));
             Assert.Equal("12", Value(board, "Rigid Body Sleep", "Active rigid bodies"));
             Assert.Equal(LiveStatRow.Disabled, Value(board, "Rigid Body Sleep", "Asleep on terrain now"));
         }

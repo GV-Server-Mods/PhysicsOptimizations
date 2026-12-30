@@ -191,7 +191,7 @@ namespace PhysicsOptimizer.Services
             Put(_sleepActive, s.SleepOn, s.ActiveBodies);
             Put(_sleepEvents, s.SleepOn, s.SleepEvents);
             bool quiet = s.SleepOn && s.QuietRuleOn;
-            _quietState.Set(!s.SleepOn ? LiveStatRow.Disabled : s.QuietRuleOn ? "On" : "Off: any terrain contact keeps a grid awake");
+            _quietState.Set(!s.SleepOn ? LiveStatRow.Disabled : s.QuietRuleOn ? "On" : "Off: the plugin never sleeps a grid touching terrain (Havok still sleeps a truly still one)");
             Put(_quietNow, quiet, s.AsleepOnTerrain);
             Put(_quietTotal, quiet, s.QuietSleeps);
             Put(_quietDeep, quiet, s.KeptDeep);
