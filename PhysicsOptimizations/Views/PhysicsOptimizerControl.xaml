@@ -1934,7 +1934,7 @@
                                                                                                                    Width="165"
                                                                                                                    Style="{StaticResource OneLineText}"/>
                                                                                                 </StackPanel>
-                                                                                                <TextBlock Text="Past 60s"
+                                                                                                <TextBlock x:Name="GraphSpanText"
                                                                                                            FontSize="10"
                                                                                                            Foreground="#6B7280"
                                                                                                            DockPanel.Dock="Right"/>
@@ -2010,7 +2010,7 @@
                                                                                   Margin="0,0,0,12">
                                                                                 <Grid Height="262">
                                                                                         <TextBlock Text="No physics incidents recorded yet this session." Foreground="#9CA3AF" FontStyle="Italic" Margin="4,2" VerticalAlignment="Top" Style="{x:Null}" Visibility="{Binding DefenseStats.RecentIncidents, Converter={StaticResource EmptyColToVis}}"/>
-                                                                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PreviewMouseWheel="InnerList_OnPreviewMouseWheel">
                                                                                                 <ItemsControl ItemsSource="{Binding DefenseStats.RecentIncidents}" Focusable="False">
                                                                                                         <ItemsControl.ItemTemplate>
                                                                                                                 <DataTemplate>
@@ -2052,7 +2052,7 @@
                                                                                 </GroupBox.Header>
                                                                                 <Grid Height="324">
                                                                                         <TextBlock Text="No clanging constructs recorded in this session." Foreground="#9CA3AF" FontStyle="Italic" Margin="6,4" VerticalAlignment="Top" Visibility="{Binding DefenseStats.SessionTopClangers, Converter={StaticResource EmptyColToVis}}"/>
-                                                                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PreviewMouseWheel="InnerList_OnPreviewMouseWheel">
                                                                                                 <ItemsControl ItemsSource="{Binding DefenseStats.SessionTopClangers}" Focusable="False">
                                                                                                         <!-- Holds the scroll bar's width while there is no bar, so an entry never changes width -->
                                                                                                         <ItemsControl.Style>

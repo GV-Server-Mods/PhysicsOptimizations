@@ -689,7 +689,7 @@ The contact rate is measured by the console telemetry heartbeat, so it updates o
 Below the status banner are five equal tiles, updating at the UI rate (default 500 ms): **Sim speed** (with the lowest of the last 60 seconds), **Clanging ships** (with the worst one), **Awake grids**, **Floating objects**, and **Needs attention**, which counts a broken config file and switched-on features that are not running.
 
 The detail sits in five fold-away sections. The first starts open and the other four start closed. Each shows its state on its header and stays as you left it while values refresh:
-- **Trend, incidents and clang culprits**: the sim speed, contact and clang graph (the last 60 readings), the incident ticker and the Wall of Clang.
+- **Trend, incidents and clang culprits**: the sim speed, contact and clang graph (the last 60 readings, 30 seconds at the default rate), the incident ticker and the Wall of Clang.
 - **Physics and sleep**: Havok Health & Sleep, Mobility & Subgrids, Rigid Body Sleep (quiet terrain sleep included).
 - **Collisions and server rules**: Collision & Armor Defense, Grid Defender Detail, Keen Fixes & Server Rules.
 - **Concealment, Water Mod, Vanilla Trim**: one box each.

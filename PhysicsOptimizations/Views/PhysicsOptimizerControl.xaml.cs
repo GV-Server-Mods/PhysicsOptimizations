@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using PhysicsOptimizer.Utils;
@@ -13,7 +14,7 @@ namespace PhysicsOptimizer.Views
         private PhysicsOptimizerPlugin Plugin { get; }
         private readonly DispatcherTimer _telemetryTimer;
 
-        // 60-Second Rolling Graph Circular Buffers
+        // Rolling graph circular buffers: one reading per refresh
         private const int HistorySamples = 60;
         private readonly float[] _simSpeedHistory = new float[HistorySamples];
         private readonly double[] _contactRateHistory = new double[HistorySamples];
@@ -43,6 +44,9 @@ namespace PhysicsOptimizer.Views
                     if (targetMs > 0 && Math.Abs(_telemetryTimer.Interval.TotalMilliseconds - targetMs) > 10)
                     {
                         _telemetryTimer.Interval = TimeSpan.FromMilliseconds(targetMs);
+                        // Readings taken at the old rate would not match the span shown
+                        ClearHistory();
+                        ShowGraphSpan();
                     }
                 }
                 Plugin?.DefenseStats?.NotifyAll();
@@ -64,13 +68,7 @@ namespace PhysicsOptimizer.Views
                 }
                 else if (_historyCount > 0)
                 {
-                    _historyCount = 0;
-                    _historyHead = 0;
-                    if (SimSpeedPolyline != null) SimSpeedPolyline.Points = null;
-                    if (ContactLoadPolyline != null) ContactLoadPolyline.Points = null;
-                    if (ClangSpikesPolyline != null) ClangSpikesPolyline.Points = null;
-                    if (ContactLoadLegendText != null) ContactLoadLegendText.Text = "Contact Load";
-                    if (ClangSpikesLegendText != null) ClangSpikesLegendText.Text = "Clang Spikes";
+                    ClearHistory();
                 }
             };
 
@@ -91,6 +89,9 @@ namespace PhysicsOptimizer.Views
         {
             Plugin = plugin;
             DataContext = plugin;
+            int intervalMs = plugin.Config?.UiRefreshIntervalMs ?? 0;
+            if (intervalMs > 0) _telemetryTimer.Interval = TimeSpan.FromMilliseconds(intervalMs);
+            ShowGraphSpan();
             plugin.LiveStats.Apply(Services.LiveStatsReader.Read(plugin));
         }
 
@@ -357,7 +358,31 @@ namespace PhysicsOptimizer.Views
             MessageBox.Show("Clanger GPS marker(s) copied to clipboard!\n\n" + sb.ToString(), "Clangers GPS", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
-        #region 60-Second Real-Time Graph
+        #region Real-Time Graph
+
+        private void ShowGraphSpan() =>
+            GraphSpanText.Text = Services.LiveStatsBoard.GraphSpan(HistorySamples, _telemetryTimer.Interval.TotalMilliseconds);
+
+        private void ClearHistory()
+        {
+            _historyCount = 0;
+            _historyHead = 0;
+            if (SimSpeedPolyline != null) SimSpeedPolyline.Points = null;
+            if (ContactLoadPolyline != null) ContactLoadPolyline.Points = null;
+            if (ClangSpikesPolyline != null) ClangSpikesPolyline.Points = null;
+            if (ContactLoadLegendText != null) ContactLoadLegendText.Text = "Contact Load";
+            if (ClangSpikesLegendText != null) ClangSpikesLegendText.Text = "Clang Spikes";
+        }
+
+        // A list with nothing left to scroll that way passes the wheel on to the tab
+        private void InnerList_OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            var list = (ScrollViewer)sender;
+            bool canScroll = e.Delta > 0 ? list.VerticalOffset > 0.5 : list.VerticalOffset < list.ScrollableHeight - 0.5;
+            if (canScroll || e.Handled || !(list.Parent is UIElement outside)) return;
+            e.Handled = true;
+            outside.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = UIElement.MouseWheelEvent, Source = list });
+        }
 
         private void AddHistorySample(float simSpeed, double contactRate, int clangRate)
         {

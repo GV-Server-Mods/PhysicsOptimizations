@@ -618,6 +618,10 @@ namespace PhysicsOptimizer.Services
             return NotRunning;
         }
 
+        /// <summary>The graph holds a fixed number of readings, so the time across it follows the refresh rate.</summary>
+        public static string GraphSpan(int readings, double intervalMs) =>
+            "Past " + Math.Round(readings * intervalMs / 1000.0).ToString("F0", CultureInfo.InvariantCulture) + "s";
+
         private static double Percent(long part, long whole) => whole > 0 ? 100.0 * part / whole : 0;
 
         private static void PutSkipped(LiveStatRow row, string skipped, string type) =>

@@ -230,6 +230,14 @@ namespace PhysicsOptimizer.Tests
             Assert.Equal("Faster block check stopped", board.Features.State);
         }
 
+        [Theory]
+        [InlineData(500, "Past 30s")]
+        [InlineData(100, "Past 6s")]
+        [InlineData(1000, "Past 60s")]
+        [InlineData(5000, "Past 300s")]
+        public void The_graph_says_how_long_its_readings_cover(int intervalMs, string label) =>
+            Assert.Equal(label, LiveStatsBoard.GraphSpan(60, intervalMs));
+
         [Fact]
         public void The_sim_speed_low_forgets_readings_older_than_a_minute()
         {
