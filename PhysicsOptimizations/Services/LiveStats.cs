@@ -6,29 +6,73 @@ using PhysicsOptimizer.Modules;
 
 namespace PhysicsOptimizer.Services
 {
-    /// <summary>One labelled value on the Live Telemetry tab. The row stays and only its value changes, so nothing jumps.</summary>
+    /// <summary>One labelled value on the Live Telemetry tab. Label and value are each one short line; the rest goes in the tooltip.</summary>
     public sealed class LiveStatRow : INotifyPropertyChanged
     {
         public const string Disabled = "[Disabled]";
         public const string Unknown = "—";
 
+        private readonly string _help;
+        private readonly string _accent;
+        private string _color, _detail;
+
         public event PropertyChangedEventHandler PropertyChanged;
 
-        public LiveStatRow(string label) => Label = label;
+        public LiveStatRow(string label, string help = null, string accent = "#E0E0E0", LiveStatBar bar = null)
+        {
+            Label = label;
+            _help = help ?? label;
+            _accent = accent;
+            Bar = bar;
+        }
 
         public string Label { get; }
+        public LiveStatBar Bar { get; }
+        public bool HasBar => Bar != null;
         public string Value { get; private set; } = Unknown;
-        public string Color => Value == Disabled || Value == Unknown ? "#6B7280" : "#E0E0E0";
+        public string Color => Value == Disabled || Value == Unknown ? "#6B7280" : _color ?? _accent;
+        public string Tip => _detail == null ? _help : _help + "\n" + _detail;
 
-        public void Set(string value)
+        public void Set(string value, string detail = null, string color = null)
         {
-            if (value == Value) return;
+            if (value == Value && detail == _detail && color == _color) return;
             Value = value;
+            _detail = detail;
+            _color = color;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
         }
     }
 
-    /// <summary>One feature's rows, and the full sentence of its status when it is not working.</summary>
+    /// <summary>A thin bar under a row. A second share can be drawn over the first.</summary>
+    public sealed class LiveStatBar : INotifyPropertyChanged
+    {
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        public LiveStatBar(string color, string background, string tip, string overlayColor = "Transparent")
+        {
+            Color = color;
+            Background = background;
+            Tip = tip;
+            OverlayColor = overlayColor;
+        }
+
+        public string Color { get; }
+        public string Background { get; }
+        public string OverlayColor { get; }
+        public string Tip { get; }
+        public double Percent { get; private set; }
+        public double OverlayPercent { get; private set; }
+
+        public void Set(double percent, double overlayPercent = 0)
+        {
+            if (percent == Percent && overlayPercent == OverlayPercent) return;
+            Percent = percent;
+            OverlayPercent = overlayPercent;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        }
+    }
+
+    /// <summary>One box of rows. A box that can fail keeps a fixed space for the reason, so its size never changes.</summary>
     public sealed class LiveStatGroup : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler PropertyChanged;
@@ -41,8 +85,10 @@ namespace PhysicsOptimizer.Services
 
         public string Title { get; }
         public IReadOnlyList<LiveStatRow> Rows { get; }
+        public bool KeepsProblemSpace { get; set; }
         public string Problem { get; private set; } = "";
         public bool HasProblem => Problem.Length > 0;
+        public string ProblemTip => HasProblem ? Problem : null;
 
         public void SetProblem(string problem)
         {
@@ -60,9 +106,19 @@ namespace PhysicsOptimizer.Services
         public WaterHold Water;
     }
 
-    /// <summary>What the board is filled from: the live numbers !phys status and !phys stats report. A number below 0 is not measured yet.</summary>
+    /// <summary>What the board is filled from. A number below 0 is not measured yet.</summary>
     public sealed class LiveStatsSnapshot
     {
+        public string SimSpeed = LiveStatRow.Unknown;
+        public string SimSpeedColor;
+
+        public bool GridCountsOn;
+        public long DynamicGrids, StaticGrids, SleepingGrids, ForcedAsleep;
+
+        public bool WheelsOn, JointsOn, ToiOn, ThrustersOn;
+        public long Rovers, RoversParked, Wheels, WheelsAsleep, Joints, JointsDampened, ToiDiscrete, ToiContinuous, ToiAsleep, Thrusters;
+        public double ToiDiscretePercent, ToiAwakePercent;
+
         public string HoldStatus = "Off.";
         public HoldCounts Hold;
 
@@ -78,11 +134,14 @@ namespace PhysicsOptimizer.Services
         public string FastStatus = "Off.";
         public long FastChecks = -1, FastBlocks = -1, FastCompared = -1, FastLeft = -1;
 
-        public bool DefenderOn;
-        public long Allowed, LowSpeedBlocked, VoxelCrashesBlocked, RammingBlocked, PilotedSaves;
+        public bool DefenderOn, MissilesOn, ArmorOn, PushApartOn, RescueOn, ArbitratorOn, CutoutGuardOn;
+        public long Evaluated, Blocked, Allowed, LowSpeedBlocked, VoxelCrashesBlocked, RammingBlocked, PilotedSaves;
+        public long MissileHits, ArmorSaved, GridsNudged, Pushes, PlayerRescues, AdminRescues, NormalsCorrected, HolesStopped, ThrusterBurns;
+        public long CarvedRegions, TerrainCached;
+        public double ContactsPerSecond, RaycastsPerSecond;
 
         public bool OreOn;
-        public int FloatingObjects;
+        public long FloatingObjects, OreStacksMerged, OreRemoved;
 
         public string TrimSkipped = "none";
         public float DensityForcedFrom;
@@ -93,64 +152,112 @@ namespace PhysicsOptimizer.Services
     }
 
     /// <summary>
-    /// The Live Telemetry tab's feature groups, in three columns. Game-free: <see cref="Apply"/> only turns a snapshot into
-    /// text. A switched-off feature reads [Disabled]; one that is on but not running, or not measured yet, reads —.
+    /// The Live Telemetry tab's boxes, three to a row. Game-free: <see cref="Apply"/> only turns a snapshot into text.
+    /// A switched-off feature reads [Disabled]; one that is on but not running, or not measured yet, reads —.
     /// </summary>
     public sealed class LiveStatsBoard
     {
+        private const string Green = "#10B981";
+        private const string Blue = "#38BDF8";
+        private const string Pink = "#FB7185";
+        private const string Muted = "#9CA3AF";
+
+        private readonly LiveStatRow _simSpeed = new("Sim speed");
+        private readonly LiveStatRow _gridsDynamic = new("Dynamic grids", "Grids with simulated Havok bodies.");
+        private readonly LiveStatRow _gridsStatic = new("Static grids", "Stations: fixed collision geometry.");
+        private readonly LiveStatRow _gridsAsleep = new("Dynamic grids asleep", "Sleeping in Havok (no CPU), this plugin's included.", Green,
+            new LiveStatBar(Green, "#B45309", "Green: dynamic grids asleep. Amber: awake."));
+        private readonly LiveStatRow _gridsForced = new("Forced asleep now", "Grids this plugin is holding asleep.");
+        private readonly LiveStatRow _oreMerged = new("Ore stacks merged", "Floating ore merged into single physics items.");
+        private readonly LiveStatRow _oreRemoved = new("Ore items removed", "Floating items removed by merging.");
+        private readonly LiveStatRow _floating = new("Floating objects now");
+        private readonly LiveStatRow _contacts = new("Havok contacts / s", "Havok contact callbacks per second.");
+        private readonly LiveStatRow _raycasts = new("Voxel raycasts / s", "Voxel arbitrator raycasts per second.");
+
+        private readonly LiveStatRow _rovers = new("Tracked rovers");
+        private readonly LiveStatRow _roversParked = new("Parked rovers asleep", "Parked rovers whose suspensions are frozen.");
+        private readonly LiveStatRow _wheels = new("Tracked wheels", "Wheel suspensions on all tracked rovers.");
+        private readonly LiveStatRow _wheelsAsleep = new("Wheels asleep", null, Green,
+            new LiveStatBar(Green, "#B45309", "Green: wheels asleep. Amber: awake."));
+        private readonly LiveStatRow _joints = new("Subgrid joints", "Pistons, rotors and hinges tracked.");
+        private readonly LiveStatRow _jointsDampened = new("Joints dampened", "Joints with velocity dampening applied against jitter.", Blue,
+            new LiveStatBar(Blue, "#374151", "Blue: joints dampened. Slate: not dampened."));
+        private readonly LiveStatRow _toiDiscrete = new("Discrete collision", "Moving-capable grids on Discrete collision (low CPU).", Blue);
+        private readonly LiveStatRow _toiContinuous = new("Continuous collision", "Grids on Continuous collision (stops high-speed tunneling).", Blue);
+        private readonly LiveStatRow _toiAsleep = new("Asleep, no checks", "Grids at rest: no collision checks run.", Blue,
+            new LiveStatBar("#EA580C", "#4B5563", "Blue: Discrete. Orange: Continuous. Gray: asleep.", Blue));
+        private readonly LiveStatRow _thrusters = new("Active thrusters", "Thrusters cleared with nozzle raycasts instead of shape casts.");
+
+        private readonly LiveStatRow _colEvaluated = new("Collisions evaluated", "Deformation collision pairs Grid Defender looked at.");
+        private readonly LiveStatRow _colBlocked = new("Clangs blocked", "Collisions stopped from deforming blocks.", Green);
+        private readonly LiveStatRow _colShare = new("Share blocked", "Blocked collisions out of those evaluated.", Green);
+        private readonly LiveStatRow _colMissiles = new("PMW torpedo impacts", "High-speed kinetic and explosive PMW hits let through.", Pink);
+        private readonly LiveStatRow _colArmor = new("Internal blocks saved", "Functional blocks shielded from deformation by outer armor.", Green);
+        private readonly LiveStatRow _colNudged = new("Grids nudged apart", "Overlapping grids separated to prevent Clang.", Green);
+        private readonly LiveStatRow _colPushes = new("Push-apart pushes", null, Green);
+        private readonly LiveStatRow _colRescues = new("Vehicle rescues", "Vehicles rescued from voxel trapping.", Blue);
+        private readonly LiveStatRow _colAdminRescues = new("Admin rescues", null, Blue);
+        private readonly LiveStatRow _colNormals = new("Normals corrected", "Voxel arbitrator: inverted surface normals clamped.");
+        private readonly LiveStatRow _colHoles = new("Cutout holes stopped", "Voxel cutout holes prevented.");
+        private readonly LiveStatRow _colBurned = new("Thruster blocks burned", "Obstructions inside a ship's own nozzles removed before they damage it.");
+        private readonly LiveStatRow _colCarved = new("Carved regions cached", null, Muted);
+        private readonly LiveStatRow _colTerrain = new("Terrain cached", "Macro terrain entries cached.", Muted);
+
         private readonly LiveStatRow _holdState = new("State");
         private readonly LiveStatRow _holdHeld = new("Craft held now");
-        private readonly LiveStatRow _holdFromSave = new("Of those, from the last save and not concealed yet");
-        private readonly LiveStatRow _holdEver = new("Held since the world loaded");
+        private readonly LiveStatRow _holdFromSave = new("From the last save", "Of the craft held now, those from the last save and not concealed yet.");
+        private readonly LiveStatRow _holdEver = new("Held since load", "Held since the world loaded.");
         private readonly LiveStatRow _holdReleased = new("Let go");
-        private readonly LiveStatRow _holdStations = new("Groups left to their station");
-        private readonly LiveStatRow _holdReholds = new("Held again after something woke them");
-        private readonly LiveStatRow _holdReveals = new("Reveals asked for after a hit");
-        private readonly LiveStatRow _holdPushes = new("Pushes on held craft blocked");
-        private readonly LiveStatRow _holdWater = new("Water Mod on held craft");
-        private readonly LiveStatRow _holdWaterSkips = new("Water Mod updates skipped");
+        private readonly LiveStatRow _holdStations = new("Left to a station", "Groups left to their station.");
+        private readonly LiveStatRow _holdReholds = new("Held again", "Held again after something woke them.");
+        private readonly LiveStatRow _holdReveals = new("Reveals after a hit", "Reveals asked for after a hit.");
+        private readonly LiveStatRow _holdPushes = new("Pushes blocked", "Pushes on held craft blocked.");
+        private readonly LiveStatRow _holdWater = new("Water Mod on held", "What Water Mod does with held craft.");
+        private readonly LiveStatRow _holdWaterSkips = new("Water updates skipped", "Water Mod updates skipped on held craft.");
 
-        private readonly LiveStatRow _defAllowed = new("Collisions allowed through");
+        private readonly LiveStatRow _defAllowed = new("Allowed through", "Collisions allowed through.");
         private readonly LiveStatRow _defLowSpeed = new("Blocked at low speed");
         private readonly LiveStatRow _defVoxel = new("Voxel crashes blocked");
         private readonly LiveStatRow _defRamming = new("Rammings blocked");
         private readonly LiveStatRow _defPiloted = new("Piloted buggy saves");
 
         private readonly LiveStatRow _waterState = new("State");
-        private readonly LiveStatRow _waterWanted = new("Grid updates Water Mod wanted per tick");
-        private readonly LiveStatRow _waterSkipped = new("Of those, skipped per tick");
-        private readonly LiveStatRow _waterHeld = new("Early ship checks put off, last second");
-        private readonly LiveStatRow _waterHeldTotal = new("Early ship checks put off, total");
-        private readonly LiveStatRow _waterLarge = new("Large ships in or near water");
-        private readonly LiveStatRow _waterHalved = new("Large ship checks skipped, last second");
+        private readonly LiveStatRow _waterWanted = new("Updates wanted / tick", "Grid updates Water Mod wanted per tick.");
+        private readonly LiveStatRow _waterSkipped = new("Updates skipped / tick", "Of the updates wanted, those skipped per tick.");
+        private readonly LiveStatRow _waterHeld = new("Early checks put off", "Early ship checks put off in the last second.");
+        private readonly LiveStatRow _waterHeldTotal = new("Put off in total", "Early ship checks put off, total.");
+        private readonly LiveStatRow _waterLarge = new("Large ships in water", "Large ships in or near water.");
+        private readonly LiveStatRow _waterHalved = new("Ship checks skipped", "Large ship checks skipped in the last second.");
         private readonly LiveStatRow _fastState = new("Faster block check");
-        private readonly LiveStatRow _fastChecks = new("Checks done, last second");
-        private readonly LiveStatRow _fastBlocks = new("Blocks checked, last second");
-        private readonly LiveStatRow _fastCompared = new("Compared with Water Mod's own, all the same");
-        private readonly LiveStatRow _fastLeft = new("Left to Water Mod, last second");
-
-        private readonly LiveStatRow _floating = new("Floating objects now");
+        private readonly LiveStatRow _fastChecks = new("Block checks / s", "Faster block checks done in the last second.");
+        private readonly LiveStatRow _fastBlocks = new("Blocks checked / s", "Blocks checked in the last second.");
+        private readonly LiveStatRow _fastCompared = new("Matched Water Mod", "Checks compared with Water Mod's own, all the same.");
+        private readonly LiveStatRow _fastLeft = new("Left to Water Mod", "Checks left to Water Mod in the last second.");
 
         private readonly LiveStatRow _sleepActive = new("Active rigid bodies");
-        private readonly LiveStatRow _sleepEvents = new("Sleep events since load");
+        private readonly LiveStatRow _sleepEvents = new("Sleeps since load", "Sleep events since the world loaded.");
         private readonly LiveStatRow _quietState = new("Quiet terrain sleep");
         private readonly LiveStatRow _quietNow = new("Asleep on terrain now");
-        private readonly LiveStatRow _quietTotal = new("Slept on terrain since load");
-        private readonly LiveStatRow _quietDeep = new("Kept awake: pressed deep");
-        private readonly LiveStatRow _quietMoving = new("Kept awake: grinding or bouncing");
-        private readonly LiveStatRow _quietRescue = new("Kept awake: clanging or pushed apart");
+        private readonly LiveStatRow _quietTotal = new("Terrain sleeps total", "Slept on terrain since the world loaded.");
+        private readonly LiveStatRow _quietDeep = new("Awake: pressed deep", "Kept awake because it is pressed deep into the terrain.");
+        private readonly LiveStatRow _quietMoving = new("Awake: grinding", "Kept awake because it is grinding or bouncing.");
+        private readonly LiveStatRow _quietRescue = new("Awake: clang or push", "Kept awake because it is clanging or being pushed apart.");
 
-        private readonly LiveStatRow _trimSkipped = new("Components skipped at last world load");
+        private const string TrimHelp = "Whether Vanilla Trim skipped this component at the last world load.";
+        private readonly LiveStatRow _trimPlanetary = new("Planetary encounters", TrimHelp);
+        private readonly LiveStatRow _trimItemContracts = new("Item contracts", TrimHelp);
+        private readonly LiveStatRow _trimGridContracts = new("Grid contracts", TrimHelp);
+        private readonly LiveStatRow _trimRisk = new("Contract risk", TrimHelp);
         private readonly LiveStatRow _trimDensity = new("Procedural encounters");
-        private readonly LiveStatRow _trimEntities = new("Entities not tracked by the generator");
-        private readonly LiveStatRow _trimSearches = new("Turret target searches skipped");
-        private readonly LiveStatRow _trimPulls = new("Turret ammo pulls skipped");
+        private readonly LiveStatRow _trimEntities = new("Entities not tracked", "Entities not tracked by the encounter generator.");
+        private readonly LiveStatRow _trimSearches = new("Target searches saved", "Turret target searches skipped.");
+        private readonly LiveStatRow _trimPulls = new("Ammo pulls saved", "Turret ammo pulls skipped.");
 
-        private readonly LiveStatRow _palette = new("Palette changes refused");
-        private readonly LiveStatRow _staleMods = new("Stale mods found at world load");
-        private readonly LiveStatRow _refinery = new("Refinery queue broadcasts skipped");
-        private readonly LiveStatRow _timer = new("Extra Trigger Now presses dropped");
-        private readonly LiveStatRow _conversions = new("Server grid conversions allowed");
+        private readonly LiveStatRow _palette = new("Palette edits refused", "Palette changes refused.");
+        private readonly LiveStatRow _staleMods = new("Stale mods at load", "Stale mods found at world load.");
+        private readonly LiveStatRow _refinery = new("Refinery sends saved", "Refinery queue broadcasts skipped.");
+        private readonly LiveStatRow _timer = new("Extra triggers dropped", "Extra Trigger Now presses dropped.");
+        private readonly LiveStatRow _conversions = new("Conversions allowed", "Server grid conversions allowed.");
 
         private readonly LiveStatGroup _hold;
         private readonly LiveStatGroup _water;
@@ -158,53 +265,47 @@ namespace PhysicsOptimizer.Services
         public LiveStatsBoard()
         {
             _hold = new LiveStatGroup("🧊 Concealed Craft Hold", _holdState, _holdHeld, _holdFromSave, _holdEver, _holdReleased,
-                _holdStations, _holdReholds, _holdReveals, _holdPushes, _holdWater, _holdWaterSkips);
+                _holdStations, _holdReholds, _holdReveals, _holdPushes, _holdWater, _holdWaterSkips) { KeepsProblemSpace = true };
             _water = new LiveStatGroup("🌊 Water Mod", _waterState, _waterWanted, _waterSkipped, _waterHeld, _waterHeldTotal,
-                _waterLarge, _waterHalved, _fastState, _fastChecks, _fastBlocks, _fastCompared, _fastLeft);
-            Column1 = new[] { _hold, new LiveStatGroup("🛡️ Grid Defender Detail", _defAllowed, _defLowSpeed, _defVoxel, _defRamming, _defPiloted) };
-            Column2 = new[] { _water, new LiveStatGroup("⛏️ Ore Merge", _floating) };
-            Column3 = new[]
+                _waterLarge, _waterHalved, _fastState, _fastChecks, _fastBlocks, _fastCompared, _fastLeft) { KeepsProblemSpace = true };
+
+            Row1 = new[]
             {
-                new LiveStatGroup("💤 Rigid Body Sleep", _sleepActive, _sleepEvents, _quietState, _quietNow, _quietTotal, _quietDeep, _quietMoving, _quietRescue),
-                new LiveStatGroup("✂️ Vanilla Trim", _trimSkipped, _trimDensity, _trimEntities, _trimSearches, _trimPulls),
+                new LiveStatGroup("⚡ Havok Health & Sleep", _simSpeed, _gridsDynamic, _gridsStatic, _gridsAsleep, _gridsForced,
+                    _oreMerged, _oreRemoved, _floating, _contacts, _raycasts),
+                new LiveStatGroup("🚜 Mobility & Subgrids", _rovers, _roversParked, _wheels, _wheelsAsleep, _joints, _jointsDampened,
+                    _toiDiscrete, _toiContinuous, _toiAsleep, _thrusters),
+                new LiveStatGroup("🛡️ Collision & Armor Defense", _colEvaluated, _colBlocked, _colShare, _colMissiles, _colArmor,
+                    _colNudged, _colPushes, _colRescues, _colAdminRescues, _colNormals, _colHoles, _colBurned, _colCarved, _colTerrain)
+            };
+            Row2 = new[]
+            {
+                _hold,
+                _water,
+                new LiveStatGroup("💤 Rigid Body Sleep", _sleepActive, _sleepEvents, _quietState, _quietNow, _quietTotal, _quietDeep, _quietMoving, _quietRescue)
+            };
+            Row3 = new[]
+            {
+                new LiveStatGroup("🛡️ Grid Defender Detail", _defAllowed, _defLowSpeed, _defVoxel, _defRamming, _defPiloted),
+                new LiveStatGroup("✂️ Vanilla Trim", _trimPlanetary, _trimItemContracts, _trimGridContracts, _trimRisk, _trimDensity,
+                    _trimEntities, _trimSearches, _trimPulls),
                 new LiveStatGroup("🛠 Keen Fixes & Server Rules", _palette, _staleMods, _refinery, _timer, _conversions)
             };
         }
 
-        public IReadOnlyList<LiveStatGroup> Column1 { get; }
-        public IReadOnlyList<LiveStatGroup> Column2 { get; }
-        public IReadOnlyList<LiveStatGroup> Column3 { get; }
+        public IReadOnlyList<LiveStatGroup> Row1 { get; }
+        public IReadOnlyList<LiveStatGroup> Row2 { get; }
+        public IReadOnlyList<LiveStatGroup> Row3 { get; }
 
         public void Apply(LiveStatsSnapshot s)
         {
+            ApplyHavok(s);
+            ApplyMobility(s);
+            ApplyCollisions(s);
             ApplyHold(s);
             ApplyWater(s);
-
-            Put(_defAllowed, s.DefenderOn, s.Allowed);
-            Put(_defLowSpeed, s.DefenderOn, s.LowSpeedBlocked);
-            Put(_defVoxel, s.DefenderOn, s.VoxelCrashesBlocked);
-            Put(_defRamming, s.DefenderOn, s.RammingBlocked);
-            Put(_defPiloted, s.DefenderOn, s.PilotedSaves);
-
-            Put(_floating, s.OreOn, s.FloatingObjects);
-
-            Put(_sleepActive, s.SleepOn, s.ActiveBodies);
-            Put(_sleepEvents, s.SleepOn, s.SleepEvents);
-            bool quiet = s.SleepOn && s.QuietRuleOn;
-            _quietState.Set(!s.SleepOn ? LiveStatRow.Disabled : s.QuietRuleOn ? "On" : "Off: the plugin never sleeps a grid touching terrain (Havok still sleeps a truly still one)");
-            Put(_quietNow, quiet, s.AsleepOnTerrain);
-            Put(_quietTotal, quiet, s.QuietSleeps);
-            Put(_quietDeep, quiet, s.KeptDeep);
-            Put(_quietMoving, quiet, s.KeptMoving);
-            Put(_quietRescue, quiet, s.KeptRescue);
-
-            _trimSkipped.Set(TrimNames(s.TrimSkipped));
-            _trimDensity.Set(s.DensityForcedFrom > 0f
-                ? string.Format(CultureInfo.InvariantCulture, "Kept off (the world keeps density {0:0.##})", s.DensityForcedFrom)
-                : "Not forced");
-            Put(_trimEntities, true, s.EntitiesNotTracked);
-            Put(_trimSearches, true, s.TurretSearches);
-            Put(_trimPulls, true, s.TurretAmmoPulls);
+            ApplySleep(s);
+            ApplyTrim(s);
 
             Put(_palette, s.PaletteOn, s.PaletteRefused);
             Put(_staleMods, s.ModCheckOn, s.StaleMods);
@@ -213,10 +314,96 @@ namespace PhysicsOptimizer.Services
             Put(_conversions, s.ConversionOn, s.ConversionsAllowed);
         }
 
+        private void ApplyHavok(LiveStatsSnapshot s)
+        {
+            _simSpeed.Set(s.SimSpeed, color: s.SimSpeedColor);
+            Put(_gridsDynamic, s.GridCountsOn, s.DynamicGrids);
+            Put(_gridsStatic, s.GridCountsOn, s.StaticGrids);
+            Put(_gridsAsleep, s.GridCountsOn, s.SleepingGrids);
+            _gridsAsleep.Bar.Set(s.GridCountsOn ? Percent(s.SleepingGrids, s.DynamicGrids) : 0);
+            Put(_gridsForced, s.GridCountsOn, s.ForcedAsleep);
+            Put(_oreMerged, s.OreOn, s.OreStacksMerged);
+            Put(_oreRemoved, s.OreOn, s.OreRemoved);
+            Put(_floating, s.OreOn, s.FloatingObjects);
+            PutRate(_contacts, s.DefenderOn, s.ContactsPerSecond);
+            PutRate(_raycasts, s.ArbitratorOn, s.RaycastsPerSecond, "N1");
+        }
+
+        private void ApplyMobility(LiveStatsSnapshot s)
+        {
+            Put(_rovers, s.WheelsOn, s.Rovers);
+            Put(_roversParked, s.WheelsOn, s.RoversParked);
+            Put(_wheels, s.WheelsOn, s.Wheels);
+            Put(_wheelsAsleep, s.WheelsOn, s.WheelsAsleep);
+            _wheelsAsleep.Bar.Set(s.WheelsOn ? Percent(s.WheelsAsleep, s.Wheels) : 0);
+            Put(_joints, s.JointsOn, s.Joints);
+            Put(_jointsDampened, s.JointsOn, s.JointsDampened);
+            _jointsDampened.Bar.Set(s.JointsOn ? Percent(s.JointsDampened, s.Joints) : 0);
+            Put(_toiDiscrete, s.ToiOn, s.ToiDiscrete);
+            Put(_toiContinuous, s.ToiOn, s.ToiContinuous);
+            Put(_toiAsleep, s.ToiOn, s.ToiAsleep);
+            _toiAsleep.Bar.Set(s.ToiOn ? s.ToiAwakePercent : 0, s.ToiOn ? s.ToiDiscretePercent : 0);
+            Put(_thrusters, s.ThrustersOn, s.Thrusters);
+        }
+
+        private void ApplyCollisions(LiveStatsSnapshot s)
+        {
+            Put(_colEvaluated, s.DefenderOn, s.Evaluated);
+            Put(_colBlocked, s.DefenderOn, s.Blocked);
+            _colShare.Set(s.DefenderOn ? Percent(s.Blocked, s.Evaluated).ToString("F1", CultureInfo.InvariantCulture) + "%" : LiveStatRow.Disabled);
+            Put(_colMissiles, s.MissilesOn, s.MissileHits);
+            Put(_colArmor, s.ArmorOn, s.ArmorSaved);
+            Put(_colNudged, s.PushApartOn, s.GridsNudged);
+            Put(_colPushes, s.PushApartOn, s.Pushes);
+            Put(_colRescues, s.RescueOn, s.PlayerRescues);
+            Put(_colAdminRescues, true, s.AdminRescues);
+            Put(_colNormals, s.ArbitratorOn, s.NormalsCorrected);
+            Put(_colHoles, s.CutoutGuardOn, s.HolesStopped);
+            Put(_colBurned, s.ThrustersOn, s.ThrusterBurns);
+            Put(_colCarved, s.ArbitratorOn, s.CarvedRegions);
+            Put(_colTerrain, s.ArbitratorOn, s.TerrainCached);
+
+            Put(_defAllowed, s.DefenderOn, s.Allowed);
+            Put(_defLowSpeed, s.DefenderOn, s.LowSpeedBlocked);
+            Put(_defVoxel, s.DefenderOn, s.VoxelCrashesBlocked);
+            Put(_defRamming, s.DefenderOn, s.RammingBlocked);
+            Put(_defPiloted, s.DefenderOn, s.PilotedSaves);
+        }
+
+        private void ApplySleep(LiveStatsSnapshot s)
+        {
+            Put(_sleepActive, s.SleepOn, s.ActiveBodies);
+            Put(_sleepEvents, s.SleepOn, s.SleepEvents);
+            bool quiet = s.SleepOn && s.QuietRuleOn;
+            if (!s.SleepOn) _quietState.Set(LiveStatRow.Disabled);
+            else if (s.QuietRuleOn) _quietState.Set("On");
+            else _quietState.Set(OffState, "Off: the plugin never sleeps a grid touching terrain (Havok still sleeps a truly still one).");
+            Put(_quietNow, quiet, s.AsleepOnTerrain);
+            Put(_quietTotal, quiet, s.QuietSleeps);
+            Put(_quietDeep, quiet, s.KeptDeep);
+            Put(_quietMoving, quiet, s.KeptMoving);
+            Put(_quietRescue, quiet, s.KeptRescue);
+        }
+
+        private void ApplyTrim(LiveStatsSnapshot s)
+        {
+            PutSkipped(_trimPlanetary, s.TrimSkipped, "MyPlanetaryEncountersGenerator");
+            PutSkipped(_trimItemContracts, s.TrimSkipped, "MySessionComponentItemTriggeredContracts");
+            PutSkipped(_trimGridContracts, s.TrimSkipped, "MySessionComponentGridTriggeredContracts");
+            PutSkipped(_trimRisk, s.TrimSkipped, "MyContractRiskSessionComponent");
+            if (s.DensityForcedFrom > 0f)
+                _trimDensity.Set("Kept off", string.Format(CultureInfo.InvariantCulture, "The world keeps its encounter density of {0:0.##}.", s.DensityForcedFrom));
+            else
+                _trimDensity.Set("Not forced");
+            Put(_trimEntities, true, s.EntitiesNotTracked);
+            Put(_trimSearches, true, s.TurretSearches);
+            Put(_trimPulls, true, s.TurretAmmoPulls);
+        }
+
         private void ApplyHold(LiveStatsSnapshot s)
         {
             string state = ShortState(s.HoldStatus);
-            _holdState.Set(state);
+            _holdState.Set(state, s.HoldStatus);
             _hold.SetProblem(state == NotRunning ? s.HoldStatus : "");
 
             bool off = state == OffState;
@@ -230,10 +417,12 @@ namespace PhysicsOptimizer.Services
             Put(_holdReveals, !off, c?.Reveals);
             Put(_holdPushes, !off, c?.PushesBlocked);
             Put(_holdWaterSkips, !off, c?.WaterSkips);
-            _holdWater.Set(off ? LiveStatRow.Disabled : c == null ? LiveStatRow.Unknown
-                : c.Water == WaterHold.UpdateSkipped ? "Update skipped"
-                : c.Water == WaterHold.PushBlocked ? "Unknown version: runs, pushes blocked"
-                : "Not in this world");
+
+            if (off) _holdWater.Set(LiveStatRow.Disabled);
+            else if (c == null) _holdWater.Set(LiveStatRow.Unknown);
+            else if (c.Water == WaterHold.UpdateSkipped) _holdWater.Set("Update skipped");
+            else if (c.Water == WaterHold.PushBlocked) _holdWater.Set("Pushes only", "Unknown Water Mod version: it runs as normal, pushes are blocked.");
+            else _holdWater.Set("Not loaded", "Water Mod is not in this world.");
         }
 
         private void ApplyWater(LiveStatsSnapshot s)
@@ -241,13 +430,13 @@ namespace PhysicsOptimizer.Services
             string state = ShortState(s.WaterStatus);
             bool wanted = s.WaterStationOn || s.WaterDryLandOn || s.WaterShipLimitOn || s.WaterHalfRateOn || s.WaterFastOn;
             bool active = state == ActiveState;
-            _waterState.Set(state);
+            _waterState.Set(state, s.WaterStatus);
 
             string fast = !s.WaterFastOn ? LiveStatRow.Disabled
                 : !active ? LiveStatRow.Unknown
-                : s.FastStatus.StartsWith("Active", StringComparison.Ordinal) ? ActiveState : "Switched itself off";
-            _fastState.Set(fast);
-            _water.SetProblem(state == NotRunning ? s.WaterStatus : fast == "Switched itself off" ? s.FastStatus : "");
+                : s.FastStatus.StartsWith("Active", StringComparison.Ordinal) ? ActiveState : FastStopped;
+            _fastState.Set(fast, fast == FastStopped ? s.FastStatus : null);
+            _water.SetProblem(state == NotRunning ? s.WaterStatus : fast == FastStopped ? s.FastStatus : "");
 
             PutRate(_waterWanted, wanted, active ? s.WaterWantedPerTick : -1);
             PutRate(_waterSkipped, wanted, active ? s.WaterSkippedPerTick : -1);
@@ -262,31 +451,29 @@ namespace PhysicsOptimizer.Services
             Put(_fastLeft, s.WaterFastOn, checking ? s.FastLeft : -1);
         }
 
-        /// <summary>The skipped session components by their checkbox names, one a line.</summary>
-        private static string TrimNames(string skipped) => skipped
-            .Replace("MyPlanetaryEncountersGenerator", "Planetary encounters")
-            .Replace("MySessionComponentItemTriggeredContracts", "Item-triggered contracts")
-            .Replace("MySessionComponentGridTriggeredContracts", "Grid-triggered contracts")
-            .Replace("MyContractRiskSessionComponent", "Contract risk")
-            .Replace(", ", "\n");
-
         private const string ActiveState = "Active";
         private const string OffState = "Off";
         private const string NotRunning = "Not running";
+        private const string FastStopped = "Stopped itself";
 
-        /// <summary>A module's status line in two words. Every line that is not Active, Off or Waiting says why it does not run.</summary>
+        /// <summary>A module's status line in a few words. Every line that is not Active, Off or Waiting says why it does not run.</summary>
         public static string ShortState(string status)
         {
             if (status.StartsWith("Active", StringComparison.Ordinal)) return ActiveState;
             if (status == "Off.") return OffState;
-            if (status.StartsWith("Waiting", StringComparison.Ordinal) || status == "Not running.") return "Waiting for a world";
+            if (status.StartsWith("Waiting", StringComparison.Ordinal) || status == "Not running.") return "No world yet";
             return NotRunning;
         }
+
+        private static double Percent(long part, long whole) => whole > 0 ? 100.0 * part / whole : 0;
+
+        private static void PutSkipped(LiveStatRow row, string skipped, string type) =>
+            row.Set(skipped.Contains(type) ? "Skipped" : "Not skipped");
 
         private static void Put(LiveStatRow row, bool on, long? value) =>
             row.Set(!on ? LiveStatRow.Disabled : value is >= 0 ? value.Value.ToString("N0", CultureInfo.InvariantCulture) : LiveStatRow.Unknown);
 
-        private static void PutRate(LiveStatRow row, bool on, double value) =>
-            row.Set(!on ? LiveStatRow.Disabled : value >= 0 ? value.ToString("N0", CultureInfo.InvariantCulture) : LiveStatRow.Unknown);
+        private static void PutRate(LiveStatRow row, bool on, double value, string format = "N0") =>
+            row.Set(!on ? LiveStatRow.Disabled : value >= 0 ? value.ToString(format, CultureInfo.InvariantCulture) : LiveStatRow.Unknown);
     }
 }

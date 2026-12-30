@@ -686,12 +686,12 @@ The status line above the tab states only what the plugin measures, never why a 
 
 The contact rate is measured by the console telemetry heartbeat, so it updates once per `ConsoleTelemetryIntervalSeconds`.
 
-A diagnostics strip (debug logging, console telemetry heartbeat, push-apart diagnostics, push-apart/voxel-arbitrator debug GPS markers, and player chat alert toggles) sits above real-time gauges updating at a configurable UI rate (default 500ms) across 4 operational cards:
-- **Card A (Havok Simulation Health)**: Sim speed, active/sleeping bodies, sleeping dynamic grids, ore merge stats, and real-time hot-path rates (Havok contacts/s, arbitrator raycasts/s, push actions/s, GC delta counts & heap memory).
-- **Card B (Rover & Subgrid Status)**: Tracked rovers, parked rovers asleep, sleeping wheels, stabilized subgrid joints, and Discrete/Continuous TOI distribution.
-- **Card C (Collision Defense & PMWs)**: Total evaluations, crashes blocked, defense block ratio, PMW torpedo impacts allowed, piloted buggy saves, and an **Active Clang Culprits** inspection box with one-click `[Copy GPS]` button.
-- **Card D (Armor & Voxel Protection)**: Layered armor blocks saved, voxel normals inverted, grids nudged apart, thruster obstructions burned, voxel cutouts prevented, and live cache tracking (carved voxel 32m regions and macro terrain surface entries).
-- **Feature groups** (below the cards): the live numbers of `!phys status` and `!phys stats` as labelled values, for Concealed Craft Hold, Water Mod, Rigid Body Sleep (quiet terrain sleep included), Grid Defender, Ore Merge, Vanilla Trim, and the Keen fixes and server rules. A switched-off feature reads `[Disabled]`, one that is on but not running or not yet measured reads `—`, and a feature that cannot run says why in its group.
+Below the status banner and the 60-second graph, the live numbers sit in nine boxes, three equal boxes to a row, updating at the UI rate (default 500 ms):
+- **Havok Health & Sleep**, **Mobility & Subgrids**, **Collision & Armor Defense**: grid, rover, wheel, joint and collision-quality counts, ore merging, hot-path rates, and what Grid Defender has blocked, saved and rescued.
+- **Concealed Craft Hold**, **Water Mod**, **Rigid Body Sleep** (quiet terrain sleep included).
+- **Grid Defender Detail**, **Vanilla Trim**, **Keen Fixes & Server Rules**.
+
+Nothing on the tab moves as values change: every label and value is one line (the full label and any longer explanation are in the tooltip), a feature that cannot run says why in a space its box always keeps, and the incident ticker and Wall of Clang have fixed heights. A switched-off feature reads `[Disabled]`; one that is on but not running or not yet measured reads `—`. A diagnostics strip (debug logging, console telemetry heartbeat, push-apart and voxel arbitrator debug output, player chat alerts) sits under the lists.
 - **Bottom Action Strip**: Quick solver interventions: **Sleep All Grids**, **Wake All Grids**, **Merge Ore Now**, **Copy Diagnostic Summary**, **🚨 Dampen All Clangers**, and **Reset Counters**.
 
 ### Tab 6: Server Costs

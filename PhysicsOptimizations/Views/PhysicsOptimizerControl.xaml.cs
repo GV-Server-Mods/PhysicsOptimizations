@@ -40,7 +40,6 @@ namespace PhysicsOptimizer.Views
                         _telemetryTimer.Interval = TimeSpan.FromMilliseconds(targetMs);
                     }
                 }
-                Plugin?.Telemetry?.NotifyAllPropertiesChanged();
                 Plugin?.DefenseStats?.NotifyAll();
                 Plugin?.LiveStats.Apply(Services.LiveStatsReader.Read(Plugin));
                 Plugin?.CostMeter?.RefreshStatus();

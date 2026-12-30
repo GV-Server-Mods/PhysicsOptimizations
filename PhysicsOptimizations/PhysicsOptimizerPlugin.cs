@@ -451,7 +451,6 @@ namespace PhysicsOptimizer
             {
                 Telemetry?.UpdateServerSimulationSpeed(0f);
             }
-            Telemetry?.NotifyAllPropertiesChanged();
             DefenseStats?.NotifyAll();
         }
 

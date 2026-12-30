@@ -163,81 +163,6 @@ namespace PhysicsOptimizer.Services
         public bool IsVoxelCutoutSuppressionEnabled => Config != null && Config.Enabled && Config.SuppressAllVoxelExplosionDamage;
         public bool IsPlayerRescueEnabled => Config != null && Config.Enabled && Config.EnablePlayerRescue;
 
-        public string PlayerRescuesDisplay => IsPlayerRescueEnabled
-            ? $"{PlayerRescuesExecuted:N0}"
-            : "[Disabled]";
-        public string PlayerRescuesColor => IsPlayerRescueEnabled ? "#38BDF8" : "#6B7280";
-
-        public string AdminRescuesDisplay => $"{AdminRescuesExecuted:N0}";
-        public string AdminRescuesColor => "#38BDF8";
-
-        public string TotalRescuesDisplay => $"{TotalRescuesExecuted:N0}";
-
-        // Formatted display strings for Card 3 & Hot Paths
-        // Formatted display strings and colors for Card 3 & Hot Paths
-        public string EvaluatedCollisionsDisplay => IsGridDefenderEnabled
-            ? $"{TotalEvaluated:N0}"
-            : "[Disabled]";
-        public string EvaluatedCollisionsColor => IsGridDefenderEnabled ? "#E0E0E0" : "#6B7280";
-
-        public string TotalBlockedDisplay => IsGridDefenderEnabled
-            ? $"{TotalBlocked:N0}"
-            : "[Disabled]";
-
-        public string TotalBlockedRatioDisplay => IsGridDefenderEnabled
-            ? $"({BlockRatio:F1}%)"
-            : "";
-        public string TotalBlockedColor => IsGridDefenderEnabled ? "#10B981" : "#6B7280";
-
-        public string MissileHitsAllowedDisplay => IsPmwEnabled
-            ? $"{MissileHitsAllowed:N0}"
-            : "[Disabled]";
-        public string MissileHitsColor => IsPmwEnabled ? "#FB7185" : "#6B7280";
-
-        public string ArmorHitsOccludedDisplay => IsArmorOcclusionEnabled
-            ? $"{ArmorHitsOccluded:N0}"
-            : "[Disabled]";
-        public string ArmorHitsColor => IsArmorOcclusionEnabled ? "#10B981" : "#6B7280";
-
-        public string GridsSeparatedDisplay => IsPushApartEnabled
-            ? $"{GridsSeparated:N0}"
-            : "[Disabled]";
-
-        public string GridsSeparatedPushesDisplay => IsPushApartEnabled
-            ? $"({PushApartActionsExecuted:N0} pushes)"
-            : "";
-        public string GridsSeparatedColor => IsPushApartEnabled ? "#10B981" : "#6B7280";
-
-        public string VoxelNormalsInvertedDisplay => IsVoxelArbitratorEnabled
-            ? $"{VoxelNormalsInverted:N0}"
-            : "[Disabled]";
-        public string VoxelNormalsColor => IsVoxelArbitratorEnabled ? "#E0E0E0" : "#6B7280";
-
-        public string ThrusterObstructionsDisplay => IsThrusterClearanceEnabled
-            ? $"{ThrusterObstructionsVaporized:N0}"
-            : "[Disabled]";
-        public string ThrusterObstructionsColor => IsThrusterClearanceEnabled ? "#E0E0E0" : "#6B7280";
-
-        public string VoxelCutoutsPreventedDisplay => IsVoxelCutoutSuppressionEnabled
-            ? $"{VoxelCutoutsPrevented:N0}"
-            : "[Disabled]";
-        public string VoxelCutoutsColor => IsVoxelCutoutSuppressionEnabled ? "#E0E0E0" : "#6B7280";
-
-        public string CachesDisplay => IsVoxelArbitratorEnabled
-            ? $"{VoxelBucketsCached:N0} carved regions | {TerrainCacheEntries:N0} macro terrain"
-            : "[Disabled]";
-        public string CachesColor => IsVoxelArbitratorEnabled ? "#9CA3AF" : "#6B7280";
-
-        public string ContactCallbacksDisplay => IsGridDefenderEnabled
-            ? $"{ContactCallbacksPerSecond:F0}/s"
-            : "[Disabled]";
-        public string ContactCallbacksColor => IsGridDefenderEnabled ? "#E0E0E0" : "#6B7280";
-
-        public string VoxelRaycastsDisplay => IsVoxelArbitratorEnabled
-            ? $"{VoxelRaycastsPerSecond:F1}/s"
-            : "[Disabled]";
-        public string VoxelRaycastsColor => IsVoxelArbitratorEnabled ? "#E0E0E0" : "#6B7280";
-
         /// <summary>
         /// Percentage of evaluated collisions that were blocked (0.0% to 100.0%).
         /// </summary>
@@ -509,35 +434,6 @@ namespace PhysicsOptimizer.Services
             OnPropertyChanged(nameof(ActiveClangersCount));
             OnPropertyChanged(nameof(SessionTopClangers));
             OnPropertyChanged(nameof(RecentIncidents));
-            OnPropertyChanged(nameof(EvaluatedCollisionsDisplay));
-            OnPropertyChanged(nameof(EvaluatedCollisionsColor));
-            OnPropertyChanged(nameof(TotalBlockedDisplay));
-            OnPropertyChanged(nameof(TotalBlockedRatioDisplay));
-            OnPropertyChanged(nameof(TotalBlockedColor));
-            OnPropertyChanged(nameof(MissileHitsAllowedDisplay));
-            OnPropertyChanged(nameof(MissileHitsColor));
-            OnPropertyChanged(nameof(ArmorHitsOccludedDisplay));
-            OnPropertyChanged(nameof(ArmorHitsColor));
-            OnPropertyChanged(nameof(GridsSeparatedDisplay));
-            OnPropertyChanged(nameof(GridsSeparatedPushesDisplay));
-            OnPropertyChanged(nameof(GridsSeparatedColor));
-            OnPropertyChanged(nameof(PlayerRescuesDisplay));
-            OnPropertyChanged(nameof(PlayerRescuesColor));
-            OnPropertyChanged(nameof(AdminRescuesDisplay));
-            OnPropertyChanged(nameof(AdminRescuesColor));
-            OnPropertyChanged(nameof(TotalRescuesDisplay));
-            OnPropertyChanged(nameof(VoxelNormalsInvertedDisplay));
-            OnPropertyChanged(nameof(VoxelNormalsColor));
-            OnPropertyChanged(nameof(ThrusterObstructionsDisplay));
-            OnPropertyChanged(nameof(ThrusterObstructionsColor));
-            OnPropertyChanged(nameof(VoxelCutoutsPreventedDisplay));
-            OnPropertyChanged(nameof(VoxelCutoutsColor));
-            OnPropertyChanged(nameof(CachesDisplay));
-            OnPropertyChanged(nameof(CachesColor));
-            OnPropertyChanged(nameof(ContactCallbacksDisplay));
-            OnPropertyChanged(nameof(ContactCallbacksColor));
-            OnPropertyChanged(nameof(VoxelRaycastsDisplay));
-            OnPropertyChanged(nameof(VoxelRaycastsColor));
         }
 
         // The copy the game thread rebuilds twice a second: these getters run on the Torch UI thread (audit C2)
