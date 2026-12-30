@@ -42,9 +42,7 @@ namespace PhysicsOptimizer.Views
                 }
                 Plugin?.Telemetry?.NotifyAllPropertiesChanged();
                 Plugin?.DefenseStats?.NotifyAll();
-                Plugin?.VanillaTrim?.RefreshStatus();
-                Plugin?.WaterTrim?.RefreshStatus();
-                Plugin?.ConcealedHold?.RefreshStatus();
+                Plugin?.LiveStats.Apply(Services.LiveStatsReader.Read(Plugin));
                 Plugin?.CostMeter?.RefreshStatus();
 
                 if (PhysicsOptimizerPlugin.IsServerOnline)
@@ -78,6 +76,7 @@ namespace PhysicsOptimizer.Views
         {
             Plugin = plugin;
             DataContext = plugin;
+            plugin.LiveStats.Apply(Services.LiveStatsReader.Read(plugin));
         }
 
         private void SaveButton_OnClick(object sender, RoutedEventArgs e)

@@ -93,6 +93,8 @@ namespace PhysicsOptimizer
         public WaterTrim WaterTrim { get; private set; }
         public ConcealedHold ConcealedHold { get; private set; }
         public CostMeter CostMeter { get; private set; }
+        /// <summary>The Live Telemetry tab's feature groups, filled by the settings screen's refresh timer.</summary>
+        public LiveStatsBoard LiveStats { get; } = new();
 
         private readonly List<IPhysicsOptimizer> _optimizers = [];
         // Set first in Dispose: a settings apply queued on the game thread may still run while Torch shuts down

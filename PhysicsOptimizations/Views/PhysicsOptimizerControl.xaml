@@ -112,6 +112,42 @@
                                 </Setter.Value>
                         </Setter>
                 </Style>
+                <DataTemplate x:Key="LiveStatGroupTemplate">
+                        <GroupBox Header="{Binding Title}">
+                                <StackPanel>
+                                        <TextBlock Text="{Binding Problem}"
+                                                   Foreground="#F59E0B"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,0,0,6"
+                                                   Visibility="{Binding HasProblem, Converter={StaticResource BoolToVis}}"/>
+                                        <ItemsControl ItemsSource="{Binding Rows}"
+                                                      Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                                <Grid Margin="0,1">
+                                                                        <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="*"/>
+                                                                                <ColumnDefinition Width="Auto"/>
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <TextBlock Grid.Column="0"
+                                                                                   Text="{Binding Label}"
+                                                                                   Foreground="#9CA3AF"
+                                                                                   TextWrapping="Wrap"/>
+                                                                        <TextBlock Grid.Column="1"
+                                                                                   Text="{Binding Value}"
+                                                                                   Foreground="{Binding Color}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   TextWrapping="Wrap"
+                                                                                   TextAlignment="Right"
+                                                                                   MaxWidth="150"
+                                                                                   Margin="8,0,0,0"/>
+                                                                </Grid>
+                                                        </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                </StackPanel>
+                        </GroupBox>
+                </DataTemplate>
         </UserControl.Resources>
 
         <Grid Margin="15">
@@ -167,7 +203,7 @@
                         </WrapPanel>
                 </Border>
 
-                <!-- Main Tab Control (4 Tabs) -->
+                <!-- Main Tab Control -->
                 <TabControl Grid.Row="1"
                             Background="#252526"
                             BorderBrush="#333333">
@@ -365,7 +401,7 @@
                                                                                           IsChecked="{Binding Config.EnableQuietTerrainSleep}"
                                                                                           Margin="0,4,0,2"
                                                                                           ToolTip="Off: any terrain contact in the last half second keeps a grid awake. On: only contact pressed deeper than QuietContactMaxDepth (0.05 m, never deeper than push-apart's own depths) or moving faster than QuietContactMaxSpeed (0.10 m/s) does, as do clanging and a push-apart in progress. Changes at once, no restart."/>
-                                                                                <TextBlock Text="A wreck on its belly or a plane on its wheels can then sleep. A ship stuck in the terrain stays awake, so push-apart can still free it. !phys stats and !phys awake show what it does."
+                                                                                <TextBlock Text="A wreck on its belly or a plane on its wheels can then sleep. A ship stuck in the terrain stays awake, so push-apart can still free it. The Live Telemetry &amp; Actions tab, !phys stats and !phys awake show what it does."
                                                                                            Foreground="#9CA3AF"
                                                                                            FontSize="11"
                                                                                            Margin="16,0,0,2"
@@ -383,15 +419,10 @@
                                                                           FontWeight="SemiBold"
                                                                           Margin="0,0,0,2"
                                                                           ToolTip="When Concealment conceals a craft, its speed is kept aside, it is stopped, its gravity is switched off and it is put to sleep, with every grid joined to it. On reveal it gets its gravity and speed back in the same tick. Off lets every held craft go at once. Changes at once, no restart."/>
-                                                                <TextBlock Text="Without it Concealment stops a craft's engines but not its gravity, so craft in the air fall and craft afloat drift. Works for air, space, water and land craft. Craft joined to a station are left to the station. A held craft that is hit is revealed. Does nothing without Concealment."
+                                                                <TextBlock Text="Without it Concealment stops a craft's engines but not its gravity, so craft in the air fall and craft afloat drift. Works for air, space, water and land craft. Craft joined to a station are left to the station. A held craft that is hit is revealed. Does nothing without Concealment. What it is doing now is on the Live Telemetry &amp; Actions tab."
                                                                            Foreground="#9CA3AF"
                                                                            FontSize="11"
                                                                            Margin="16,0,0,2"
-                                                                           TextWrapping="Wrap"/>
-                                                                <TextBlock Text="{Binding ConcealedHold.StatusText, Mode=OneWay}"
-                                                                           Foreground="#EEEEEE"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,4"
                                                                            TextWrapping="Wrap"/>
                                                         </StackPanel>
                                                 </GroupBox>
@@ -757,98 +788,106 @@
                                                         </StackPanel>
                                                 </GroupBox>
 
-                                                <!-- Water Mod -->
-                                                <GroupBox Header="🌊 Water Mod (Workshop 2200451495)">
-                                                        <StackPanel>
-                                                                <TextBlock Text="{Binding WaterTrim.StatusText, Mode=OneWay}"
-                                                                           Foreground="#EEEEEE"
-                                                                           Margin="0,0,0,8"
-                                                                           TextWrapping="Wrap"/>
-                                                                <WrapPanel VerticalAlignment="Center">
-                                                                        <CheckBox Content="Check station blocks against the water only every"
-                                                                                  IsChecked="{Binding Config.EnableWaterStationLimit}"
-                                                                                  FontWeight="SemiBold"
-                                                                                  VerticalAlignment="Center"
-                                                                                  ToolTip="Water Mod goes through every block of a station four times a second, although a station cannot float or sink. This does it at the pace set here, each station on its own tick. Changes at once, no restart."/>
-                                                                        <TextBox Text="{Binding Config.WaterStationCheckSeconds}"
-                                                                                 Width="45"
-                                                                                 HorizontalContentAlignment="Center"
-                                                                                 Margin="5,0"
-                                                                                 VerticalAlignment="Center"
-                                                                                 IsEnabled="{Binding Config.EnableWaterStationLimit}"
-                                                                                 ToolTip="1 to 60 seconds. Default: 10."/>
-                                                                        <TextBlock Text="Seconds."
-                                                                                   Foreground="#CCCCCC"
-                                                                                   VerticalAlignment="Center"/>
-                                                                </WrapPanel>
-                                                                <TextBlock Text="A block the tide covers switches off up to that much later. Blocks built, destroyed or switched on by a player are still handled within a second."
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,2,0,10"
-                                                                           TextWrapping="Wrap"/>
-                                                                <CheckBox Content="Skip grids on dry land and in the air"
-                                                                          IsChecked="{Binding Config.EnableWaterDryLandSkip}"
-                                                                          FontWeight="SemiBold"
-                                                                          Margin="0,0,0,2"
-                                                                          ToolTip="Skips nine of ten Water Mod updates for grids whose lowest point is above the highest possible wave and tide. The height is read every tick, so a grid that reaches the sea floats at once. Changes at once, no restart."/>
-                                                                <TextBlock Text="Goes by height above the sea, not by terrain: Water Mod floods anything below sea level, tunnels under a mountain included, so those grids are never skipped."
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,10"
-                                                                           TextWrapping="Wrap"/>
-                                                                <CheckBox Content="Don't check a ship again for every block it loses"
-                                                                           IsChecked="{Binding Config.EnableWaterShipDamageLimit}"
-                                                                           FontWeight="SemiBold"
-                                                                           Margin="0,0,0,2"
-                                                                           ToolTip="Water Mod goes through every block of a ship on the next tick each time it loses or gains one, so a ship under fire is checked on every tick. This leaves it to the ship's next scheduled check. Changes at once, no restart."/>
-                                                                <TextBlock Text="A hit changes a ship's lift up to a tenth of a second later (a quarter of a second at 30,000 blocks). It sinks just the same."
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,2"
-                                                                           TextWrapping="Wrap"/>
-                                                                <TextBlock Text="{Binding WaterTrim.ShipLimitStatusText, Mode=OneWay}"
-                                                                           Foreground="#EEEEEE"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,10"
-                                                                           TextWrapping="Wrap"/>
-                                                                <CheckBox Content="Check large ships of 500 blocks or more half as often"
-                                                                           IsChecked="{Binding Config.EnableWaterHalfRateShips}"
-                                                                           FontWeight="SemiBold"
-                                                                           Margin="0,0,0,2"
-                                                                           ToolTip="Water Mod checks such a ship 10 to 15 times a second, less often when it is very large. This doubles the time between two scheduled checks. Small grids and smaller ships keep their pace. Changes at once, no restart."/>
-                                                                <TextBlock Text="Lift and drag follow waves and turns a little later. Sail a ship before leaving this on: look for rocking that grows."
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,2"
-                                                                           TextWrapping="Wrap"/>
-                                                                <TextBlock Text="{Binding WaterTrim.HalfRateStatusText, Mode=OneWay}"
-                                                                           Foreground="#EEEEEE"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,10"
-                                                                           TextWrapping="Wrap"/>
-                                                                <CheckBox Content="Do the block checks here, faster"
-                                                                           IsChecked="{Binding Config.EnableWaterFastCheck}"
-                                                                           FontWeight="SemiBold"
-                                                                           Margin="0,0,0,2"
-                                                                           ToolTip="Water Mod works out the waves at every block of a grid. This does the same check and works out the waves only at blocks near the waterline. Works with all the switches above. Changes at once, no restart."/>
-                                                                <TextBlock Text="Lift, damage and blocks switching off in water stay the same. Water Mod still does some of the checks itself: if one ever differs, this switches itself off and says so below."
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,2"
-                                                                           TextWrapping="Wrap"/>
-                                                                <TextBlock Text="{Binding WaterTrim.FastCheckStatusText, Mode=OneWay}"
-                                                                           Foreground="#EEEEEE"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,4"
-                                                                           TextWrapping="Wrap"/>
-                                                        </StackPanel>
-                                                </GroupBox>
                                         </StackPanel>
                                         </StackPanel>
                                 </ScrollViewer>
                         </TabItem>
 
-                        <!-- TAB 2: GRID DEFENDER -->
+                        <!-- TAB 2: WATER MOD -->
+                        <TabItem Header="Water Mod">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              Padding="10">
+                                        <StackPanel IsEnabled="{Binding ConfigEditable}">
+                                                <Border Background="#1F2937"
+                                                        BorderBrush="#3B82F6"
+                                                        BorderThickness="1"
+                                                        CornerRadius="4"
+                                                        Padding="10"
+                                                        Margin="0,0,0,12">
+                                                        <StackPanel>
+                                                                <TextBlock Text="🌊 Water Mod Overview:"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#60A5FA"
+                                                                           Margin="0,0,0,4"/>
+                                                                <TextBlock Text="Cuts what Water Mod spends on stations, dry grids and ships. These follow the plugin and Physics Optimizations master switches and do nothing without Water Mod. Whether they are working, and what they have saved, is on the Live Telemetry &amp; Actions tab."
+                                                                           Foreground="#D1D5DB"
+                                                                           FontSize="11"
+                                                                           TextWrapping="Wrap"/>
+                                                        </StackPanel>
+                                                </Border>
+                                                <StackPanel IsEnabled="{Binding Config.EnablePhysicsOptimizations}">
+                                                        <GroupBox Header="🌊 Water Mod (Workshop 2200451495)">
+                                                                <StackPanel>
+                                                                        <WrapPanel VerticalAlignment="Center">
+                                                                                <CheckBox Content="Check station blocks against the water only every"
+                                                                                          IsChecked="{Binding Config.EnableWaterStationLimit}"
+                                                                                          FontWeight="SemiBold"
+                                                                                          VerticalAlignment="Center"
+                                                                                          ToolTip="Water Mod goes through every block of a station four times a second, although a station cannot float or sink. This does it at the pace set here, each station on its own tick. Changes at once, no restart."/>
+                                                                                <TextBox Text="{Binding Config.WaterStationCheckSeconds}"
+                                                                                         Width="45"
+                                                                                         HorizontalContentAlignment="Center"
+                                                                                         Margin="5,0"
+                                                                                         VerticalAlignment="Center"
+                                                                                         IsEnabled="{Binding Config.EnableWaterStationLimit}"
+                                                                                         ToolTip="1 to 60 seconds. Default: 10."/>
+                                                                                <TextBlock Text="Seconds."
+                                                                                           Foreground="#CCCCCC"
+                                                                                           VerticalAlignment="Center"/>
+                                                                        </WrapPanel>
+                                                                        <TextBlock Text="A block the tide covers switches off up to that much later. Blocks built, destroyed or switched on by a player are still handled within a second."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,2,0,10"
+                                                                                   TextWrapping="Wrap"/>
+                                                                        <CheckBox Content="Skip grids on dry land and in the air"
+                                                                                  IsChecked="{Binding Config.EnableWaterDryLandSkip}"
+                                                                                  FontWeight="SemiBold"
+                                                                                  Margin="0,0,0,2"
+                                                                                  ToolTip="Skips nine of ten Water Mod updates for grids whose lowest point is above the highest possible wave and tide. The height is read every tick, so a grid that reaches the sea floats at once. Changes at once, no restart."/>
+                                                                        <TextBlock Text="Goes by height above the sea, not by terrain: Water Mod floods anything below sea level, tunnels under a mountain included, so those grids are never skipped."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,0,0,10"
+                                                                                   TextWrapping="Wrap"/>
+                                                                        <CheckBox Content="Don't check a ship again for every block it loses"
+                                                                                   IsChecked="{Binding Config.EnableWaterShipDamageLimit}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Margin="0,0,0,2"
+                                                                                   ToolTip="Water Mod goes through every block of a ship on the next tick each time it loses or gains one, so a ship under fire is checked on every tick. This leaves it to the ship's next scheduled check. Changes at once, no restart."/>
+                                                                        <TextBlock Text="A hit changes a ship's lift up to a tenth of a second later (a quarter of a second at 30,000 blocks). It sinks just the same."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,0,0,2"
+                                                                                   TextWrapping="Wrap"/>
+                                                                        <CheckBox Content="Check large ships of 500 blocks or more half as often"
+                                                                                   IsChecked="{Binding Config.EnableWaterHalfRateShips}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Margin="0,0,0,2"
+                                                                                   ToolTip="Water Mod checks such a ship 10 to 15 times a second, less often when it is very large. This doubles the time between two scheduled checks. Small grids and smaller ships keep their pace. Changes at once, no restart."/>
+                                                                        <TextBlock Text="Lift and drag follow waves and turns a little later. Sail a ship before leaving this on: look for rocking that grows."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,0,0,2"
+                                                                                   TextWrapping="Wrap"/>
+                                                                        <CheckBox Content="Do the block checks here, faster"
+                                                                                   IsChecked="{Binding Config.EnableWaterFastCheck}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Margin="0,0,0,2"
+                                                                                   ToolTip="Water Mod works out the waves at every block of a grid. This does the same check and works out the waves only at blocks near the waterline. Works with all the switches above. Changes at once, no restart."/>
+                                                                        <TextBlock Text="Lift, damage and blocks switching off in water stay the same. Water Mod still does some of the checks itself: if one ever differs, this switches itself off and the Live Telemetry &amp; Actions tab says so."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,0,0,2"
+                                                                                   TextWrapping="Wrap"/>
+                                                                </StackPanel>
+                                                        </GroupBox>
+                                                </StackPanel>
+                                        </StackPanel>
+                                </ScrollViewer>
+                        </TabItem>
+
+                        <!-- TAB 3: GRID DEFENDER -->
                         <TabItem Header="Grid Defender">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                                               Padding="10">
@@ -1511,7 +1550,7 @@
                                 </ScrollViewer>
                         </TabItem>
 
-                        <!-- TAB 3: VANILLA TRIM -->
+                        <!-- TAB 4: VANILLA TRIM -->
                         <TabItem Header="Vanilla Trim">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                                               Padding="10">
@@ -1541,11 +1580,11 @@
                                                                           FontWeight="Bold"
                                                                           Margin="0,0,0,6"
                                                                           ToolTip="Master switch for every trim below. Component trims apply at the next world load."/>
-                                                                <TextBlock Text="{Binding VanillaTrim.StatusText, Mode=OneWay}"
-                                                                           Foreground="#9CA3AF"
-                                                                           FontSize="11"
-                                                                           Margin="16,0,0,4"
-                                                                           TextWrapping="Wrap"/>
+                                                                <TextBlock Text="What was skipped is on the Live Telemetry &amp; Actions tab."
+                                                                                   Foreground="#9CA3AF"
+                                                                                   FontSize="11"
+                                                                                   Margin="16,0,0,4"
+                                                                                   TextWrapping="Wrap"/>
                                                         </StackPanel>
                                                 </GroupBox>
 
@@ -1641,7 +1680,7 @@
                                 </ScrollViewer>
                         </TabItem>
 
-                        <!-- TAB 4: LIVE TELEMETRY & PANIC COCKPIT -->
+                        <!-- TAB 5: LIVE TELEMETRY & PANIC COCKPIT -->
                         <TabItem Header="Live Telemetry &amp; Actions">
                                 <Grid Margin="12,10,12,10">
                                         <Grid.RowDefinitions>
@@ -2149,6 +2188,30 @@
                                                                 </GroupBox>
                                                         </Grid>
 
+                                                        <!-- FEATURE STATUS: the live numbers of !phys status and !phys stats, by feature -->
+                                                        <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <ItemsControl Grid.Column="0"
+                                                                              ItemsSource="{Binding LiveStats.Column1}"
+                                                                              ItemTemplate="{StaticResource LiveStatGroupTemplate}"
+                                                                              Focusable="False"
+                                                                              Margin="0,0,4,0"/>
+                                                                <ItemsControl Grid.Column="1"
+                                                                              ItemsSource="{Binding LiveStats.Column2}"
+                                                                              ItemTemplate="{StaticResource LiveStatGroupTemplate}"
+                                                                              Focusable="False"
+                                                                              Margin="4,0,4,0"/>
+                                                                <ItemsControl Grid.Column="2"
+                                                                              ItemsSource="{Binding LiveStats.Column3}"
+                                                                              ItemTemplate="{StaticResource LiveStatGroupTemplate}"
+                                                                              Focusable="False"
+                                                                              Margin="4,0,0,0"/>
+                                                        </Grid>
+
                                                         <!-- LAYER 4: LIVE INCIDENT TICKER -->
                                                         <GroupBox Header="🚨 Live Physics Incident Ticker (Recent Solver Interventions)"
                                                                   Margin="0,0,0,12">
@@ -2496,7 +2559,7 @@
                                 </Grid>
                         </TabItem>
 
-                        <!-- TAB 5: SERVER COSTS (its own state: works with the plugin off or the config file broken) -->
+                        <!-- TAB 6: SERVER COSTS (its own state: works with the plugin off or the config file broken) -->
                         <TabItem Header="⏱️ Server Costs">
                                 <Grid Margin="10" DataContext="{Binding CostMeter}">
                                         <Grid.RowDefinitions>

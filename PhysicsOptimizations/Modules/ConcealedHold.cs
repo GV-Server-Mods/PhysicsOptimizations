@@ -24,6 +24,7 @@ using VRage.ModAPI;
 using VRage.Serialization;
 using VRageMath;
 using PhysicsOptimizer.Config;
+using PhysicsOptimizer.Services;
 using PhysicsOptimizer.Utils;
 
 namespace PhysicsOptimizer.Modules
@@ -36,7 +37,7 @@ namespace PhysicsOptimizer.Modules
     /// no gravity, so the switch, the world unloading, the plugin unloading, an error and any grid Concealment no longer
     /// marks as concealed all let go. Game thread only, except <see cref="IsHeld"/> and <see cref="OnDamaged"/>.
     /// </summary>
-    public class ConcealedHold : ViewModel, IPhysicsOptimizer
+    public class ConcealedHold : IPhysicsOptimizer
     {
         private const string LogSource = "ConcealedHold";
         private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
@@ -122,10 +123,13 @@ namespace PhysicsOptimizer.Modules
         private volatile bool _worldGone;
         private int _ticks;
         private volatile string _status = "Off.";
+        private volatile HoldCounts _counts;
 
         public string Name => "Concealed Craft Hold";
         public bool IsEnabled => Wanted(_plugin?.Config);
         public string StatusText => _status;
+        /// <summary>The numbers in the status line, for the Live Telemetry tab. Null until the first second of a hold.</summary>
+        public HoldCounts Counts => _counts;
         public int HeldCount => Ledger.Count;
 
         private static bool Wanted(PhysicsOptimizerConfig cfg) => cfg != null && cfg.Enabled && cfg.EnablePhysicsOptimizations && cfg.EnableConcealedHold;
@@ -164,8 +168,6 @@ namespace PhysicsOptimizer.Modules
             FromSaveIds.Remove(grid.EntityId);
             Unsubscribe(held);
         }
-
-        public void RefreshStatus() => OnPropertyChanged(nameof(StatusText));
 
         /// <summary>Every tick, whatever the switches say: off lets every craft go.</summary>
         public void Update(ulong frameCounter)
@@ -229,7 +231,13 @@ namespace PhysicsOptimizer.Modules
                 if (++_ticks < 60) return;
                 _ticks = 0;
                 Reconcile(now);
-                _status = ConcealedHoldRules.Status(Ledger.Count, FromSaveIds.Count, _heldEver, _released, _stationGroups, _reholds, _reveals, _waterSkips, Interlocked.Read(ref _pushesBlocked), _water);
+                var c = new HoldCounts
+                {
+                    Held = Ledger.Count, FromSave = FromSaveIds.Count, HeldEver = _heldEver, Released = _released, StationGroups = _stationGroups,
+                    Reholds = _reholds, Reveals = _reveals, WaterSkips = _waterSkips, PushesBlocked = Interlocked.Read(ref _pushesBlocked), Water = _water
+                };
+                _counts = c;
+                _status = ConcealedHoldRules.Status(c.Held, c.FromSave, c.HeldEver, c.Released, c.StationGroups, c.Reholds, c.Reveals, c.WaterSkips, c.PushesBlocked, c.Water);
             }
             catch (Exception ex)
             {
@@ -367,6 +375,7 @@ namespace PhysicsOptimizer.Modules
                 Interlocked.Exchange(ref _pushesBlocked, 0);
                 _ticks = 0;
                 _on = true;
+                _counts = null;
                 _adoptTicks = (int)ConcealedHoldRules.AdoptTicks;
                 _status = "Active.";
                 int adopted = AdoptConcealed();

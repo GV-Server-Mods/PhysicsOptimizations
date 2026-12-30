@@ -21,7 +21,7 @@ namespace PhysicsOptimizer.Modules
     /// Component skips are decided at world load (restart required); nothing is written to the save,
     /// so removing the plugin restores vanilla behavior.
     /// </summary>
-    public class VanillaTrim : ViewModel, IPhysicsOptimizer
+    public class VanillaTrim : IPhysicsOptimizer
     {
         private const string LogSource = "VanillaTrim";
 
@@ -44,15 +44,8 @@ namespace PhysicsOptimizer.Modules
 
         public static long EntitiesNotTracked => Interlocked.Read(ref _entitiesNotTracked);
 
-        public string StatusText
-        {
-            get
-            {
-                string skipped = GetSkippedSummary();
-                return $"Skipped at last world load: {skipped}\n{GetEncounterDensitySummary()}\nEntities not tracked by the procedural generator this session: {EntitiesNotTracked}\n" +
-                       $"Vanilla turret target searches / ammo pulls skipped this session: {VanillaTrimBlocks.TurretSearchesSkipped} / {VanillaTrimBlocks.TurretAmmoPullsSkipped}";
-            }
-        }
+        /// <summary>The world's encounter density when this load kept procedural encounters off, otherwise 0.</summary>
+        public static float DensityForcedFrom => _forcedEncounterDensityFrom;
 
         public void Init(PhysicsOptimizerPlugin plugin)
         {
@@ -81,8 +74,6 @@ namespace PhysicsOptimizer.Modules
         public void OnEntityRemoved(MyEntity entity)
         {
         }
-
-        public void RefreshStatus() => OnPropertyChanged(nameof(StatusText));
 
         /// <summary>Clears per-session status once a world has unloaded, ready for the next load.</summary>
         public static void ResetSessionStatus()
