@@ -1887,20 +1887,8 @@
                                                                 </ItemsControl.ItemTemplate>
                                                         </ItemsControl>
 
-                                                        <!-- LAYER 3: fold-away sections, closed until opened -->
-                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.Physics}">
-                                                                <ItemsControl ItemsSource="{Binding LiveStats.Physics.Groups}" ItemTemplate="{StaticResource LiveStatGroupTemplate}" ItemsPanel="{StaticResource ThreeEqualColumns}" Focusable="False" Margin="-8,0"/>
-                                                        </Expander>
-
-                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.Collisions}">
-                                                                <ItemsControl ItemsSource="{Binding LiveStats.Collisions.Groups}" ItemTemplate="{StaticResource LiveStatGroupTemplate}" ItemsPanel="{StaticResource ThreeEqualColumns}" Focusable="False" Margin="-8,0"/>
-                                                        </Expander>
-
-                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.Features}">
-                                                                <ItemsControl ItemsSource="{Binding LiveStats.Features.Groups}" ItemTemplate="{StaticResource LiveStatGroupTemplate}" ItemsPanel="{StaticResource ThreeEqualColumns}" Focusable="False" Margin="-8,0"/>
-                                                        </Expander>
-
-                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.History}">
+                                                        <!-- LAYER 3: fold-away sections; the trend one starts open, the rest closed -->
+                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.History}" IsExpanded="True">
                                                                 <StackPanel>
                                                                         <!-- Physics trend graph: the last 60 readings -->
                                                                         <GroupBox Header="📈 Physics Trend"
@@ -2165,6 +2153,18 @@
                                                                                 </Grid>
                                                                         </GroupBox>
                                                                 </StackPanel>
+                                                        </Expander>
+
+                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.Physics}">
+                                                                <ItemsControl ItemsSource="{Binding LiveStats.Physics.Groups}" ItemTemplate="{StaticResource LiveStatGroupTemplate}" ItemsPanel="{StaticResource ThreeEqualColumns}" Focusable="False" Margin="-8,0"/>
+                                                        </Expander>
+
+                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.Collisions}">
+                                                                <ItemsControl ItemsSource="{Binding LiveStats.Collisions.Groups}" ItemTemplate="{StaticResource LiveStatGroupTemplate}" ItemsPanel="{StaticResource ThreeEqualColumns}" Focusable="False" Margin="-8,0"/>
+                                                        </Expander>
+
+                                                        <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.Features}">
+                                                                <ItemsControl ItemsSource="{Binding LiveStats.Features.Groups}" ItemTemplate="{StaticResource LiveStatGroupTemplate}" ItemsPanel="{StaticResource ThreeEqualColumns}" Focusable="False" Margin="-8,0"/>
                                                         </Expander>
 
                                                         <Expander Style="{StaticResource TelemetryFold}" Header="{Binding LiveStats.Diagnostics}">
