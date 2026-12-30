@@ -90,6 +90,30 @@
                                 </Setter.Value>
                         </Setter>
                 </Style>
+                <!-- The stock button turns near-white when disabled, which hides its text on this panel -->
+                <Style x:Key="DarkDisabledButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Setter Property="Template">
+                                <Setter.Value>
+                                        <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter x:Name="Caption" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Face" Property="Opacity" Value="0.85"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsPressed" Value="True">
+                                                                <Setter TargetName="Face" Property="Opacity" Value="0.7"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsEnabled" Value="False">
+                                                                <Setter TargetName="Face" Property="Background" Value="#2F2F35"/>
+                                                                <Setter TargetName="Caption" Property="TextElement.Foreground" Value="#A1A1AA"/>
+                                                        </Trigger>
+                                                </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                </Setter.Value>
+                        </Setter>
+                </Style>
                 <Style x:Key="DualColorProgressBarStyle"
                        TargetType="ProgressBar">
                         <Setter Property="Height"
@@ -1768,6 +1792,7 @@
                                                                                         FontSize="11"
                                                                                         ToolTip="Nudges the trapped grid along the local planetary gravity up-vector to clear terrain or obstructions."/>
                                                                                 <Button Content="{Binding DefenseStats.TopOffender.BannerAnchorButtonText, FallbackValue='⚓ ANCHOR'}"
+                                                                                        Style="{StaticResource DarkDisabledButton}"
                                                                                         IsEnabled="{Binding DefenseStats.TopOffender.CanAnchor, FallbackValue=False}"
                                                                                         Click="BannerAnchorTopOffender_Click"
                                                                                         Background="#4B5563"
@@ -1780,6 +1805,7 @@
                                                                                         FontSize="11"
                                                                                         ToolTip="Converts the construct's base grid into a static station and zeroes velocity."/>
                                                                                 <Button Content="{Binding DefenseStats.TopOffender.BannerDepowerButtonText, FallbackValue='🔌 DEPOWER'}"
+                                                                                        Style="{StaticResource DarkDisabledButton}"
                                                                                         IsEnabled="{Binding DefenseStats.TopOffender.CanDepower, FallbackValue=False}"
                                                                                         Click="BannerDepowerTopOffender_Click"
                                                                                         Background="#4B5563"
@@ -2050,6 +2076,7 @@
                                                                                                                                 FontSize="11"
                                                                                                                                 ToolTip="Nudges this construct along the local planetary gravity up-vector to clear terrain or obstructions."/>
                                                                                                                         <Button Content="{Binding AnchorButtonText, FallbackValue='⚓ Anchor'}"
+                                                                                                                                Style="{StaticResource DarkDisabledButton}"
                                                                                                                                 IsEnabled="{Binding CanAnchor, FallbackValue=False}"
                                                                                                                                 Tag="{Binding}"
                                                                                                                                 Click="OffenderAnchor_OnClick"
@@ -2062,6 +2089,7 @@
                                                                                                                                 FontSize="11"
                                                                                                                                 ToolTip="Converts construct base grid to a Static Station and freezes physics."/>
                                                                                                                         <Button Content="{Binding DepowerButtonText, FallbackValue='🔌 Depower'}"
+                                                                                                                                Style="{StaticResource DarkDisabledButton}"
                                                                                                                                 IsEnabled="{Binding CanDepower, FallbackValue=False}"
                                                                                                                                 Tag="{Binding}"
                                                                                                                                 Click="OffenderDepower_OnClick"
