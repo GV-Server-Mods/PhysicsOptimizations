@@ -432,6 +432,7 @@ namespace PhysicsOptimizer
             {
                 CostMeter?.StopNow("the world was unloaded");
                 WaterTrim?.OnWorldUnloading();
+                Modules.SleepWater.OnWorldUnloading();
                 ConcealedHold?.OnWorldUnloading();
             }
 

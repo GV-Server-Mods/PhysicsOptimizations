@@ -39,6 +39,7 @@
     <Compile Include="..\PhysicsOptimizations\Modules\CostReport.cs" Link="Linked\CostReport.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\ConcealedHoldRules.cs" Link="Linked\ConcealedHoldRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\SleepContactRules.cs" Link="Linked\SleepContactRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\ThrustSleepRules.cs" Link="Linked\ThrustSleepRules.cs" />
   </ItemGroup>
 
 </Project>
