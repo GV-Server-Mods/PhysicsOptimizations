@@ -52,6 +52,8 @@ namespace PhysicsOptimizer.Modules
             public bool SleptAsParkedRover;
             /// <summary>Slept while touching terrain: only the quiet terrain rule allows that.</summary>
             public bool SleptOnTerrain;
+            /// <summary>Slept with its thrusters carrying part of its weight: only the thrust sleep switch allows that.</summary>
+            public bool SleptOnThrust;
             /// <summary>What kept it awake at the last check, for the awake list.</summary>
             public AwakeReason Reason = AwakeReason.NotCheckedYet;
             // Debug-only wake probe: logs who re-activated a forced-sleep body
@@ -66,6 +68,8 @@ namespace PhysicsOptimizer.Modules
         private readonly SleepSupport _support = new();
         private bool _wasEnabled;
         private long _quietTerrainSleepsTotal;
+        private long _thrustSleepsTotal;
+        private readonly List<MyCubeGrid> _thrustGroup = [];
 
         /// <summary>Quiet terrain sleep counts from the last check (GVK-Settings#977). Read on the game thread.</summary>
         public int AsleepOnTerrain { get; private set; }
@@ -73,6 +77,23 @@ namespace PhysicsOptimizer.Modules
         public int KeptAwakeMoving { get; private set; }
         public int KeptAwakeRescue { get; private set; }
         public long QuietTerrainSleepsTotal => _quietTerrainSleepsTotal;
+        /// <summary>Craft asleep with their thrusters firing, from the last check (GVK-Settings#990). Game thread.</summary>
+        public int AsleepOnThrust { get; private set; }
+        public long ThrustSleepsTotal => _thrustSleepsTotal;
+
+        /// <summary>One line for !phys status.</summary>
+        public string ThrustSleepText
+        {
+            get
+            {
+                var cfg = _plugin?.Config;
+                if (cfg == null) return "Not running.";
+                if (!IsEnabled) return "Rigid Body Sleep is off.";
+                if (!cfg.EnableThrustSleep) return "Off: craft whose thrusters carry part of their weight stay awake.";
+                return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "{0:N0} asleep with thrusters firing now ({1:N0} since load).", AsleepOnThrust, _thrustSleepsTotal);
+            }
+        }
 
         /// <summary>One line for !phys stats and the settings tab.</summary>
         public string QuietTerrainText
@@ -142,6 +163,7 @@ namespace PhysicsOptimizer.Modules
                 int sleepingBodies = 0;
                 int staticGrids = 0;
                 bool quietRule = config.EnableQuietTerrainSleep;
+                bool thrustRule = config.EnableThrustSleep;
                 int deepBlocks = 0, movingBlocks = 0, rescueBlocks = 0;
 
                 _cleanupBuffer.Clear();
@@ -194,9 +216,7 @@ namespace PhysicsOptimizer.Modules
                             continue;
                         }
 
-                        // Check if grid is unpiloted and at rest
                         bool isPiloted = IsGridPiloted(grid);
-                        bool isSupported = IsGridSafelySupportedOrNotInGravity(grid);
                         float linSq = (float)grid.Physics.LinearVelocity.LengthSquared();
                         float angSq = (float)grid.Physics.AngularVelocity.LengthSquared();
 
@@ -252,11 +272,11 @@ namespace PhysicsOptimizer.Modules
                         bool angOk = angSq <= (isParkedRover ? roverAngThreshSq : angThreshSq);
                         // A rover slept as parked must wake when its handbrake is released (timer/PB), not stay frozen
                         bool handbrakeReleased = tracker.SleptAsParkedRover && !isParkedRover;
-                        AwakeReason blocked = isPiloted ? AwakeReason.Piloted
-                            : !isSupported ? AwakeReason.HoveringOrLockedToShip
-                            : !linOk || !angOk ? AwakeReason.Moving
-                            : handbrakeReleased ? AwakeReason.HandbrakeReleased
-                            : AwakeReason.None;
+                        // Piloted, then moving, then what holds it up (GVK-Settings#990)
+                        SleepFacts facts = ReadFacts(grid, isPiloted, !linOk || !angOk, isParkedRover, thrustRule);
+                        AwakeReason blocked = ThrustSleepRules.Verdict(facts, thrustRule);
+                        if (blocked == AwakeReason.None && handbrakeReleased) blocked = AwakeReason.HandbrakeReleased;
+                        bool onThrust = ThrustSleepRules.SleepsOnThrust(facts, thrustRule);
                         // GridDefender: sleeping bodies emit no contact callbacks - keep stuck grids awake so push-apart can rescue them.
                         // Quiet terrain sleep lets resting contact through; deep or moving contact still blocks (GVK-Settings#977).
                         bool touchingTerrain = false;
@@ -276,9 +296,10 @@ namespace PhysicsOptimizer.Modules
                                 : AwakeReason.CountingDown;
                             if (readyToSleep && !_support.IsHeldUp(grid))
                             {
-                                // Hanging or falling, not parked: the wait starts over (GVK-Settings#950)
+                                // Hanging or falling, not parked: the wait starts over (GVK-Settings#950). With thrusters
+                                // firing and nothing under it, it is hovering.
                                 tracker.IdleSeconds = 0;
-                                tracker.Reason = AwakeReason.NotHeldUp;
+                                tracker.Reason = onThrust ? AwakeReason.ThrustInGravity : AwakeReason.NotHeldUp;
                             }
                             else if (readyToSleep)
                             {
@@ -288,7 +309,9 @@ namespace PhysicsOptimizer.Modules
                                 tracker.IsForcedSleep = true;
                                 tracker.SleptAsParkedRover = isParkedRover;
                                 tracker.SleptOnTerrain = touchingTerrain;
+                                tracker.SleptOnThrust = onThrust;
                                 if (touchingTerrain) _quietTerrainSleepsTotal++;
+                                if (onThrust) _thrustSleepsTotal++;
                                 tracker.SleptAtSimFrame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
                                 tracker.WakeLogged = false;
                                 if (config.EnableDebugLogging)
@@ -314,6 +337,7 @@ namespace PhysicsOptimizer.Modules
                             tracker.IsForcedSleep = false;
                             tracker.SleptAsParkedRover = false;
                             tracker.SleptOnTerrain = false;
+                            tracker.SleptOnThrust = false;
                             tracker.Reason = blocked;
                             if (wasForcedSleep)
                             {
@@ -345,16 +369,18 @@ namespace PhysicsOptimizer.Modules
                     _cleanupBuffer.Clear();
                 }
 
-                int currentlyForcedSleep = 0, asleepOnTerrain = 0;
+                int currentlyForcedSleep = 0, asleepOnTerrain = 0, asleepOnThrust = 0;
                 foreach (var kvp in _trackers)
                 {
                     if (kvp.Value.IsForcedSleep)
                     {
                         currentlyForcedSleep++;
                         if (kvp.Value.SleptOnTerrain) asleepOnTerrain++;
+                        if (kvp.Value.SleptOnThrust) asleepOnThrust++;
                     }
                 }
                 AsleepOnTerrain = asleepOnTerrain;
+                AsleepOnThrust = asleepOnThrust;
                 KeptAwakeDeep = deepBlocks;
                 KeptAwakeMoving = movingBlocks;
                 KeptAwakeRescue = rescueBlocks;
@@ -423,40 +449,67 @@ namespace PhysicsOptimizer.Modules
             return false;
         }
 
-        private bool IsGridSafelySupportedOrNotInGravity(MyCubeGrid grid)
+        /// <summary>What the sleep rule needs, read from the game. Thrusters are read only when nothing before them decides.</summary>
+        private SleepFacts ReadFacts(MyCubeGrid grid, bool piloted, bool moving, bool parkedRover, bool thrustRule)
         {
-            if (grid?.Physics == null) return false;
-
-            // If not in significant gravity, safe to sleep
-            if (grid.Physics.Gravity.LengthSquared() < 0.1f) return true;
-
-            // In gravity: Check if grid is parked/supported
-            var wheelSystem = grid.GridSystems?.WheelSystem;
-            if (wheelSystem != null && wheelSystem.WheelCount > 0 && wheelSystem.HandBrake)
+            var facts = new SleepFacts { Piloted = piloted, Moving = moving, ParkedRover = parkedRover };
+            if (piloted || moving) return facts;
+            if (grid?.Physics == null)
             {
-                return true; // SleepSupport checks for ground under it before it sleeps
+                // Nothing to read: count it as carried by its thrusters, which keeps it awake
+                facts.InGravity = true;
+                facts.LiftShare = float.MaxValue;
+                return facts;
             }
+            Vector3 gravity = grid.Physics.Gravity;
+            facts.InGravity = gravity.LengthSquared() >= 0.1f;
+            if (!facts.InGravity || parkedRover) return facts; // SleepSupport checks for ground under it before it sleeps
 
             var landingSystem = grid.GridSystems?.LandingSystem;
             if (landingSystem != null && (landingSystem.Locked == VRage.MyMultipleEnabledEnum.AllEnabled || landingSystem.Locked == VRage.MyMultipleEnabledEnum.Mixed))
             {
                 // Locked gear is sleep-safe only when attached to terrain or a static grid; a gear
                 // locked to another dynamic grid (trailer, docked ship, carrier deck) must stay awake.
-                return IsLockedToImmovable(landingSystem);
+                facts.GearLocked = true;
+                facts.GearOnShip = !IsLockedToImmovable(landingSystem);
+                return facts;
             }
 
-            // Check if thrusters are actively firing against gravity (holding mid-air hover)
-            foreach (var thruster in grid.GetFatBlocks<MyThrust>())
+            ReadThrust(grid, gravity, ref facts);
+            if (thrustRule && !facts.Driven && facts.LiftShare > ThrustSleepRules.IdleLiftShare) facts.Afloat = SleepWater.IsAfloat(grid);
+            return facts;
+        }
+
+        /// <summary>
+        /// Overrides and the share of the weight the thrusters carry, over the grid and the parts joined to it by rotors,
+        /// pistons, hinges and wheels. CurrentStrength is what a thruster makes now; ThrustForceLength is its most.
+        /// </summary>
+        private void ReadThrust(MyCubeGrid grid, Vector3 gravity, ref SleepFacts facts)
+        {
+            float g = gravity.Length();
+            Vector3D up = -gravity / g;
+            double upward = 0;
+            float mass = 0f;
+            _thrustGroup.Clear();
+            GridUtils.GetMechanicalGroupMembers(grid, _thrustGroup);
+            if (_thrustGroup.Count == 0) _thrustGroup.Add(grid);
+            foreach (MyCubeGrid member in _thrustGroup)
             {
-                if (thruster.IsWorking && (thruster.ThrustForceLength > 0.01f || thruster.ThrustOverride > 0f))
+                if (member.Physics == null || member.IsStatic) continue;
+                mass += member.Physics.Mass;
+                MatrixD world = member.WorldMatrix;
+                foreach (var thruster in member.GetFatBlocks<MyThrust>())
                 {
-                    // Active thrust in gravity: do not freeze mid-air
-                    return false;
+                    if (!thruster.IsWorking) continue;
+                    if (thruster.IsOverridden && thruster.ThrustOverrideOverForceLen >= ThrustSleepRules.DrivenOverride) facts.Driven = true;
+                    float strength = thruster.CurrentStrength;
+                    if (!(strength > 0f)) continue;
+                    Vector3D push = Vector3D.TransformNormal(-(Vector3D)thruster.ThrustForwardVector, world);
+                    upward += strength * thruster.ThrustForceLength * Vector3D.Dot(push, up);
                 }
             }
-
-            // No thrusters fighting gravity: a wreck, debris or landed grid, once SleepSupport finds what it rests on
-            return true;
+            _thrustGroup.Clear();
+            facts.LiftShare = ThrustSleepRules.LiftShare((float)upward, mass, g);
         }
 
         /// <summary>
@@ -664,13 +717,14 @@ namespace PhysicsOptimizer.Modules
                 {
                     if (entity is MyCubeGrid grid && !grid.IsStatic && !grid.MarkedForClose && grid.Physics?.RigidBody != null)
                     {
+                        SleepFacts facts = default;
                         // The same tests as the sleep check, without the wait. Moving craft stay awake: quiet contact says
                         // nothing about a rover rolling along or a ship sliding over the ground.
                         if (!IsGridPiloted(grid) && grid.Physics.RigidBody.IsActive
                             && !GridDefender.IsWheelSubgrid(grid, out _) // wheels follow the chassis island
                             && !ConcealedHold.IsHeld(grid.EntityId)
                             && IsStill(grid, config, out bool isParkedRover)
-                            && IsGridSafelySupportedOrNotInGravity(grid)
+                            && ThrustSleepRules.Verdict(facts = ReadFacts(grid, false, false, isParkedRover, config.EnableThrustSleep), config.EnableThrustSleep) == AwakeReason.None
                             && TerrainVerdict(grid, isParkedRover, config.EnableQuietTerrainSleep) == AwakeReason.None
                             && _support.IsHeldUp(grid))
                         {
@@ -681,6 +735,8 @@ namespace PhysicsOptimizer.Modules
                             tracker.IsForcedSleep = true;
                             tracker.SleptAsParkedRover = isParkedRover;
                             tracker.SleptOnTerrain = touchingTerrain;
+                            tracker.SleptOnThrust = ThrustSleepRules.SleepsOnThrust(facts, config.EnableThrustSleep);
+                            if (tracker.SleptOnThrust) _thrustSleepsTotal++;
                             tracker.Reason = AwakeReason.None;
                             tracker.SleptAtSimFrame = MySandboxGame.Static?.SimulationFrameCounter ?? 0;
                             tracker.WakeLogged = false;

@@ -14,7 +14,10 @@ namespace PhysicsOptimizer.Modules
         SleepOff,
         Piloted,
         Moving,
-        HoveringOrLockedToShip,
+        ThrustInGravity,
+        LockedToShip,
+        ThrustOverride,
+        AfloatWithThrust,
         TerrainContact,
         DeepTerrainContact,
         MovingTerrainContact,
@@ -107,7 +110,10 @@ namespace PhysicsOptimizer.Modules
                 case AwakeReason.SleepOff: return "Rigid Body Sleep is off";
                 case AwakeReason.Piloted: return "piloted or on autopilot";
                 case AwakeReason.Moving: return "moving";
-                case AwakeReason.HoveringOrLockedToShip: return "thrust in gravity, or landing gear on a ship";
+                case AwakeReason.ThrustInGravity: return "thrusters holding it up in gravity";
+                case AwakeReason.LockedToShip: return "landing gear locked to a ship";
+                case AwakeReason.ThrustOverride: return "thrust override set";
+                case AwakeReason.AfloatWithThrust: return "afloat, thrusters firing";
                 case AwakeReason.TerrainContact: return "touching terrain (quiet terrain sleep off)";
                 case AwakeReason.DeepTerrainContact: return "pressed deep into terrain";
                 case AwakeReason.MovingTerrainContact: return "grinding or bouncing on terrain";

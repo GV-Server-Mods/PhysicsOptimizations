@@ -53,6 +53,8 @@ namespace PhysicsOptimizer.Config
         private bool _enableQuietTerrainSleep = false;
         private float _quietContactMaxDepth = 0.05f; // m, capped by push-apart's own depths
         private float _quietContactMaxSpeed = 0.10f; // m/s
+        // Thrust sleep: a craft standing on something may sleep while its thrusters carry part of its weight (GVK-Settings#990)
+        private bool _enableThrustSleep = false;
 
         // --- Concealed Craft Hold (needs the Concealment plugin) ---
         private bool _enableConcealedHold = false;
@@ -224,6 +226,7 @@ namespace PhysicsOptimizer.Config
         public float SleepAngularVelocityThreshold { get => _sleepAngularVelocityThreshold; set => SetValue(ref _sleepAngularVelocityThreshold, value); }
         public int IdleSecondsBeforeSleep { get => _idleSecondsBeforeSleep; set => SetValue(ref _idleSecondsBeforeSleep, value); }
         public bool EnableQuietTerrainSleep { get => _enableQuietTerrainSleep; set => SetValue(ref _enableQuietTerrainSleep, value); }
+        public bool EnableThrustSleep { get => _enableThrustSleep; set => SetValue(ref _enableThrustSleep, value); }
         public float QuietContactMaxDepth
         {
             get => _quietContactMaxDepth;
