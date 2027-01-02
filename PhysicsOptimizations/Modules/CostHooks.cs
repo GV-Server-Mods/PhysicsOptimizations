@@ -103,6 +103,8 @@ namespace PhysicsOptimizer.Modules
                 });
             }
 
+            PhysicsHooks.Apply(patches, run, (what, register) => TryApply(patches, data, what, register));
+
             Type waterGrid = WaterModHooks.FindGridClass(run);
             if (waterGrid != null && !TryApply(patches, data, "Water Mod's grids", ctx => WaterModHooks.Register(ctx, run, waterGrid)))
             {
@@ -119,6 +121,7 @@ namespace PhysicsOptimizer.Modules
         {
             _run = null;
             _component = null;
+            PhysicsHooks.Reset();
             if (Contexts.Count == 0) return;
             try
             {

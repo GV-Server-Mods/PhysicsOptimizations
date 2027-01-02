@@ -494,7 +494,7 @@ namespace PhysicsOptimizer.Tests
             string source = Source("Modules", "GridDefender.cs");
             Assert.Contains("_shipPairs.RecordClang(", Method(source, "private bool BlockShipClang("));
             Assert.Contains("BlockShipClang(", Method(source, "public bool ShouldAllowDeformation("));
-            Assert.Contains("PushApartRules.OtherBody", Method(source, "public static bool Prefix_RigidBody_ContactPointCallbackImpl("));
+            Assert.Contains("PushApartRules.OtherBody", Method(source, "private static bool DefendContact("));
             Assert.DoesNotContain("TryPushApart(", Method(source, "public void RecordGridContactFrame("));
 
             string sweep = Method(source, "public void SweepCaches(");

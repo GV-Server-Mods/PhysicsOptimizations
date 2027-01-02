@@ -183,6 +183,7 @@ namespace PhysicsOptimizer.Modules
                 run.Finish(CostHooks.GameTimersRead);
                 string report = CostReport.Build(run.Data);
                 string file = Save(report, run.Data.Finished);
+                if (file != null && run.Data.PhysicsCsv.Length > 0) SaveBeside(file, "-physics.csv", run.Data.PhysicsCsv);
                 _summary = CostReport.Summary(run.Data);
                 _file = file ?? "";
                 _report = report;
@@ -212,6 +213,18 @@ namespace PhysicsOptimizer.Modules
             {
                 Log.Warn(ex, LogSource, "Could not save the server cost report.");
                 return null;
+            }
+        }
+
+        private static void SaveBeside(string report, string suffix, string text)
+        {
+            try
+            {
+                File.WriteAllText(Path.ChangeExtension(report, null) + suffix, text);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn(ex, LogSource, "Could not save the physics timings beside the report.");
             }
         }
 

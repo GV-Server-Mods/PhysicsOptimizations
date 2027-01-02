@@ -50,6 +50,12 @@ namespace PhysicsOptimizer.Modules
         /// <summary>What Physics Optimizer itself did to Water Mod during the run.</summary>
         public string WaterSwitches = "";
 
+        /// <summary>Null when the physics could not be split; the reason is in <see cref="PhysicsStatus"/>.</summary>
+        public PhysicsCosts Physics;
+        public string PhysicsStatus = "";
+        /// <summary>Every cluster timing with each ship's work, saved beside the report.</summary>
+        public string PhysicsCsv = "";
+
         /// <summary>Entity counts and the like, one per line.</summary>
         public List<string> World = new();
         /// <summary>The awake list, taken at the end of the run.</summary>
@@ -105,6 +111,7 @@ namespace PhysicsOptimizer.Modules
 
             Biggest(sb, data);
             WhereTheTickGoes(sb, data);
+            PhysicsReport.Write(sb, data);
             ByMod(sb, data);
             Rows(sb, data, "SESSION COMPONENTS (one per line, a mod can have several)", data.Session, data.SessionMeasured);
             Rows(sb, data, "MOD LOGIC ON BLOCKS AND ENTITIES (runs inside MySector)", data.Logic, data.LogicMeasured);
@@ -121,7 +128,11 @@ namespace PhysicsOptimizer.Modules
             var sb = new StringBuilder();
             Heading(sb, data);
             if (data.Ticks == 0) sb.AppendLine("Nothing was measured: the world did not run.");
-            else Biggest(sb, data);
+            else
+            {
+                Biggest(sb, data);
+                PhysicsReport.Summary(sb, data, Costliest(data).FirstOrDefault());
+            }
             return sb.ToString().TrimEnd();
         }
 
@@ -142,11 +153,13 @@ namespace PhysicsOptimizer.Modules
             yield return row;
         }
 
+        private static IEnumerable<CostRow> Costliest(CostData d) => d.Session.Concat(d.Logic).Concat(WaterRow(d)).OrderByDescending(r => r.Own);
+
         private static void Biggest(StringBuilder sb, CostData d)
         {
             sb.AppendLine().AppendLine("BIGGEST COSTS (each without what is listed separately inside it)");
             if (!d.SessionMeasured || !d.LogicMeasured) sb.AppendLine("  Incomplete: part of the timing could not start, see NOTES.");
-            var top = d.Session.Concat(d.Logic).Concat(WaterRow(d)).OrderByDescending(r => r.Own).Take(TopCosts);
+            var top = Costliest(d).Take(TopCosts);
             foreach (CostRow row in top)
             {
                 double ms = PerTick(d, row.Own);
@@ -358,7 +371,7 @@ namespace PhysicsOptimizer.Modules
         private static void Next(StringBuilder sb)
         {
             sb.AppendLine().AppendLine("RUN NEXT, with the Profiler plugin, one at a time after this:");
-            sb.AppendLine("  !profile physics             if MyPhysics is high: time per cluster of ships (slows the server while it runs)");
+            sb.AppendLine("  !profile physics             a second opinion on the PHYSICS CLUSTERS above (slows the server while it runs)");
             sb.AppendLine("  !profile grids --secs=30     if MySector is high: time per grid");
             sb.AppendLine("  !profile blocktypes --secs=30  the same time by block type");
             sb.AppendLine("  !profile scripts --secs=30   programmable blocks");
