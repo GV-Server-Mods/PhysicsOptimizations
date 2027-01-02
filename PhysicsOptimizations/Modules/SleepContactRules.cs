@@ -33,6 +33,7 @@ namespace PhysicsOptimizer.Modules
     {
         LargeShip,
         SmallShip,
+        Station,
         Wheel,
         Part,
         Character,
@@ -129,6 +130,7 @@ namespace PhysicsOptimizer.Modules
             {
                 case AwakeKind.LargeShip: return "large ship grids";
                 case AwakeKind.SmallShip: return "small ship grids";
+                case AwakeKind.Station: return "station grids";
                 case AwakeKind.Wheel: return "wheels";
                 case AwakeKind.Part: return "rotor, hinge and piston parts";
                 case AwakeKind.Character: return "characters";
@@ -166,71 +168,5 @@ namespace PhysicsOptimizer.Modules
         /// <summary>Deep and moving contact has been noted for a whole window, up to now.</summary>
         public bool Ready(ulong now) =>
             _since != 0 && SleepContactRules.IsWithin(_seen, now, AllowedGapFrames) && now - _since >= SleepContactRules.HardContactFrames;
-    }
-
-    /// <summary>One awake grid in the awake list.</summary>
-    public sealed class AwakeGrid
-    {
-        public string Name;
-        public long Id;
-        public int Blocks;
-        public AwakeKind Kind;
-        public AwakeReason Reason;
-    }
-
-    /// <summary>Counts awake bodies by kind and awake grids by reason, and writes the awake list. Game-free.</summary>
-    public sealed class AwakeTally
-    {
-        private readonly int[] _bodies = new int[Enum.GetValues(typeof(AwakeKind)).Length];
-        private readonly HashSet<long> _seen = new HashSet<long>();
-
-        public int Bodies { get; private set; }
-        public int Clusters;
-        public readonly List<AwakeGrid> Grids = new List<AwakeGrid>();
-
-        public int BodiesOf(AwakeKind kind) => _bodies[(int)kind];
-
-        public void AddBody(AwakeKind kind)
-        {
-            Bodies++;
-            _bodies[(int)kind]++;
-        }
-
-        /// <summary>A grid with two awake bodies is listed once. Returns false if it was already listed.</summary>
-        public bool AddGrid(long id, string name, int blocks, AwakeKind kind, AwakeReason reason)
-        {
-            if (!_seen.Add(id)) return false;
-            // Player names go into the Server Costs report and chat: the report's cleaning keeps them on one line
-            string clean = CostReport.Clean(name);
-            Grids.Add(new AwakeGrid { Id = id, Name = clean.Length > 0 ? clean : "(no name)", Blocks = blocks, Kind = kind, Reason = reason });
-            return true;
-        }
-
-        /// <summary>The list: totals, bodies by kind, grids by reason, then the largest grids with their reason.</summary>
-        public List<string> Lines(int maxGrids)
-        {
-            var lines = new List<string>();
-            lines.Add(string.Format(CultureInfo.InvariantCulture, "{0:N0} awake bodies in {1:N0} physics clusters, {2:N0} of them grids", Bodies, Clusters, Grids.Count));
-            foreach (AwakeKind kind in Enum.GetValues(typeof(AwakeKind)))
-            {
-                if (_bodies[(int)kind] > 0) lines.Add(string.Format(CultureInfo.InvariantCulture, "  {0,6:N0}  {1}", _bodies[(int)kind], SleepContactRules.Describe(kind)));
-            }
-            if (Grids.Count == 0) return lines;
-
-            lines.Add("Awake grids by what keeps them awake:");
-            foreach (var group in Grids.GroupBy(g => g.Reason).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
-            {
-                lines.Add(string.Format(CultureInfo.InvariantCulture, "  {0,6:N0}  {1}", group.Count(), SleepContactRules.Describe(group.Key)));
-            }
-
-            int shown = Math.Min(Math.Max(0, maxGrids), Grids.Count);
-            if (shown == 0) return lines;
-            lines.Add(string.Format(CultureInfo.InvariantCulture, "Largest {0} awake grids:", shown));
-            foreach (AwakeGrid grid in Grids.OrderByDescending(g => g.Blocks).ThenBy(g => g.Id).Take(shown))
-            {
-                lines.Add(string.Format(CultureInfo.InvariantCulture, "  {0,6:N0} blocks  {1} ({2}), {3}: {4}", grid.Blocks, grid.Name, grid.Id, SleepContactRules.Describe(grid.Kind).TrimEnd('s'), SleepContactRules.Describe(grid.Reason)));
-            }
-            return lines;
-        }
     }
 }

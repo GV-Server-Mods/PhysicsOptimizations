@@ -262,7 +262,7 @@ namespace PhysicsOptimizer.Tests
         public void The_contact_hook_only_counts_and_leaves_docked_ships_out()
         {
             string source = Source("Modules", "GridDefender.cs");
-            Assert.Contains("CountPressedContact(", Method(source, "public static bool Prefix_RigidBody_ContactPointCallbackImpl("));
+            Assert.Contains("CountPressedContact(", Method(source, "private static bool DefendContact("));
             string count = Method(source, "private void CountPressedContact(");
             Assert.Contains("NormalAndDistance.W", count);
             Assert.Contains("AreHeldTogether", count);

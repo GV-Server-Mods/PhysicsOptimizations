@@ -29,6 +29,9 @@ namespace PhysicsOptimizer.Modules
         public readonly CostTally Tally = new();
         public readonly int GameThread = Thread.CurrentThread.ManagedThreadId;
 
+        /// <summary>The physics part of the run, or null when it could not be hooked.</summary>
+        public PhysicsRun Physics;
+
         private readonly Dictionary<Type, CostRow> _sessionRows = new();
         private readonly Dictionary<Type, CostRow> _logicRows = new();
         private readonly Dictionary<Assembly, string> _mods = new();
@@ -121,6 +124,7 @@ namespace PhysicsOptimizer.Modules
             _waterSwitches = WaterTrim.Describe();
             _timers.Clear();
             _logicOffThread = 0;
+            Physics?.StartMeasuring();
             for (int i = 0; i < _collectionsBefore.Length; i++) _collectionsBefore[i] = GC.CollectionCount(i);
             MeasuringSince = _lastTickEnd = now;
         }
@@ -170,6 +174,7 @@ namespace PhysicsOptimizer.Modules
             if (gap > 1)
                 Data.Notes.Add(string.Format(CultureInfo.InvariantCulture, "The world stood still for {0:F1} s once, for example for a save or a pause. That lowers the sim speed above.", gap));
             DescribeWorld();
+            Physics?.Finish(Data);
         }
 
         /// <summary>What one start and stop costs on this machine, so the report can state its own overhead.</summary>

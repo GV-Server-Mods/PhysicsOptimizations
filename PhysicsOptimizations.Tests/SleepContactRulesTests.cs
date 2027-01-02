@@ -205,10 +205,10 @@ namespace PhysicsOptimizer.Tests
         public void The_list_counts_bodies_by_kind_and_grids_by_reason()
         {
             var lines = Sample().Lines(10);
-            Assert.Equal("5 awake bodies in 2 physics clusters, 3 of them grids", lines[0]);
+            Assert.Equal("5 awake bodies in 2 physics clusters: 3 vehicles and 0 stations, 3 grids in all", lines[0]);
             Assert.Contains(lines, l => l.Trim() == "2  small ship grids");
             Assert.Contains(lines, l => l.Trim() == "1  characters");
-            int byReason = lines.FindIndex(l => l.StartsWith("Awake grids by"));
+            int byReason = lines.FindIndex(l => l.StartsWith("Awake vehicles and stations by"));
             Assert.Equal("2  pressed deep into terrain", lines[byReason + 1].Trim());
         }
 
@@ -236,6 +236,49 @@ namespace PhysicsOptimizer.Tests
 
         [Fact]
         public void An_empty_world_says_so_in_one_line() =>
-            Assert.Equal(new[] { "0 awake bodies in 0 physics clusters, 0 of them grids" }, new AwakeTally().Lines(20).ToArray());
+            Assert.Equal(new[] { "0 awake bodies in 0 physics clusters: 0 vehicles and 0 stations, 0 grids in all" }, new AwakeTally().Lines(20).ToArray());
+
+        [Fact]
+        public void Stations_have_their_own_kind_and_are_no_vehicles()
+        {
+            var tally = Sample();
+            tally.AddBody(AwakeKind.Station);
+            tally.AddGrid(9, "Base", 13762, AwakeKind.Station, AwakeReason.None, 9, AwakeMotion.Fixed);
+            var lines = tally.Lines(1);
+            Assert.StartsWith("6 awake bodies in 2 physics clusters: 3 vehicles and 1 stations", lines[0]);
+            Assert.Contains(lines, l => l.Trim() == "1  station grids");
+            int at = lines.FindIndex(l => l.StartsWith("Largest 1"));
+            Assert.Equal("13,762 blocks  Base (9), station grid: station, fixed (the sleep check leaves stations alone)", lines[at + 1].Trim());
+            Assert.DoesNotContain(lines, l => l.Contains("not checked yet"));
+        }
+
+        [Fact]
+        public void Wheels_and_parts_count_with_their_vehicle()
+        {
+            var tally = new AwakeTally { Clusters = 1 };
+            tally.AddGrid(1, "Truck", 590, AwakeKind.SmallShip, AwakeReason.Moving);
+            for (int i = 0; i < 4; i++) tally.AddGrid(10 + i, "Wheel", 1, AwakeKind.Wheel, AwakeReason.Wheel, 1);
+            tally.AddGrid(20, "Crane arm", 30, AwakeKind.Part, AwakeReason.Moving, 1);
+            tally.AddGrid(30, "Lost wheel", 1, AwakeKind.Wheel, AwakeReason.Wheel, 99);
+            var lines = tally.Lines(5);
+            int byReason = lines.FindIndex(l => l.StartsWith("Awake vehicles and stations by"));
+            Assert.Equal("1  moving", lines[byReason + 1].Trim());
+            Assert.Equal("1  wheel, sleeps with its vehicle", lines[byReason + 2].Trim());
+            Assert.Contains(lines, l => l.Trim() == "590 blocks  Truck (1), small ship grid, 4 wheels, 1 rotor, hinge or piston parts: moving");
+        }
+
+        [Fact]
+        public void Other_bodies_are_named_by_type_and_block_with_how_havok_treats_them()
+        {
+            var tally = new AwakeTally { Clusters = 1 };
+            tally.AddOther("MyEntitySubpart", "LargeBlockSlideDoor", "Hangar", AwakeMotion.Simulated);
+            tally.AddOther("MyEntitySubpart", "LargeBlockSlideDoor", "Hangar", AwakeMotion.Keyframed);
+            tally.AddOther("MyEntitySubpart", "LargeBlockSlideDoor", "Outpost", AwakeMotion.Simulated);
+            tally.AddOther("MyMissile", null, null, AwakeMotion.Simulated);
+            var lines = tally.Lines(5);
+            Assert.Contains(lines, l => l.Trim() == "4  other");
+            Assert.Contains(lines, l => l.Trim() == "3  LargeBlockSlideDoor (MyEntitySubpart): 2 simulated, 1 keyframed on Hangar, Outpost");
+            Assert.Contains(lines, l => l.Trim() == "1  MyMissile: 1 simulated");
+        }
     }
 }

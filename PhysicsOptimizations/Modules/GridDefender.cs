@@ -3661,6 +3661,16 @@ namespace PhysicsOptimizer.Modules
 
         public static bool Prefix_RigidBody_ContactPointCallbackImpl(MyGridPhysics __instance, ref HkContactPointEvent value)
         {
+            // Server Costs reports this plugin's own share of the contact work
+            if (!PhysicsHooks.Measuring) return DefendContact(__instance, ref value);
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            bool result = DefendContact(__instance, ref value);
+            PhysicsHooks.AddDefenderTime(System.Diagnostics.Stopwatch.GetTimestamp() - start);
+            return result;
+        }
+
+        private static bool DefendContact(MyGridPhysics __instance, ref HkContactPointEvent value)
+        {
             try
             {
                 PhysicsOptimizerPlugin.Instance?.DefenseStats?.IncrementContactCallbacks();

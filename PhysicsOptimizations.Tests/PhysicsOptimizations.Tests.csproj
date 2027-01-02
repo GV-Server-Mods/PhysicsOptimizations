@@ -37,8 +37,11 @@
     <Compile Include="..\PhysicsOptimizations\Modules\WaterSea.cs" Link="Linked\WaterSea.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\WaveNoise.cs" Link="Linked\WaveNoise.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\CostReport.cs" Link="Linked\CostReport.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\PhysicsCostRules.cs" Link="Linked\PhysicsCostRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\PhysicsCostReport.cs" Link="Linked\PhysicsCostReport.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\ConcealedHoldRules.cs" Link="Linked\ConcealedHoldRules.cs" />
     <Compile Include="..\PhysicsOptimizations\Modules\SleepContactRules.cs" Link="Linked\SleepContactRules.cs" />
+    <Compile Include="..\PhysicsOptimizations\Modules\AwakeTally.cs" Link="Linked\AwakeTally.cs" />
   </ItemGroup>
 
 </Project>
